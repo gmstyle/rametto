@@ -1,0 +1,347 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { FolderOpen, GitBranch, Moon, Rows3, Rows4, Sun, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
+import { EngineStatus } from '@/features/engine-status/EngineStatus';
+import { FooterStatus } from '@/features/repositories/FooterStatus';
+import { RepositoryPicker } from '@/features/repositories/RepositoryPicker';
+import { RepositoryWorkspace } from '@/features/repositories/RepositoryWorkspace';
+import {
+  closeRepository,
+  loadSession,
+  openRepository,
+  saveSession,
+} from '@/features/repositories/api';
+import { rawPathFromString } from '@/features/repositories/paths';
+import { TabsStoreProvider } from '@/features/repositories/tabs-store';
+import { createTabsStore, useTabsStore } from '@/features/repositories/tabs-store-context';
+import { useFocusRefresh } from '@/features/repositories/use-focus-refresh';
+import { useOpenRepository } from '@/features/repositories/use-open-repository';
+import { useRepoChangedEvents } from '@/features/repositories/use-repo-changed-events';
+import { PreferencesProvider } from '@/features/settings/preferences';
+import { usePreferences } from '@/features/settings/use-preferences';
+import type { RepositoryDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type { CommandMessageKey } from '@/lib/errors';
+
+import { createQueryClient } from './query-client';
+
+/** Debounce before persisting the open tab session. */
+export const SESSION_SAVE_DEBOUNCE_MS = 100;
+
+/** Application shell with tabs, repository workspace and status bar. */
+function AppShell() {
+  const { t } = useTranslation();
+  const preferences = usePreferences();
+  const tabs = useTabsStore((state) => state.tabs);
+  const activeRepoId = useTabsStore((state) => state.activeRepoId);
+  const openTab = useTabsStore((state) => state.openTab);
+  const activateTab = useTabsStore((state) => state.activateTab);
+  const closeTab = useTabsStore((state) => state.closeTab);
+  const setTabs = useTabsStore((state) => state.setTabs);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [restoreSkipped, setRestoreSkipped] = useState(false);
+  const skipInitialSessionSave = useRef(true);
+  const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
+  const opener = useOpenRepository({ onOpened: openTab });
+  const isDark = preferences.resolvedTheme === 'dark';
+  const themeActionLabel = isDark ? t('theme.switchToLight') : t('theme.switchToDark');
+  const density = preferences.preferences.density ?? 'comfortable';
+  const densityActionLabel =
+    density === 'compact' ? t('settings.useComfortableDensity') : t('settings.useCompactDensity');
+  const pickerOpenErrorKey: CommandMessageKey | null = opener.dialogError
+    ? 'picker.openFailed'
+    : (opener.errorKey ?? null);
+
+  useRepoChangedEvents();
+  useFocusRefresh(activeRepository?.repoId ?? null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const restore = async () => {
+      let opened: RepositoryDto[] = [];
+      let skipped = false;
+      let savedActivePath: string | null = null;
+      try {
+        const session = await loadSession();
+        if (cancelled) {
+          return;
+        }
+        savedActivePath = session.activePath;
+        for (const tab of session.tabs) {
+          try {
+            const repository = await openRepository(rawPathFromString(tab.path));
+            if (cancelled) {
+              return;
+            }
+            opened = [...opened, repository];
+          } catch {
+            skipped = true;
+          }
+        }
+      } catch {
+        skipped = false;
+      }
+      if (cancelled) {
+        return;
+      }
+      const active =
+        opened.find((repository) => repository.root.display === savedActivePath) ??
+        opened[0] ??
+        null;
+      setTabs(opened, active?.repoId ?? null);
+      setRestoreSkipped(skipped);
+      setSessionReady(true);
+    };
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, [setTabs]);
+
+  useEffect(() => {
+    if (!sessionReady) {
+      return;
+    }
+    if (skipInitialSessionSave.current) {
+      skipInitialSessionSave.current = false;
+      return;
+    }
+    const payload = {
+      tabs: tabs.map((tab) => ({ path: tab.root.display, name: tab.name })),
+      activePath: activeRepository?.root.display ?? null,
+    };
+    const timer = window.setTimeout(() => {
+      void saveSession(payload).catch(() => undefined);
+    }, SESSION_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [sessionReady, tabs, activeRepository]);
+
+  const handleCloseTab = (repoId: string) => {
+    closeTab(repoId);
+    void closeRepository(repoId).catch(() => undefined);
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (tabs.length === 0) {
+      return;
+    }
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % tabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = tabs.length - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    if (nextTab) {
+      activateTab(nextTab.repoId);
+      document.getElementById(`repo-tab-${nextTab.repoId}`)?.focus();
+    }
+  };
+
+  return (
+    <PreferencesProvider value={preferences}>
+      <div className="flex min-h-full flex-col bg-background text-foreground">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span
+              aria-hidden
+              className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground"
+            >
+              <GitBranch className="size-4" />
+            </span>
+            <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
+          </div>
+
+          {tabs.length > 0 ? (
+            <div
+              role="tablist"
+              aria-label={t('tabs.label')}
+              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            >
+              {tabs.map((tab, index) => {
+                const active = tab.repoId === activeRepoId;
+                return (
+                  <div
+                    key={tab.repoId}
+                    className={`flex shrink-0 items-center rounded-md border ${
+                      active
+                        ? 'border-border-strong bg-surface-muted text-foreground'
+                        : 'border-transparent text-muted-foreground'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      id={`repo-tab-${tab.repoId}`}
+                      aria-selected={active}
+                      title={tab.root.display}
+                      onClick={() => activateTab(tab.repoId)}
+                      onKeyDown={(event) => handleTabKeyDown(event, index)}
+                      className="max-w-40 truncate px-2.5 py-1.5 text-xs font-medium transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                    >
+                      {tab.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('tabs.closeTab', { name: tab.name })}
+                      onClick={() => handleCloseTab(tab.repoId)}
+                      className="mr-1 grid size-5 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                    >
+                      <X aria-hidden className="size-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
+
+          <div className="flex shrink-0 items-center gap-1">
+            <Tooltip content={themeActionLabel}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={themeActionLabel}
+                onClick={preferences.toggleTheme}
+              >
+                {isDark ? (
+                  <Sun aria-hidden className="size-4" />
+                ) : (
+                  <Moon aria-hidden className="size-4" />
+                )}
+              </Button>
+            </Tooltip>
+            <Tooltip content={densityActionLabel}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={densityActionLabel}
+                onClick={() =>
+                  preferences.setDensity(density === 'compact' ? 'comfortable' : 'compact')
+                }
+              >
+                {density === 'compact' ? (
+                  <Rows4 aria-hidden className="size-4" />
+                ) : (
+                  <Rows3 aria-hidden className="size-4" />
+                )}
+              </Button>
+            </Tooltip>
+            <Select
+              aria-label={t('settings.theme')}
+              value={preferences.preferences.theme ?? ''}
+              onChange={(event) => {
+                const value = event.target.value;
+                preferences.setTheme(value === '' ? null : (value as ThemePreferenceDto));
+              }}
+            >
+              <option value="">{t('settings.themeSystem')}</option>
+              <option value="light">{t('settings.themeLight')}</option>
+              <option value="dark">{t('settings.themeDark')}</option>
+            </Select>
+            <Select
+              aria-label={t('settings.language')}
+              value={preferences.preferences.locale ?? ''}
+              onChange={(event) => {
+                const value = event.target.value;
+                preferences.setLocale(value === '' ? null : (value as UiLocaleDto));
+              }}
+            >
+              <option value="">{t('settings.languageSystem')}</option>
+              <option value="en">{t('settings.languageEn')}</option>
+              <option value="it">{t('settings.languageIt')}</option>
+            </Select>
+            {tabs.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="ml-1"
+                disabled={opener.isPending}
+                onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
+              >
+                <FolderOpen aria-hidden className="size-4" />
+                {t('picker.openButton')}
+              </Button>
+            ) : null}
+          </div>
+        </header>
+
+        {tabs.length > 0 && pickerOpenErrorKey ? (
+          <p
+            role="alert"
+            className="border-b border-border bg-surface px-4 py-1.5 text-xs text-danger"
+          >
+            {t(pickerOpenErrorKey)}
+          </p>
+        ) : null}
+        {restoreSkipped ? (
+          <p
+            role="status"
+            className="border-b border-border bg-surface px-4 py-1.5 text-xs text-warning"
+          >
+            {t('session.restoreSkipped')}
+          </p>
+        ) : null}
+        {preferences.saveError ? (
+          <p
+            role="alert"
+            className="border-b border-border bg-surface px-4 py-1.5 text-xs text-danger"
+          >
+            {t('settings.saveError')}
+          </p>
+        ) : null}
+
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {activeRepository ? (
+            <RepositoryWorkspace
+              key={activeRepository.repoId}
+              repository={activeRepository}
+              onClose={() => handleCloseTab(activeRepository.repoId)}
+            />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <RepositoryPicker onOpened={openTab} />
+            </div>
+          )}
+        </main>
+
+        <footer className="flex min-h-9 shrink-0 items-center gap-3 border-t border-border bg-surface px-4 py-1.5">
+          <FooterStatus repository={activeRepository} />
+          <EngineStatus />
+        </footer>
+      </div>
+    </PreferencesProvider>
+  );
+}
+
+/** Root component that provides shared query, tab and tooltip context. */
+export function App() {
+  const [queryClient] = useState(createQueryClient);
+  const [tabsStore] = useState(createTabsStore);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <TabsStoreProvider store={tabsStore}>
+          <AppShell />
+        </TabsStoreProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}

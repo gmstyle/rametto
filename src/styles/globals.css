@@ -1,0 +1,159 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f4f3ee;
+  --foreground: #1b231f;
+  --surface: #ffffff;
+  --surface-muted: #eceae2;
+  --border: #dcd9cf;
+  --border-strong: #b8b5a8;
+  --primary: #1d5c46;
+  --primary-hover: #164837;
+  --primary-foreground: #f7fbf8;
+  --muted-foreground: #5e6a63;
+  --accent: #e0efe6;
+  --accent-foreground: #164837;
+  --success: #1c7a4c;
+  --warning: #91610a;
+  --danger: #b3261e;
+
+  --diff-addition-bg: #e6f5eb;
+  --diff-addition-gutter: #c3e7cf;
+  --diff-addition-foreground: #14532d;
+  --diff-deletion-bg: #fbe9e7;
+  --diff-deletion-gutter: #f2c7c2;
+  --diff-deletion-foreground: #7f1d1d;
+  --diff-context-bg: transparent;
+  --diff-hunk-bg: #f0efe8;
+  --diff-notice-bg: #fff7e0;
+  --diff-notice-foreground: #7a4c00;
+
+  --graph-lane-0: #1d5c46;
+  --graph-lane-1: #2f6fb0;
+  --graph-lane-2: #a15c07;
+  --graph-lane-3: #8b3c8f;
+  --graph-lane-4: #b3261e;
+  --graph-lane-5: #0f7e86;
+
+  --row-height: 3.75rem;
+  --diff-line-height: 1.5rem;
+  --panel-padding: 1rem;
+  --panel-gap: 1rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0f1612;
+  --foreground: #e5eee8;
+  --surface: #151f1a;
+  --surface-muted: #1c2822;
+  --border: #29362f;
+  --border-strong: #3d5147;
+  --primary: #7ad4a7;
+  --primary-hover: #96e0b9;
+  --primary-foreground: #0b1a12;
+  --muted-foreground: #9bad9f;
+  --accent: #1d3a2c;
+  --accent-foreground: #b8eed0;
+  --success: #6fd39b;
+  --warning: #e2b457;
+  --danger: #f08a80;
+
+  --diff-addition-bg: #12291c;
+  --diff-addition-gutter: #1f4a32;
+  --diff-addition-foreground: #b7f0cb;
+  --diff-deletion-bg: #2f1715;
+  --diff-deletion-gutter: #552621;
+  --diff-deletion-foreground: #ffc4bd;
+  --diff-context-bg: transparent;
+  --diff-hunk-bg: #1a2520;
+  --diff-notice-bg: #2a2413;
+  --diff-notice-foreground: #f0d184;
+
+  --graph-lane-0: #7ad4a7;
+  --graph-lane-1: #7fb6ee;
+  --graph-lane-2: #e7b467;
+  --graph-lane-3: #d7a0e0;
+  --graph-lane-4: #f08a80;
+  --graph-lane-5: #6fd3d9;
+}
+
+:root[data-density='compact'] {
+  --row-height: 2.5rem;
+  --diff-line-height: 1.25rem;
+  --panel-padding: 0.75rem;
+  --panel-gap: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono:
+    'JetBrains Mono', 'SFMono-Regular', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-diff-addition-bg: var(--diff-addition-bg);
+  --color-diff-addition-gutter: var(--diff-addition-gutter);
+  --color-diff-addition-foreground: var(--diff-addition-foreground);
+  --color-diff-deletion-bg: var(--diff-deletion-bg);
+  --color-diff-deletion-gutter: var(--diff-deletion-gutter);
+  --color-diff-deletion-foreground: var(--diff-deletion-foreground);
+  --color-diff-hunk-bg: var(--diff-hunk-bg);
+  --color-diff-notice-bg: var(--diff-notice-bg);
+  --color-diff-notice-foreground: var(--diff-notice-foreground);
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

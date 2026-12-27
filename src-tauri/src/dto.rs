@@ -1,0 +1,1015 @@
+use base64::Engine as _;
+use rametto_core::{
+    ChangeKind, CommitDiff, CommitSummary, DiffHunk, DiffLine, DiffLineKind, DiffSide, EngineError,
+    FileChangeKind, FileDiff, GraphGeometry, HeadInfo, HeadTarget, LogPage, LogRow, RawPath,
+    RefInfo, RefKind, RepositoryOperation, RepositoryState, StatusEntry, StatusReport,
+    StatusSummary, WorktreeDiff,
+};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri_specta::Event;
+
+use crate::error::CommandError;
+
+/// Lossy display string and raw bytes for a path crossing the IPC boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RawPathDto {
+    /// UTF-8 lossy representation for presentation only.
+    pub display: String,
+    /// Standard padded base64 of the raw path bytes.
+    pub bytes_base64: String,
+}
+
+impl From<&RawPath> for RawPathDto {
+    fn from(path: &RawPath) -> Self {
+        Self {
+            display: path.display_lossy(),
+            bytes_base64: base64::engine::general_purpose::STANDARD.encode(path.as_bytes()),
+        }
+    }
+}
+
+impl RawPathDto {
+    /// Decodes the raw path bytes back into a core path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid path command error when `bytes_base64` is malformed.
+    pub fn decode(&self) -> Result<RawPath, CommandError> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&self.bytes_base64)
+            .map_err(|error| {
+                CommandError::from_engine(EngineError::InvalidPath(format!(
+                    "invalid path encoding: {error}"
+                )))
+            })?;
+        Ok(RawPath::from_bytes(bytes))
+    }
+}
+
+/// Backend identifier exposed over IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum BackendDto {
+    /// In-process libgit2 backend.
+    #[serde(rename = "git2")]
+    Git2,
+    /// Git CLI fallback backend.
+    #[serde(rename = "gitCli")]
+    GitCli,
+}
+
+/// Runtime availability of one Git backend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineAvailabilityDto {
+    /// Backend identity.
+    pub backend: BackendDto,
+    /// Whether the backend can be used in this runtime.
+    pub available: bool,
+    /// Backend version, when known.
+    pub version: Option<String>,
+}
+
+/// Git engine status shown by the application shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatusDto {
+    /// Availability of every built-in backend.
+    pub engines: Vec<EngineAvailabilityDto>,
+}
+
+/// Recently opened repository persisted in settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentRepositoryDto {
+    /// Canonical repository root path.
+    pub path: RawPathDto,
+    /// Display name of the repository.
+    pub name: String,
+    /// Last time the repository was opened, in Unix seconds.
+    pub last_opened_at: i64,
+}
+
+/// Identity of an opened repository registered in the shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryDto {
+    /// Opaque identifier used by repository commands.
+    pub repo_id: String,
+    /// Display name derived from the repository root.
+    pub name: String,
+    /// Canonical working-tree root.
+    pub root: RawPathDto,
+}
+
+/// Current `HEAD` identity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadDto {
+    /// Full commit object id, or `None` for an unborn branch.
+    pub oid: Option<String>,
+    /// Abbreviated commit object id.
+    pub short_oid: Option<String>,
+    /// Branch name when attached, `None` when detached.
+    pub branch: Option<String>,
+    /// Whether `HEAD` is detached.
+    pub detached: bool,
+    /// Whether `HEAD` points to an unborn branch.
+    pub unborn: bool,
+}
+
+impl From<HeadInfo> for HeadDto {
+    fn from(head: HeadInfo) -> Self {
+        let branch = match &head.target {
+            HeadTarget::Branch { name } => Some(name.clone()),
+            HeadTarget::Detached => None,
+        };
+        let detached = matches!(head.target, HeadTarget::Detached);
+        let unborn = head.oid.is_none() && !detached;
+        let short_oid = head.oid.as_deref().map(short_oid);
+        Self {
+            oid: head.oid,
+            short_oid,
+            branch,
+            detached,
+            unborn,
+        }
+    }
+}
+
+/// In-progress history operation marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RepositoryOperationDto {
+    /// Merge in progress.
+    Merge,
+    /// Rebase in progress.
+    Rebase,
+    /// Cherry-pick in progress.
+    CherryPick,
+    /// Revert in progress.
+    Revert,
+    /// Bisect in progress.
+    Bisect,
+}
+
+impl From<RepositoryOperation> for RepositoryOperationDto {
+    fn from(operation: RepositoryOperation) -> Self {
+        match operation {
+            RepositoryOperation::Merge => Self::Merge,
+            RepositoryOperation::Rebase => Self::Rebase,
+            RepositoryOperation::CherryPick => Self::CherryPick,
+            RepositoryOperation::Revert => Self::Revert,
+            RepositoryOperation::Bisect => Self::Bisect,
+        }
+    }
+}
+
+/// Snapshot of repository `HEAD` and operation state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryStateDto {
+    /// Current `HEAD` identity.
+    pub head: HeadDto,
+    /// In-progress operation, when present.
+    pub operation: Option<RepositoryOperationDto>,
+}
+
+impl From<RepositoryState> for RepositoryStateDto {
+    fn from(state: RepositoryState) -> Self {
+        Self {
+            head: HeadDto::from(state.head),
+            operation: state.operation.map(RepositoryOperationDto::from),
+        }
+    }
+}
+
+/// Kind of a repository reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RefKindDto {
+    /// Local branch.
+    LocalBranch,
+    /// Remote-tracking branch.
+    RemoteBranch,
+    /// Tag.
+    Tag,
+    /// Any other reference.
+    Other,
+}
+
+impl From<RefKind> for RefKindDto {
+    fn from(kind: RefKind) -> Self {
+        match kind {
+            RefKind::LocalBranch => Self::LocalBranch,
+            RefKind::RemoteBranch => Self::RemoteBranch,
+            RefKind::Tag => Self::Tag,
+            RefKind::Other => Self::Other,
+        }
+    }
+}
+
+/// Reference exposed to the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryRefDto {
+    /// Short name for branches and tags, full name otherwise.
+    pub name: String,
+    /// Full reference name.
+    pub full_name: String,
+    /// Reference category.
+    pub kind: RefKindDto,
+    /// Object id the reference points to.
+    pub target_oid: Option<String>,
+    /// Peeled commit id when the reference resolves to a commit.
+    pub commit_oid: Option<String>,
+    /// Whether `HEAD` is attached to this reference.
+    pub is_head: bool,
+}
+
+impl From<RefInfo> for RepositoryRefDto {
+    fn from(info: RefInfo) -> Self {
+        Self {
+            name: info.name,
+            full_name: info.full_name,
+            kind: RefKindDto::from(info.kind),
+            target_oid: info.target_oid,
+            commit_oid: info.commit_oid,
+            is_head: info.is_head,
+        }
+    }
+}
+
+/// Change kind for status and diff entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeKindDto {
+    /// Path added.
+    Added,
+    /// Path modified.
+    Modified,
+    /// Path deleted.
+    Deleted,
+    /// Path renamed.
+    Renamed,
+    /// Path copied.
+    Copied,
+    /// File type changed.
+    TypeChange,
+    /// Any other change kind.
+    Other,
+}
+
+impl From<ChangeKind> for ChangeKindDto {
+    fn from(kind: ChangeKind) -> Self {
+        match kind {
+            ChangeKind::Added => Self::Added,
+            ChangeKind::Modified => Self::Modified,
+            ChangeKind::Deleted => Self::Deleted,
+            ChangeKind::Renamed => Self::Renamed,
+            ChangeKind::Copied => Self::Copied,
+            ChangeKind::TypeChange => Self::TypeChange,
+            ChangeKind::Other => Self::Other,
+        }
+    }
+}
+
+/// One working-tree or index status entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusEntryDto {
+    /// Current path of the entry.
+    pub path: RawPathDto,
+    /// Previous path for renames and copies.
+    pub original_path: Option<RawPathDto>,
+    /// Staged change kind.
+    pub staged: Option<ChangeKindDto>,
+    /// Unstaged change kind.
+    pub unstaged: Option<ChangeKindDto>,
+    /// Whether the entry is untracked.
+    pub untracked: bool,
+    /// Whether the entry has unresolved conflicts.
+    pub conflicted: bool,
+}
+
+impl From<StatusEntry> for StatusEntryDto {
+    fn from(entry: StatusEntry) -> Self {
+        Self {
+            path: RawPathDto::from(&entry.path),
+            original_path: entry.original_path.as_ref().map(RawPathDto::from),
+            staged: entry.staged.map(ChangeKindDto::from),
+            unstaged: entry.unstaged.map(ChangeKindDto::from),
+            untracked: entry.untracked,
+            conflicted: entry.conflicted,
+        }
+    }
+}
+
+/// Counts of status entries by category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusSummaryDto {
+    /// Entries with staged changes.
+    pub staged: u32,
+    /// Entries with unstaged changes.
+    pub unstaged: u32,
+    /// Untracked entries.
+    pub untracked: u32,
+    /// Conflicted entries.
+    pub conflicted: u32,
+}
+
+impl From<StatusSummary> for StatusSummaryDto {
+    fn from(summary: StatusSummary) -> Self {
+        Self {
+            staged: summary.staged,
+            unstaged: summary.unstaged,
+            untracked: summary.untracked,
+            conflicted: summary.conflicted,
+        }
+    }
+}
+
+/// Complete repository status report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryStatusDto {
+    /// Counts of entries by category.
+    pub summary: StatusSummaryDto,
+    /// Sorted status entries.
+    pub entries: Vec<StatusEntryDto>,
+}
+
+impl From<StatusReport> for RepositoryStatusDto {
+    fn from(report: StatusReport) -> Self {
+        Self {
+            summary: StatusSummaryDto::from(report.summary),
+            entries: report
+                .entries
+                .into_iter()
+                .map(StatusEntryDto::from)
+                .collect(),
+        }
+    }
+}
+
+/// Summary metadata for a commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSummaryDto {
+    /// Full commit object id.
+    pub oid: String,
+    /// Abbreviated commit object id.
+    pub short_oid: String,
+    /// Parent commit ids in parent order.
+    pub parent_oids: Vec<String>,
+    /// First line of the commit message.
+    pub summary: String,
+    /// Full commit message.
+    pub message: String,
+    /// Author display name.
+    pub author_name: String,
+    /// Author email.
+    pub author_email: String,
+    /// Author timestamp in Unix seconds.
+    pub authored_at: i64,
+    /// Committer timestamp in Unix seconds.
+    pub committed_at: i64,
+}
+
+impl From<CommitSummary> for CommitSummaryDto {
+    fn from(summary: CommitSummary) -> Self {
+        Self {
+            oid: summary.oid,
+            short_oid: summary.short_oid,
+            parent_oids: summary.parent_oids,
+            summary: summary.summary,
+            message: summary.message,
+            author_name: summary.author_name,
+            author_email: summary.author_email,
+            authored_at: summary.authored_at,
+            committed_at: summary.committed_at,
+        }
+    }
+}
+
+/// Graph geometry for one commit row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphGeometryDto {
+    /// Zero-based lane assigned to the commit itself.
+    pub lane: u32,
+    /// Number of lanes needed to draw this row.
+    pub lane_count: u32,
+    /// Active lanes entering the row from above.
+    pub lanes_before: Vec<u32>,
+    /// Active lanes leaving the row below.
+    pub lanes_after: Vec<u32>,
+    /// Lane each parent continues in, in parent order.
+    pub parent_lanes: Vec<u32>,
+}
+
+impl From<GraphGeometry> for GraphGeometryDto {
+    fn from(geometry: GraphGeometry) -> Self {
+        Self {
+            lane: geometry.lane,
+            lane_count: geometry.lane_count,
+            lanes_before: geometry.lanes_before,
+            lanes_after: geometry.lanes_after,
+            parent_lanes: geometry.parent_lanes,
+        }
+    }
+}
+
+/// One commit row with its assigned graph lane and geometry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LogRowDto {
+    /// Commit metadata.
+    pub commit: CommitSummaryDto,
+    /// Zero-based lane assigned to the commit.
+    pub lane: u32,
+    /// Lane geometry used by the graph renderer.
+    pub graph: GraphGeometryDto,
+}
+
+/// Paginated commit log response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitLogPageDto {
+    /// Commit rows in this page.
+    pub commits: Vec<LogRowDto>,
+    /// Opaque cursor for the next page, or `None` at the end.
+    pub next_cursor: Option<String>,
+}
+
+impl From<LogRow> for LogRowDto {
+    fn from(row: LogRow) -> Self {
+        Self {
+            commit: CommitSummaryDto::from(row.commit),
+            lane: row.lane,
+            graph: GraphGeometryDto::from(row.graph),
+        }
+    }
+}
+
+impl From<LogPage> for CommitLogPageDto {
+    fn from(page: LogPage) -> Self {
+        Self {
+            commits: page.commits.into_iter().map(LogRowDto::from).collect(),
+            next_cursor: page.next_cursor.map(|cursor| cursor.encode()),
+        }
+    }
+}
+
+/// Which comparison side a file diff belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffSideDto {
+    /// Commit against its first parent.
+    Commit,
+    /// `HEAD` against the index.
+    Staged,
+    /// Index against the working tree.
+    Unstaged,
+}
+
+impl From<DiffSide> for DiffSideDto {
+    fn from(side: DiffSide) -> Self {
+        match side {
+            DiffSide::Commit => Self::Commit,
+            DiffSide::Staged => Self::Staged,
+            DiffSide::Unstaged => Self::Unstaged,
+        }
+    }
+}
+
+impl From<DiffSideDto> for DiffSide {
+    fn from(side: DiffSideDto) -> Self {
+        match side {
+            DiffSideDto::Commit => Self::Commit,
+            DiffSideDto::Staged => Self::Staged,
+            DiffSideDto::Unstaged => Self::Unstaged,
+        }
+    }
+}
+
+/// File-level change kind in a diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileChangeKindDto {
+    /// File added.
+    Added,
+    /// File modified.
+    Modified,
+    /// File deleted.
+    Deleted,
+    /// File renamed.
+    Renamed,
+    /// File copied.
+    Copied,
+    /// File type changed.
+    TypeChange,
+    /// Any other change kind.
+    Other,
+}
+
+impl From<FileChangeKind> for FileChangeKindDto {
+    fn from(kind: FileChangeKind) -> Self {
+        match kind {
+            FileChangeKind::Added => Self::Added,
+            FileChangeKind::Modified => Self::Modified,
+            FileChangeKind::Deleted => Self::Deleted,
+            FileChangeKind::Renamed => Self::Renamed,
+            FileChangeKind::Copied => Self::Copied,
+            FileChangeKind::TypeChange => Self::TypeChange,
+            FileChangeKind::Other => Self::Other,
+        }
+    }
+}
+
+/// Kind of a line in a diff hunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffLineKindDto {
+    /// Unchanged context line.
+    Context,
+    /// Added line.
+    Addition,
+    /// Deleted line.
+    Deletion,
+}
+
+impl From<DiffLineKind> for DiffLineKindDto {
+    fn from(kind: DiffLineKind) -> Self {
+        match kind {
+            DiffLineKind::Context => Self::Context,
+            DiffLineKind::Addition => Self::Addition,
+            DiffLineKind::Deletion => Self::Deletion,
+        }
+    }
+}
+
+/// One line of a diff hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLineDto {
+    /// Deterministic line identifier.
+    pub id: String,
+    /// Line kind.
+    pub kind: DiffLineKindDto,
+    /// Old-file line number.
+    pub old_line: Option<u32>,
+    /// New-file line number.
+    pub new_line: Option<u32>,
+    /// Line content without trailing newline.
+    pub content: String,
+    /// Whether the content was decoded lossily.
+    pub encoding_lossy: bool,
+    /// Whether the line lacks a final newline at end of file.
+    pub no_newline_at_eof: bool,
+}
+
+impl From<DiffLine> for DiffLineDto {
+    fn from(line: DiffLine) -> Self {
+        Self {
+            id: line.id,
+            kind: DiffLineKindDto::from(line.kind),
+            old_line: line.old_line,
+            new_line: line.new_line,
+            content: line.content,
+            encoding_lossy: line.encoding_lossy,
+            no_newline_at_eof: line.no_newline_at_eof,
+        }
+    }
+}
+
+/// One hunk of a file diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunkDto {
+    /// Deterministic hunk identifier.
+    pub id: String,
+    /// Hunk header including coordinates.
+    pub header: String,
+    /// Old-file start line.
+    pub old_start: u32,
+    /// Old-file line count.
+    pub old_lines: u32,
+    /// New-file start line.
+    pub new_start: u32,
+    /// New-file line count.
+    pub new_lines: u32,
+    /// Lines in this hunk.
+    pub lines: Vec<DiffLineDto>,
+}
+
+impl From<DiffHunk> for DiffHunkDto {
+    fn from(hunk: DiffHunk) -> Self {
+        Self {
+            id: hunk.id,
+            header: hunk.header,
+            old_start: hunk.old_start,
+            old_lines: hunk.old_lines,
+            new_start: hunk.new_start,
+            new_lines: hunk.new_lines,
+            lines: hunk.lines.into_iter().map(DiffLineDto::from).collect(),
+        }
+    }
+}
+
+/// Diff for one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiffDto {
+    /// Current path of the file.
+    pub path: RawPathDto,
+    /// Previous path for renames and copies.
+    pub old_path: Option<RawPathDto>,
+    /// File-level change kind.
+    pub status: FileChangeKindDto,
+    /// Comparison side.
+    pub side: DiffSideDto,
+    /// Base object id for the comparison.
+    pub base_oid: Option<String>,
+    /// Stable state token used to reject stale diffs.
+    pub state_token: String,
+    /// Whether the file is binary.
+    pub is_binary: bool,
+    /// Whether any retained content was decoded lossily.
+    pub encoding_lossy: bool,
+    /// Whether core limits truncated the diff.
+    pub truncated: bool,
+    /// Total number of diff lines when known.
+    pub total_lines: Option<u32>,
+    /// Retained hunks.
+    pub hunks: Vec<DiffHunkDto>,
+}
+
+impl From<FileDiff> for FileDiffDto {
+    fn from(diff: FileDiff) -> Self {
+        Self {
+            path: RawPathDto::from(&diff.path),
+            old_path: diff.old_path.as_ref().map(RawPathDto::from),
+            status: FileChangeKindDto::from(diff.status),
+            side: DiffSideDto::from(diff.side),
+            base_oid: diff.base_oid,
+            state_token: diff.state_token,
+            is_binary: diff.is_binary,
+            encoding_lossy: diff.encoding_lossy,
+            truncated: diff.truncated,
+            total_lines: diff.total_lines,
+            hunks: diff.hunks.into_iter().map(DiffHunkDto::from).collect(),
+        }
+    }
+}
+
+/// Commit metadata and its diff against the first parent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDiffDto {
+    /// Commit metadata.
+    pub commit: CommitSummaryDto,
+    /// First parent commit id, or `None` for a root commit.
+    pub base_oid: Option<String>,
+    /// Per-file diffs.
+    pub files: Vec<FileDiffDto>,
+}
+
+impl From<CommitDiff> for CommitDiffDto {
+    fn from(diff: CommitDiff) -> Self {
+        Self {
+            commit: CommitSummaryDto::from(diff.commit),
+            base_oid: diff.base_oid,
+            files: diff.files.into_iter().map(FileDiffDto::from).collect(),
+        }
+    }
+}
+
+/// Working-tree comparison for one explicit side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDiffDto {
+    /// Comparison side (`staged` or `unstaged`).
+    pub side: DiffSideDto,
+    /// Base object id when known.
+    pub base_oid: Option<String>,
+    /// Per-file diffs.
+    pub files: Vec<FileDiffDto>,
+}
+
+impl From<WorktreeDiff> for WorktreeDiffDto {
+    fn from(diff: WorktreeDiff) -> Self {
+        Self {
+            side: DiffSideDto::from(diff.side),
+            base_oid: diff.base_oid,
+            files: diff.files.into_iter().map(FileDiffDto::from).collect(),
+        }
+    }
+}
+
+/// UI locale preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UiLocaleDto {
+    /// English.
+    En,
+    /// Italian.
+    It,
+}
+
+impl UiLocaleDto {
+    /// Canonical persisted identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::It => "it",
+        }
+    }
+
+    /// Parses a persisted identifier.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "en" => Some(Self::En),
+            "it" => Some(Self::It),
+            _ => None,
+        }
+    }
+}
+
+/// Theme preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemePreferenceDto {
+    /// Light theme.
+    Light,
+    /// Dark theme.
+    Dark,
+}
+
+impl ThemePreferenceDto {
+    /// Canonical persisted identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Parses a persisted identifier.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+/// Interface density preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DensityDto {
+    /// Comfortable spacing.
+    Comfortable,
+    /// Compact spacing.
+    Compact,
+}
+
+impl DensityDto {
+    /// Canonical persisted identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Comfortable => "comfortable",
+            Self::Compact => "compact",
+        }
+    }
+
+    /// Parses a persisted identifier.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "comfortable" => Some(Self::Comfortable),
+            "compact" => Some(Self::Compact),
+            _ => None,
+        }
+    }
+}
+
+/// Non-secret UI preferences exposed over IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettingsDto {
+    /// Explicit UI locale, or `None` for the system language.
+    pub locale: Option<UiLocaleDto>,
+    /// Explicit theme, or `None` for the system theme.
+    pub theme: Option<ThemePreferenceDto>,
+    /// Explicit density, or `None` for comfortable.
+    pub density: Option<DensityDto>,
+}
+
+/// One remembered repository tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTabDto {
+    /// Canonical repository root path.
+    pub path: String,
+    /// Display name of the repository.
+    pub name: String,
+}
+
+/// Persisted window session of open repository tabs.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDto {
+    /// Open repository tabs in tab order.
+    pub tabs: Vec<SessionTabDto>,
+    /// Canonical path of the active tab, when set.
+    pub active_path: Option<String>,
+}
+
+/// Repository data area affected by a change event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RepoChangeScope {
+    /// Working tree and index status.
+    Status,
+    /// `HEAD` and branch attachment.
+    Head,
+    /// Local and remote references and tags.
+    Refs,
+    /// Stash list.
+    Stash,
+    /// In-progress operation markers.
+    Operations,
+    /// Repository-relevant configuration.
+    Config,
+}
+
+/// Cause of a repository change event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RepoChangeOrigin {
+    /// Filesystem watcher observation.
+    Watcher,
+    /// Completed local operation.
+    Operation,
+    /// Window focus refresh.
+    Focus,
+}
+
+/// Typed event emitted when repository state may have changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "repo://changed")]
+#[serde(rename_all = "camelCase")]
+pub struct RepoChangedEvent {
+    /// Repository the change applies to.
+    pub repo_id: String,
+    /// Affected data scopes.
+    pub scopes: Vec<RepoChangeScope>,
+    /// Cause of the change notification.
+    pub origin: RepoChangeOrigin,
+}
+
+fn short_oid(oid: &str) -> String {
+    oid.chars().take(7).collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_path_round_trips_non_utf8_bytes() {
+        let raw = RawPath::from_bytes(vec![b'c', b'a', b'f', 0xe9, b'.', b't', b'x', b't']);
+        let dto = RawPathDto::from(&raw);
+        assert!(dto.display.contains('\u{fffd}'));
+        assert_eq!(dto.decode().expect("decode"), raw);
+    }
+
+    #[test]
+    fn raw_path_rejects_invalid_base64() {
+        let dto = RawPathDto {
+            display: "bad".to_owned(),
+            bytes_base64: "***".to_owned(),
+        };
+        let error = dto.decode().expect_err("must fail");
+        assert_eq!(error.code, crate::error::CommandErrorCode::InvalidPath);
+    }
+
+    #[test]
+    fn head_dto_distinguishes_unborn_detached_and_branch() {
+        let unborn = HeadDto::from(HeadInfo {
+            oid: None,
+            target: HeadTarget::Branch {
+                name: "main".to_owned(),
+            },
+        });
+        assert!(unborn.unborn);
+        assert!(!unborn.detached);
+        assert_eq!(unborn.branch.as_deref(), Some("main"));
+
+        let detached = HeadDto::from(HeadInfo {
+            oid: Some("1234567890abcdef".to_owned()),
+            target: HeadTarget::Detached,
+        });
+        assert!(detached.detached);
+        assert!(!detached.unborn);
+        assert_eq!(detached.branch, None);
+        assert_eq!(detached.short_oid.as_deref(), Some("1234567"));
+    }
+
+    #[test]
+    fn log_page_encodes_cursor() {
+        let cursor = rametto_core::LogCursor {
+            version: rametto_core::LOG_CURSOR_VERSION,
+            offset: 2,
+            lanes: vec![Some("abc".to_owned()), None],
+        };
+        let page = LogPage {
+            commits: Vec::new(),
+            next_cursor: Some(cursor.clone()),
+        };
+        let dto = CommitLogPageDto::from(page);
+        let encoded = dto.next_cursor.expect("encoded cursor");
+        assert_eq!(rametto_core::LogCursor::decode(&encoded).unwrap(), cursor);
+    }
+
+    #[test]
+    fn changed_event_uses_expected_name_and_shape() {
+        assert_eq!(RepoChangedEvent::NAME, "repo://changed");
+        let event = RepoChangedEvent {
+            repo_id: "repo-1".to_owned(),
+            scopes: vec![RepoChangeScope::Head, RepoChangeScope::Status],
+            origin: RepoChangeOrigin::Operation,
+        };
+        let json = serde_json::to_value(&event).expect("serialize");
+        assert_eq!(json["repoId"], "repo-1");
+        assert_eq!(json["scopes"][0], "head");
+        assert_eq!(json["origin"], "operation");
+    }
+
+    #[test]
+    fn settings_dto_serializes_optional_preferences() {
+        let settings = AppSettingsDto {
+            locale: Some(UiLocaleDto::It),
+            theme: Some(ThemePreferenceDto::Dark),
+            density: Some(DensityDto::Compact),
+        };
+        let json = serde_json::to_value(&settings).expect("serialize");
+        assert_eq!(json["locale"], "it");
+        assert_eq!(json["theme"], "dark");
+        assert_eq!(json["density"], "compact");
+        assert_eq!(UiLocaleDto::parse("it"), Some(UiLocaleDto::It));
+        assert_eq!(ThemePreferenceDto::parse("system"), None);
+    }
+
+    #[test]
+    fn session_dto_round_trips_camel_case_shape() {
+        let dto = SessionDto {
+            tabs: vec![SessionTabDto {
+                path: "/repo".to_owned(),
+                name: "repo".to_owned(),
+            }],
+            active_path: Some("/repo".to_owned()),
+        };
+        let json = serde_json::to_value(&dto).expect("serialize");
+        assert_eq!(json["tabs"][0]["path"], "/repo");
+        assert_eq!(json["activePath"], "/repo");
+    }
+
+    #[test]
+    fn log_row_dto_includes_graph_geometry() {
+        let row = LogRow {
+            commit: CommitSummary {
+                oid: "abc".to_owned(),
+                short_oid: "abc".to_owned(),
+                parent_oids: vec!["p1".to_owned(), "p2".to_owned()],
+                summary: "merge".to_owned(),
+                message: "merge".to_owned(),
+                author_name: "Ada".to_owned(),
+                author_email: "ada@example.test".to_owned(),
+                authored_at: 1,
+                committed_at: 1,
+            },
+            lane: 1,
+            graph: GraphGeometry {
+                lane: 1,
+                lane_count: 3,
+                lanes_before: vec![0, 1],
+                lanes_after: vec![0, 1, 2],
+                parent_lanes: vec![0, 2],
+            },
+        };
+        let dto = LogRowDto::from(row);
+        assert_eq!(dto.graph.lane_count, 3);
+        assert_eq!(dto.graph.parent_lanes, vec![0, 2]);
+    }
+}

@@ -1,0 +1,86 @@
+//! Rametto desktop shell library.
+
+mod commands;
+mod dto;
+mod error;
+mod persistence;
+mod state;
+mod watcher;
+
+use std::path::Path;
+
+use specta_typescript::Typescript;
+use tauri::Manager as _;
+use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events};
+
+use crate::state::AppState;
+
+/// Builds the typed IPC registry shared by the runtime and binding export.
+#[must_use]
+pub fn specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::engine_status,
+            commands::recent_repositories,
+            commands::open_repository,
+            commands::close_repository,
+            commands::repository_state,
+            commands::repository_refs,
+            commands::repository_status,
+            commands::repository_log,
+            commands::commit_diff,
+            commands::worktree_diff,
+            commands::focus_repository,
+            commands::load_session,
+            commands::save_session,
+            commands::load_app_settings,
+            commands::save_app_settings,
+        ])
+        .events(collect_events![dto::RepoChangedEvent])
+        .error_handling(ErrorHandlingMode::Result)
+        // Timestamps are Unix seconds and stay well below Number.MAX_SAFE_INTEGER.
+        .dangerously_cast_bigints_to_number()
+}
+
+/// Exports the generated TypeScript bindings to `path`.
+///
+/// # Errors
+///
+/// Returns an error if the command registry is invalid or the destination
+/// cannot be written.
+pub fn export_bindings(path: &Path) -> Result<(), specta_typescript::Error> {
+    specta_builder().export(Typescript::default(), path)
+}
+
+/// Runs the Rametto desktop application.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    #[cfg(debug_assertions)]
+    {
+        let bindings_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/bindings.ts");
+        if let Err(error) = export_bindings(&bindings_path) {
+            eprintln!("failed to export TypeScript bindings: {error}");
+        }
+    }
+
+    let builder = specta_builder();
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            builder.mount_events(app)?;
+            let config_dir = app.path().app_config_dir()?;
+            let (state, diagnostic) = AppState::load_from_config_dir(&config_dir);
+            if let Some(diagnostic) = diagnostic {
+                eprintln!("rametto: {diagnostic}");
+            }
+            app.manage(state);
+            Ok(())
+        })
+        .run(tauri::generate_context!());
+
+    if let Err(error) = result {
+        eprintln!("failed to run Rametto: {error}");
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,201 @@
+use std::collections::BTreeMap;
+
+use rametto_core::EngineError;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+/// Stable machine-readable error codes shared with the frontend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandErrorCode {
+    /// An unexpected internal failure occurred.
+    Internal,
+    /// The path is not a Git repository.
+    NotARepository,
+    /// Bare repositories are not supported.
+    BareRepository,
+    /// The repository path is invalid or inaccessible.
+    InvalidPath,
+    /// The repository identifier is not registered.
+    UnknownRepository,
+    /// The object id argument is malformed.
+    InvalidObjectId,
+    /// The requested Git object does not exist.
+    ObjectNotFound,
+    /// The pagination cursor is malformed or unsupported.
+    InvalidCursor,
+    /// The Git CLI backend is not available.
+    GitCliUnavailable,
+    /// A Git CLI command failed.
+    GitCommandFailed,
+    /// A libgit2 operation failed.
+    GitError,
+    /// A filesystem operation failed.
+    IoError,
+    /// The requested operation is not supported.
+    UnsupportedOperation,
+}
+
+/// Structured error returned by Tauri commands.
+///
+/// The frontend localizes from [`Self::code`]; `message` is a safe diagnostic
+/// and `details` contains optional non-secret context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandError {
+    /// Stable error code.
+    pub code: CommandErrorCode,
+    /// Safe English diagnostic message.
+    pub message: String,
+    /// Optional key/value context without secrets.
+    pub details: Option<BTreeMap<String, String>>,
+}
+
+impl CommandError {
+    /// Builds an internal error from a non-domain failure.
+    #[must_use]
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self {
+            code: CommandErrorCode::Internal,
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    /// Builds an error for an unknown repository identifier.
+    #[must_use]
+    pub fn unknown_repository(repo_id: &str) -> Self {
+        let mut details = BTreeMap::new();
+        let _ = details.insert("repoId".to_owned(), repo_id.to_owned());
+        Self {
+            code: CommandErrorCode::UnknownRepository,
+            message: format!("repository {repo_id} is not open"),
+            details: Some(details),
+        }
+    }
+
+    /// Maps a core engine error to a stable boundary error.
+    #[must_use]
+    pub fn from_engine(error: EngineError) -> Self {
+        let code = match &error {
+            EngineError::NotARepository => CommandErrorCode::NotARepository,
+            EngineError::BareRepository => CommandErrorCode::BareRepository,
+            EngineError::InvalidPath(_) => CommandErrorCode::InvalidPath,
+            EngineError::InvalidObjectId(_) => CommandErrorCode::InvalidObjectId,
+            EngineError::ObjectNotFound(_) => CommandErrorCode::ObjectNotFound,
+            EngineError::InvalidCursor(_) => CommandErrorCode::InvalidCursor,
+            EngineError::Unsupported(_) => CommandErrorCode::UnsupportedOperation,
+            EngineError::CliUnavailable(_) => CommandErrorCode::GitCliUnavailable,
+            EngineError::CommandFailed { .. } => CommandErrorCode::GitCommandFailed,
+            EngineError::Git2(_) => CommandErrorCode::GitError,
+            EngineError::Io(_) => CommandErrorCode::IoError,
+        };
+        let details = match &error {
+            EngineError::InvalidObjectId(oid) | EngineError::ObjectNotFound(oid) => {
+                let mut details = BTreeMap::new();
+                let _ = details.insert("oid".to_owned(), oid.clone());
+                Some(details)
+            }
+            _ => None,
+        };
+        Self {
+            code,
+            message: error.to_string(),
+            details,
+        }
+    }
+}
+
+impl From<EngineError> for CommandError {
+    fn from(error: EngineError) -> Self {
+        Self::from_engine(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_every_engine_error_to_a_stable_code() {
+        let cases = [
+            (
+                EngineError::NotARepository,
+                CommandErrorCode::NotARepository,
+            ),
+            (
+                EngineError::BareRepository,
+                CommandErrorCode::BareRepository,
+            ),
+            (
+                EngineError::InvalidPath("missing".to_owned()),
+                CommandErrorCode::InvalidPath,
+            ),
+            (
+                EngineError::InvalidObjectId("bad".to_owned()),
+                CommandErrorCode::InvalidObjectId,
+            ),
+            (
+                EngineError::ObjectNotFound("bad".to_owned()),
+                CommandErrorCode::ObjectNotFound,
+            ),
+            (
+                EngineError::InvalidCursor("bad".to_owned()),
+                CommandErrorCode::InvalidCursor,
+            ),
+            (
+                EngineError::Unsupported("nope".to_owned()),
+                CommandErrorCode::UnsupportedOperation,
+            ),
+            (
+                EngineError::CliUnavailable("missing git".to_owned()),
+                CommandErrorCode::GitCliUnavailable,
+            ),
+            (
+                EngineError::CommandFailed {
+                    code: Some(128),
+                    stderr: "failed".to_owned(),
+                },
+                CommandErrorCode::GitCommandFailed,
+            ),
+            (
+                EngineError::Git2("libgit2 failed".to_owned()),
+                CommandErrorCode::GitError,
+            ),
+            (
+                EngineError::Io(std::io::Error::other("disk")),
+                CommandErrorCode::IoError,
+            ),
+        ];
+        for (engine_error, expected) in cases {
+            let mapped = CommandError::from_engine(engine_error);
+            assert_eq!(mapped.code, expected);
+            assert!(!mapped.message.is_empty());
+        }
+    }
+
+    #[test]
+    fn object_errors_carry_oid_details() {
+        let mapped = CommandError::from_engine(EngineError::InvalidObjectId("xyz".to_owned()));
+        assert_eq!(
+            mapped
+                .details
+                .as_ref()
+                .and_then(|details| details.get("oid")),
+            Some(&"xyz".to_owned())
+        );
+    }
+
+    #[test]
+    fn unknown_repository_carries_repo_id() {
+        let mapped = CommandError::unknown_repository("repo-42");
+        assert_eq!(mapped.code, CommandErrorCode::UnknownRepository);
+        assert_eq!(
+            mapped
+                .details
+                .as_ref()
+                .and_then(|details| details.get("repoId")),
+            Some(&"repo-42".to_owned())
+        );
+    }
+}

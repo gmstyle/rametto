@@ -1,0 +1,190 @@
+{
+  "app": {
+    "name": "Rametto"
+  },
+  "emptyState": {
+    "title": "No repository open",
+    "description": "Open a local Git repository to inspect its history and working tree."
+  },
+  "theme": {
+    "switchToLight": "Switch to light theme",
+    "switchToDark": "Switch to dark theme"
+  },
+  "settings": {
+    "theme": "Theme",
+    "themeSystem": "System theme",
+    "themeLight": "Light theme",
+    "themeDark": "Dark theme",
+    "language": "Interface language",
+    "languageSystem": "System language",
+    "languageEn": "English",
+    "languageIt": "Italiano",
+    "useCompactDensity": "Use compact density",
+    "useComfortableDensity": "Use comfortable density",
+    "saveError": "Unable to save preferences."
+  },
+  "tabs": {
+    "label": "Open repositories",
+    "closeTab": "Close {{name}}"
+  },
+  "session": {
+    "restoreSkipped": "Some previously open repositories could not be restored."
+  },
+  "errorBoundary": {
+    "title": "This panel failed to render.",
+    "retry": "Try again"
+  },
+  "engineStatus": {
+    "label": "Git engine status",
+    "checking": "Checking Git engines…",
+    "error": "Unable to read engine status.",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "backends": {
+      "libgit2": "libgit2",
+      "gitCli": "Git CLI"
+    }
+  },
+  "picker": {
+    "openButton": "Open repository",
+    "opening": "Opening…",
+    "dialogTitle": "Choose a Git repository",
+    "recentTitle": "Recent repositories",
+    "noRecent": "No recent repositories yet.",
+    "loadingRecent": "Loading recent repositories…",
+    "recentError": "Unable to load recent repositories.",
+    "openFailed": "Unable to open the repository."
+  },
+  "repository": {
+    "close": "Close repository",
+    "pathLabel": "Repository path",
+    "headLabel": "Repository HEAD",
+    "loadingState": "Loading repository state…",
+    "stateError": "Unable to read repository state.",
+    "detached": "Detached HEAD",
+    "unborn": "Unborn branch",
+    "operations": {
+      "label": "Operation in progress",
+      "merge": "Merge in progress",
+      "rebase": "Rebase in progress",
+      "cherryPick": "Cherry-pick in progress",
+      "revert": "Revert in progress",
+      "bisect": "Bisect in progress"
+    }
+  },
+  "refs": {
+    "title": "References",
+    "loading": "Loading references…",
+    "error": "Unable to load references.",
+    "empty": "No references yet.",
+    "searchLabel": "Filter references",
+    "searchPlaceholder": "Filter refs…",
+    "noMatches": "No references match the filter.",
+    "selectRef": "Select {{name}}",
+    "targetUnavailable": "This reference does not point to a commit.",
+    "head": "HEAD",
+    "groups": {
+      "local": "Local",
+      "remote": "Remote",
+      "tags": "Tags",
+      "other": "Other"
+    }
+  },
+  "graph": {
+    "loading": "Loading commit graph…",
+    "changes": "Working tree changes",
+    "changesSummary": "{{staged}} staged · {{unstaged}} unstaged · {{untracked}} untracked · {{conflicted}} conflicted",
+    "listLabel": "Commit graph"
+  },
+  "commits": {
+    "title": "Commits",
+    "loading": "Loading commits…",
+    "error": "Unable to load commit history.",
+    "empty": "No commits yet.",
+    "loadMore": "Load more commits",
+    "loadingMore": "Loading more…",
+    "lane": "Lane {{lane}}",
+    "byAuthor": "by {{author}}"
+  },
+  "fileStatus": {
+    "added": "Added",
+    "modified": "Modified",
+    "deleted": "Deleted",
+    "renamed": "Renamed",
+    "copied": "Copied",
+    "typeChange": "Type changed",
+    "other": "Changed"
+  },
+  "detail": {
+    "title": "Details",
+    "selectPrompt": "Select a commit or the working tree changes to inspect them.",
+    "loading": "Loading commit details…",
+    "error": "Unable to load commit details.",
+    "commitTitle": "Commit",
+    "author": "Author",
+    "authoredAt": "Authored",
+    "committedAt": "Committed",
+    "oid": "Object ID",
+    "parents": "Parents",
+    "noParents": "Root commit",
+    "parentButton": "Select parent {{oid}}",
+    "files": "Changed files",
+    "filesEmpty": "This commit has no file changes."
+  },
+  "changes": {
+    "title": "Working tree changes",
+    "loading": "Loading working tree changes…",
+    "error": "Unable to load working tree changes.",
+    "clean": "No changes in the working tree.",
+    "groupStaged": "Staged",
+    "groupUnstaged": "Unstaged and untracked",
+    "groupConflicted": "Conflicted",
+    "untracked": "Untracked",
+    "conflicted": "Conflicted",
+    "conflictNotice": "This file has unresolved conflicts. Resolve them before viewing a diff.",
+    "diffLoading": "Loading diff…",
+    "diffError": "Unable to load the diff.",
+    "fileNotFound": "This file has no diff on the selected side."
+  },
+  "diff": {
+    "loading": "Loading diff viewer…",
+    "layoutLabel": "Diff layout",
+    "unified": "Unified",
+    "sideBySide": "Side by side",
+    "unifiedLabel": "Unified diff",
+    "sideBySideLabel": "Side-by-side diff",
+    "oldFile": "Old",
+    "newFile": "New",
+    "noNewline": "No newline at end of file",
+    "binary": "Binary file: no textual diff is shown.",
+    "truncated": "Diff truncated: showing {{shown}} of {{total}} lines.",
+    "truncatedUnknown": "Diff truncated because it exceeds the display limits.",
+    "lossy": "Some characters could not be decoded and are shown as replacement characters.",
+    "empty": "No textual changes to show."
+  },
+  "status": {
+    "title": "Working tree",
+    "loading": "Loading working tree status…",
+    "error": "Unable to read working tree status.",
+    "staged": "Staged",
+    "unstaged": "Unstaged",
+    "untracked": "Untracked",
+    "conflicted": "Conflicted",
+    "clean": "Working tree clean"
+  },
+  "errors": {
+    "internal": "An unexpected error occurred.",
+    "notARepository": "This folder is not a Git repository.",
+    "bareRepository": "Bare repositories are not supported yet.",
+    "invalidPath": "The repository path is not valid.",
+    "unknownRepository": "This repository is no longer open.",
+    "invalidObjectId": "The commit identifier is not valid.",
+    "objectNotFound": "The requested Git object could not be found.",
+    "invalidCursor": "The history cursor is not valid.",
+    "gitCliUnavailable": "The Git command line tool is not available.",
+    "gitCommandFailed": "A Git command failed.",
+    "gitError": "Git could not complete the request.",
+    "ioError": "A file system error occurred.",
+    "unsupportedOperation": "This operation is not supported."
+  }
+}

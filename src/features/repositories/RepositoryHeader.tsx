@@ -1,0 +1,85 @@
+import { X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import { Button } from '@/components/ui/button';
+import type { RepositoryDto } from '@/lib/bindings';
+import { commandErrorMessageKey } from '@/lib/errors';
+
+import { useRepositoryState } from './queries';
+
+interface RepositoryHeaderProps {
+  /** Opened repository identity. */
+  repository: RepositoryDto;
+  /** Closes the current repository view. */
+  onClose: () => void;
+}
+
+/** Repository name, path, HEAD state and close action. */
+export function RepositoryHeader({ repository, onClose }: RepositoryHeaderProps) {
+  const { t } = useTranslation();
+  const { data, error, isPending } = useRepositoryState(repository.repoId);
+  const errorKey = commandErrorMessageKey(error);
+
+  return (
+    <header className="flex shrink-0 flex-col gap-3 border-b border-border bg-surface px-5 py-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="truncate text-lg font-semibold tracking-tight">{repository.name}</h1>
+          <p
+            aria-label={t('repository.pathLabel')}
+            className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
+          >
+            {repository.root.display}
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          <X aria-hidden className="size-4" />
+          {t('repository.close')}
+        </Button>
+      </div>
+
+      <div
+        aria-label={t('repository.headLabel')}
+        className="flex flex-wrap items-center gap-2 text-sm"
+      >
+        {isPending ? (
+          <span role="status" className="text-muted-foreground">
+            {t('repository.loadingState')}
+          </span>
+        ) : null}
+
+        {error ? (
+          <span role="alert" className="text-danger">
+            {t(errorKey ?? 'repository.stateError')}
+          </span>
+        ) : null}
+
+        {data ? (
+          <>
+            <span className="inline-flex items-center rounded-md bg-accent px-2 py-0.5 font-medium text-accent-foreground">
+              {data.head.detached ? t('repository.detached') : data.head.branch}
+            </span>
+            {data.head.unborn && !data.head.detached ? (
+              <span className="rounded-md bg-surface-muted px-2 py-0.5 text-xs text-muted-foreground">
+                {t('repository.unborn')}
+              </span>
+            ) : null}
+            {data.head.shortOid ? (
+              <code className="rounded-md bg-surface-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                {data.head.shortOid}
+              </code>
+            ) : null}
+            {data.operation ? (
+              <span
+                role="status"
+                className="rounded-md bg-surface-muted px-2 py-0.5 text-xs font-medium text-warning"
+              >
+                {t(`repository.operations.${data.operation}`)}
+              </span>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,9 @@
+dist
+coverage
+node_modules
+pnpm-lock.yaml
+src/lib/bindings.ts
+target
+src-tauri/target
+src-tauri/gen
+Cargo.lock

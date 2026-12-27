@@ -1,0 +1,190 @@
+{
+  "app": {
+    "name": "Rametto"
+  },
+  "emptyState": {
+    "title": "Nessun repository aperto",
+    "description": "Apri un repository Git locale per esplorare la cronologia e il working tree."
+  },
+  "theme": {
+    "switchToLight": "Passa al tema chiaro",
+    "switchToDark": "Passa al tema scuro"
+  },
+  "settings": {
+    "theme": "Tema",
+    "themeSystem": "Tema di sistema",
+    "themeLight": "Tema chiaro",
+    "themeDark": "Tema scuro",
+    "language": "Lingua dell'interfaccia",
+    "languageSystem": "Lingua di sistema",
+    "languageEn": "English",
+    "languageIt": "Italiano",
+    "useCompactDensity": "Usa densità compatta",
+    "useComfortableDensity": "Usa densità comoda",
+    "saveError": "Impossibile salvare le preferenze."
+  },
+  "tabs": {
+    "label": "Repository aperti",
+    "closeTab": "Chiudi {{name}}"
+  },
+  "session": {
+    "restoreSkipped": "Alcuni repository aperti in precedenza non possono essere ripristinati."
+  },
+  "errorBoundary": {
+    "title": "Impossibile visualizzare questo pannello.",
+    "retry": "Riprova"
+  },
+  "engineStatus": {
+    "label": "Stato dei motori Git",
+    "checking": "Verifica dei motori Git…",
+    "error": "Impossibile leggere lo stato dei motori.",
+    "available": "Disponibile",
+    "unavailable": "Non disponibile",
+    "backends": {
+      "libgit2": "libgit2",
+      "gitCli": "Git CLI"
+    }
+  },
+  "picker": {
+    "openButton": "Apri repository",
+    "opening": "Apertura…",
+    "dialogTitle": "Scegli un repository Git",
+    "recentTitle": "Repository recenti",
+    "noRecent": "Nessun repository recente.",
+    "loadingRecent": "Caricamento dei repository recenti…",
+    "recentError": "Impossibile caricare i repository recenti.",
+    "openFailed": "Impossibile aprire il repository."
+  },
+  "repository": {
+    "close": "Chiudi repository",
+    "pathLabel": "Percorso del repository",
+    "headLabel": "HEAD del repository",
+    "loadingState": "Caricamento dello stato del repository…",
+    "stateError": "Impossibile leggere lo stato del repository.",
+    "detached": "HEAD distaccato",
+    "unborn": "Branch non ancora nato",
+    "operations": {
+      "label": "Operazione in corso",
+      "merge": "Merge in corso",
+      "rebase": "Rebase in corso",
+      "cherryPick": "Cherry-pick in corso",
+      "revert": "Revert in corso",
+      "bisect": "Bisect in corso"
+    }
+  },
+  "refs": {
+    "title": "Riferimenti",
+    "loading": "Caricamento dei riferimenti…",
+    "error": "Impossibile caricare i riferimenti.",
+    "empty": "Ancora nessun riferimento.",
+    "searchLabel": "Filtra i riferimenti",
+    "searchPlaceholder": "Filtra riferimenti…",
+    "noMatches": "Nessun riferimento corrisponde al filtro.",
+    "selectRef": "Seleziona {{name}}",
+    "targetUnavailable": "Questo riferimento non punta a un commit.",
+    "head": "HEAD",
+    "groups": {
+      "local": "Locali",
+      "remote": "Remoti",
+      "tags": "Tag",
+      "other": "Altri"
+    }
+  },
+  "graph": {
+    "loading": "Caricamento del grafo dei commit…",
+    "changes": "Modifiche del working tree",
+    "changesSummary": "{{staged}} in stage · {{unstaged}} fuori stage · {{untracked}} non tracciati · {{conflicted}} in conflitto",
+    "listLabel": "Grafo dei commit"
+  },
+  "commits": {
+    "title": "Commit",
+    "loading": "Caricamento dei commit…",
+    "error": "Impossibile caricare la cronologia dei commit.",
+    "empty": "Ancora nessun commit.",
+    "loadMore": "Carica altri commit",
+    "loadingMore": "Caricamento…",
+    "lane": "Corsia {{lane}}",
+    "byAuthor": "di {{author}}"
+  },
+  "fileStatus": {
+    "added": "Aggiunto",
+    "modified": "Modificato",
+    "deleted": "Eliminato",
+    "renamed": "Rinominato",
+    "copied": "Copiato",
+    "typeChange": "Tipo cambiato",
+    "other": "Modificato"
+  },
+  "detail": {
+    "title": "Dettagli",
+    "selectPrompt": "Seleziona un commit o le modifiche del working tree per esaminarli.",
+    "loading": "Caricamento dei dettagli del commit…",
+    "error": "Impossibile caricare i dettagli del commit.",
+    "commitTitle": "Commit",
+    "author": "Autore",
+    "authoredAt": "Creato",
+    "committedAt": "Registrato",
+    "oid": "ID oggetto",
+    "parents": "Genitori",
+    "noParents": "Commit radice",
+    "parentButton": "Seleziona il genitore {{oid}}",
+    "files": "File modificati",
+    "filesEmpty": "Questo commit non contiene modifiche ai file."
+  },
+  "changes": {
+    "title": "Modifiche del working tree",
+    "loading": "Caricamento delle modifiche del working tree…",
+    "error": "Impossibile caricare le modifiche del working tree.",
+    "clean": "Nessuna modifica nel working tree.",
+    "groupStaged": "In stage",
+    "groupUnstaged": "Fuori stage e non tracciati",
+    "groupConflicted": "In conflitto",
+    "untracked": "Non tracciato",
+    "conflicted": "In conflitto",
+    "conflictNotice": "Questo file contiene conflitti non risolti. Risolvili prima di visualizzare un diff.",
+    "diffLoading": "Caricamento del diff…",
+    "diffError": "Impossibile caricare il diff.",
+    "fileNotFound": "Questo file non ha un diff sul lato selezionato."
+  },
+  "diff": {
+    "loading": "Caricamento del visualizzatore di diff…",
+    "layoutLabel": "Disposizione del diff",
+    "unified": "Unificato",
+    "sideBySide": "Affiancato",
+    "unifiedLabel": "Diff unificato",
+    "sideBySideLabel": "Diff affiancato",
+    "oldFile": "Vecchio",
+    "newFile": "Nuovo",
+    "noNewline": "Nessuna nuova riga alla fine del file",
+    "binary": "File binario: nessun diff testuale da mostrare.",
+    "truncated": "Diff troncato: visualizzate {{shown}} righe su {{total}}.",
+    "truncatedUnknown": "Diff troncato perché supera i limiti di visualizzazione.",
+    "lossy": "Alcuni caratteri non possono essere decodificati e sono mostrati come caratteri di sostituzione.",
+    "empty": "Nessuna modifica testuale da mostrare."
+  },
+  "status": {
+    "title": "Working tree",
+    "loading": "Caricamento dello stato del working tree…",
+    "error": "Impossibile leggere lo stato del working tree.",
+    "staged": "In stage",
+    "unstaged": "Fuori stage",
+    "untracked": "Non tracciati",
+    "conflicted": "In conflitto",
+    "clean": "Working tree pulito"
+  },
+  "errors": {
+    "internal": "Si è verificato un errore imprevisto.",
+    "notARepository": "Questa cartella non è un repository Git.",
+    "bareRepository": "I repository bare non sono ancora supportati.",
+    "invalidPath": "Il percorso del repository non è valido.",
+    "unknownRepository": "Questo repository non è più aperto.",
+    "invalidObjectId": "L'identificatore del commit non è valido.",
+    "objectNotFound": "Impossibile trovare l'oggetto Git richiesto.",
+    "invalidCursor": "Il cursore della cronologia non è valido.",
+    "gitCliUnavailable": "Lo strumento da riga di comando Git non è disponibile.",
+    "gitCommandFailed": "Un comando Git non è riuscito.",
+    "gitError": "Git non è riuscito a completare la richiesta.",
+    "ioError": "Si è verificato un errore del file system.",
+    "unsupportedOperation": "Questa operazione non è supportata."
+  }
+}

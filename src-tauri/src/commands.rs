@@ -1,0 +1,565 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rametto_core::{
+    BackendKind, DiffLimits, DiffSide, EngineAvailability, EngineError, RawPath, RepositoryInfo,
+    engine_availability, os_string_from_bytes,
+};
+use tauri::{AppHandle, State};
+use tauri_specta::Event as _;
+
+use crate::{
+    dto::{
+        AppSettingsDto, BackendDto, CommitDiffDto, CommitLogPageDto, DensityDto, DiffSideDto,
+        EngineAvailabilityDto, EngineStatusDto, RawPathDto, RecentRepositoryDto, RepoChangeOrigin,
+        RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto, RepositoryStateDto,
+        RepositoryStatusDto, SessionDto, SessionTabDto, ThemePreferenceDto, UiLocaleDto,
+        WorktreeDiffDto,
+    },
+    error::CommandError,
+    persistence::{RecentRepository, SESSION_SCHEMA_VERSION, Session, SessionTab, Settings},
+    state::{AppState, OpenRepository},
+    watcher::start_repository_watcher,
+};
+
+/// Returns the availability and version of the built-in Git engines.
+///
+/// # Errors
+///
+/// Returns a structured [`CommandError`] if the status cannot be collected.
+#[tauri::command]
+pub fn engine_status() -> Result<EngineStatusDto, CommandError> {
+    let engines = engine_availability()
+        .into_iter()
+        .map(EngineAvailabilityDto::from)
+        .collect();
+    Ok(EngineStatusDto { engines })
+}
+
+/// Lists recently opened repositories, newest first.
+///
+/// # Errors
+///
+/// Returns a structured [`CommandError`] if the list cannot be read.
+#[tauri::command]
+pub fn recent_repositories(
+    state: State<'_, AppState>,
+) -> Result<Vec<RecentRepositoryDto>, CommandError> {
+    Ok(state
+        .recent_repositories()
+        .into_iter()
+        .map(recent_repository_dto)
+        .collect())
+}
+
+/// Opens a local repository, registers it under an opaque id and records it as recent.
+///
+/// # Errors
+///
+/// Returns `invalid_path`, `not_a_repository`, `bare_repository` or an I/O error
+/// when the path cannot be opened.
+#[tauri::command]
+pub async fn open_repository(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    path: RawPathDto,
+) -> Result<RepositoryDto, CommandError> {
+    let path = decoded_os_path(&path)?;
+    let service = state.service();
+    let info: RepositoryInfo =
+        run_blocking("repository open", move || service.open_repository(&path)).await?;
+    let now = current_unix_seconds();
+    let repository = state.register_repository_persisted(info, now).await;
+    let emit_app = app.clone();
+    let emit: Arc<dyn Fn(RepoChangedEvent) + Send + Sync> = Arc::new(move |event| {
+        emit_changed(&emit_app, &event);
+    });
+    let watcher = start_repository_watcher(
+        repository.repo_id.clone(),
+        repository.root.clone(),
+        repository.git_dir.clone(),
+        repository.coordinator.clone(),
+        emit,
+    );
+    state.replace_watcher(&repository.repo_id, watcher);
+    let event = RepoChangedEvent {
+        repo_id: repository.repo_id.clone(),
+        scopes: vec![
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Status,
+            RepoChangeScope::Operations,
+        ],
+        origin: RepoChangeOrigin::Operation,
+    };
+    emit_changed(&app, &event);
+    Ok(repository_dto(&repository))
+}
+
+/// Closes an open repository and releases its filesystem watcher.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` when the identifier is not registered.
+#[tauri::command]
+pub fn close_repository(state: State<'_, AppState>, repo_id: String) -> Result<(), CommandError> {
+    if state.close_repository(&repo_id) {
+        Ok(())
+    } else {
+        Err(CommandError::unknown_repository(&repo_id))
+    }
+}
+
+/// Reads staged or unstaged working-tree diffs for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `unsupported_operation` for the commit side or
+/// an engine error when the diff cannot be read.
+#[tauri::command]
+pub async fn worktree_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    side: DiffSideDto,
+) -> Result<WorktreeDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let limits = DiffLimits::default();
+    let side = DiffSide::from(side);
+    let diff = run_blocking("worktree diff", move || {
+        service.worktree_diff(&root, side, &limits)
+    })
+    .await?;
+    Ok(WorktreeDiffDto::from(diff))
+}
+
+/// Emits a focus-origin change event covering every repository scope.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` when the identifier is not registered.
+#[tauri::command]
+pub fn focus_repository(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    let _ = find_repository(&state, &repo_id)?;
+    let event = focus_changed_event(repo_id);
+    emit_changed(&app, &event);
+    Ok(())
+}
+
+/// Reads persisted UI preferences.
+///
+/// # Errors
+///
+/// Returns a structured error if the settings cannot be read.
+#[tauri::command]
+pub fn load_app_settings(state: State<'_, AppState>) -> Result<AppSettingsDto, CommandError> {
+    Ok(app_settings_dto(&state.settings()))
+}
+
+/// Normalizes and persists UI preferences.
+///
+/// # Errors
+///
+/// Returns a structured error if the settings cannot be normalized.
+#[tauri::command]
+pub async fn save_app_settings(
+    state: State<'_, AppState>,
+    settings: AppSettingsDto,
+) -> Result<AppSettingsDto, CommandError> {
+    let locale = settings.locale.map(|value| value.as_str().to_owned());
+    let theme = settings.theme.map(|value| value.as_str().to_owned());
+    let density = settings.density.map(|value| value.as_str().to_owned());
+    let updated = state
+        .save_preferences_persisted(locale, theme, density)
+        .await;
+    Ok(app_settings_dto(&updated))
+}
+
+/// Reads the persisted repository session.
+///
+/// # Errors
+///
+/// Returns a structured error if the session cannot be read.
+#[tauri::command]
+pub fn load_session(state: State<'_, AppState>) -> Result<SessionDto, CommandError> {
+    Ok(session_dto(&state.session()))
+}
+
+/// Normalizes and persists the repository session.
+///
+/// # Errors
+///
+/// Returns a structured error if the session cannot be normalized.
+#[tauri::command]
+pub async fn save_session(
+    state: State<'_, AppState>,
+    session: SessionDto,
+) -> Result<SessionDto, CommandError> {
+    let session = Session {
+        schema_version: SESSION_SCHEMA_VERSION,
+        tabs: session
+            .tabs
+            .into_iter()
+            .map(|tab| SessionTab {
+                path: tab.path,
+                name: tab.name,
+            })
+            .collect(),
+        active_path: session.active_path,
+    };
+    let saved = state.save_session_persisted(session).await;
+    Ok(session_dto(&saved))
+}
+
+/// Reads `HEAD` and in-progress operation state for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when state cannot be read.
+#[tauri::command]
+pub async fn repository_state(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<RepositoryStateDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let result = run_blocking("repository state", move || service.repository_state(&root)).await?;
+    Ok(RepositoryStateDto::from(result))
+}
+
+/// Lists references of an open repository in stable order.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when refs cannot be read.
+#[tauri::command]
+pub async fn repository_refs(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<Vec<RepositoryRefDto>, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let refs = run_blocking("repository refs", move || service.refs(&root)).await?;
+    Ok(refs.into_iter().map(RepositoryRefDto::from).collect())
+}
+
+/// Reads working-tree and index status for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when status cannot be read.
+#[tauri::command]
+pub async fn repository_status(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<RepositoryStatusDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let status = run_blocking("repository status", move || service.status(&root)).await?;
+    Ok(RepositoryStatusDto::from(status))
+}
+
+/// Reads one paginated commit log page for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_cursor` or an engine error when the
+/// history cannot be read.
+#[tauri::command]
+pub async fn repository_log(
+    state: State<'_, AppState>,
+    repo_id: String,
+    cursor: Option<String>,
+    limit: Option<u32>,
+) -> Result<CommitLogPageDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let page = run_blocking("repository log", move || {
+        service.log(&root, cursor.as_deref(), limit)
+    })
+    .await?;
+    Ok(CommitLogPageDto::from(page))
+}
+
+/// Reads commit metadata and its diff against the first parent.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_object_id`, `object_not_found` or an
+/// engine error when the diff cannot be read.
+#[tauri::command]
+pub async fn commit_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    oid: String,
+) -> Result<CommitDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let limits = DiffLimits::default();
+    let diff = run_blocking("commit diff", move || {
+        service.commit_diff(&root, &oid, &limits)
+    })
+    .await?;
+    Ok(CommitDiffDto::from(diff))
+}
+
+fn open_repository_root(
+    state: &State<'_, AppState>,
+    repo_id: &str,
+) -> Result<PathBuf, CommandError> {
+    find_repository(state, repo_id).map(|repository| repository.root)
+}
+
+fn emit_changed(app: &AppHandle, event: &RepoChangedEvent) {
+    if let Err(error) = event.emit(app) {
+        eprintln!("rametto: failed to emit repository change event: {error}");
+    }
+}
+
+fn focus_changed_event(repo_id: String) -> RepoChangedEvent {
+    RepoChangedEvent {
+        repo_id,
+        scopes: vec![
+            RepoChangeScope::Status,
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Stash,
+            RepoChangeScope::Operations,
+            RepoChangeScope::Config,
+        ],
+        origin: RepoChangeOrigin::Focus,
+    }
+}
+
+fn app_settings_dto(settings: &Settings) -> AppSettingsDto {
+    AppSettingsDto {
+        locale: settings.locale.as_deref().and_then(UiLocaleDto::parse),
+        theme: settings
+            .theme
+            .as_deref()
+            .and_then(ThemePreferenceDto::parse),
+        density: settings.density.as_deref().and_then(DensityDto::parse),
+    }
+}
+
+fn session_dto(session: &Session) -> SessionDto {
+    SessionDto {
+        tabs: session
+            .tabs
+            .iter()
+            .map(|tab| SessionTabDto {
+                path: tab.path.clone(),
+                name: tab.name.clone(),
+            })
+            .collect(),
+        active_path: session.active_path.clone(),
+    }
+}
+
+fn find_repository(state: &AppState, repo_id: &str) -> Result<OpenRepository, CommandError> {
+    state
+        .repository(repo_id)
+        .ok_or_else(|| CommandError::unknown_repository(repo_id))
+}
+
+fn repository_dto(repository: &OpenRepository) -> RepositoryDto {
+    let root = RawPath::from_os_path(&repository.root);
+    RepositoryDto {
+        repo_id: repository.repo_id.clone(),
+        name: repository.name.clone(),
+        root: RawPathDto::from(&root),
+    }
+}
+
+fn recent_repository_dto(entry: RecentRepository) -> RecentRepositoryDto {
+    let path = RawPath::from_bytes(entry.path.into_bytes());
+    RecentRepositoryDto {
+        path: RawPathDto::from(&path),
+        name: entry.name,
+        last_opened_at: entry.last_opened_at,
+    }
+}
+
+fn decoded_os_path(path: &RawPathDto) -> Result<PathBuf, CommandError> {
+    let raw = path.decode()?;
+    Ok(PathBuf::from(os_string_from_bytes(raw.as_bytes())))
+}
+
+async fn run_blocking<T, F>(label: &'static str, operation: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, EngineError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(|error| CommandError::internal(format!("{label} task failed: {error}")))?
+        .map_err(CommandError::from_engine)
+}
+
+fn current_unix_seconds() -> i64 {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs());
+    i64::try_from(seconds).unwrap_or(i64::MAX)
+}
+
+impl From<EngineAvailability> for EngineAvailabilityDto {
+    fn from(availability: EngineAvailability) -> Self {
+        Self {
+            backend: BackendDto::from(availability.backend),
+            available: availability.available,
+            version: availability.version,
+        }
+    }
+}
+
+impl From<BackendKind> for BackendDto {
+    fn from(backend: BackendKind) -> Self {
+        match backend {
+            BackendKind::Git2 => Self::Git2,
+            BackendKind::GitCli => Self::GitCli,
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::error::CommandErrorCode;
+
+    #[test]
+    fn engine_status_maps_core_availability() {
+        let status = match engine_status() {
+            Ok(status) => status,
+            Err(error) => panic!("engine status failed: {error:?}"),
+        };
+        assert_eq!(status.engines.len(), 2);
+        assert!(
+            status
+                .engines
+                .iter()
+                .any(|entry| matches!(entry.backend, BackendDto::Git2))
+        );
+    }
+
+    #[test]
+    fn decoded_os_path_reports_invalid_encoding() {
+        let dto = RawPathDto {
+            display: "bad".to_owned(),
+            bytes_base64: "***".to_owned(),
+        };
+        let error = decoded_os_path(&dto).expect_err("must reject invalid base64");
+        assert_eq!(error.code, CommandErrorCode::InvalidPath);
+    }
+
+    #[test]
+    fn decoded_os_path_preserves_raw_bytes() {
+        let raw = RawPath::from_bytes(vec![b'a', 0x80, b'b']);
+        let dto = RawPathDto::from(&raw);
+        let path = decoded_os_path(&dto).expect("decode path");
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            assert_eq!(path.as_os_str().as_bytes(), raw.as_bytes());
+        }
+        #[cfg(not(unix))]
+        {
+            assert!(!path.as_os_str().is_empty());
+        }
+    }
+
+    #[test]
+    fn unknown_repository_is_reported_with_stable_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = AppState::load(crate::persistence::settings_path(dir.path()));
+        let error = find_repository(&state, "missing").expect_err("unknown repo");
+        assert_eq!(error.code, CommandErrorCode::UnknownRepository);
+    }
+
+    #[test]
+    fn recent_repository_dto_uses_raw_path_shape() {
+        let dto = recent_repository_dto(RecentRepository {
+            path: "/tmp/demo".to_owned(),
+            name: "demo".to_owned(),
+            last_opened_at: 42,
+        });
+        assert_eq!(dto.path.display, "/tmp/demo");
+        assert_eq!(dto.name, "demo");
+        assert_eq!(dto.last_opened_at, 42);
+        assert!(!dto.path.bytes_base64.is_empty());
+    }
+
+    #[test]
+    fn focus_event_covers_every_scope_with_focus_origin() {
+        let event = focus_changed_event("repo-1".to_owned());
+        assert_eq!(event.origin, RepoChangeOrigin::Focus);
+        assert_eq!(event.repo_id, "repo-1");
+        assert_eq!(
+            event.scopes,
+            vec![
+                RepoChangeScope::Status,
+                RepoChangeScope::Head,
+                RepoChangeScope::Refs,
+                RepoChangeScope::Stash,
+                RepoChangeScope::Operations,
+                RepoChangeScope::Config,
+            ]
+        );
+    }
+
+    #[test]
+    fn app_settings_dto_maps_known_values_and_drops_unknown() {
+        let settings = Settings {
+            locale: Some("it".to_owned()),
+            theme: Some("sepia".to_owned()),
+            density: Some("compact".to_owned()),
+            ..Settings::default()
+        };
+        let dto = app_settings_dto(&settings);
+        assert_eq!(dto.locale, Some(UiLocaleDto::It));
+        assert_eq!(dto.theme, None);
+        assert_eq!(dto.density, Some(DensityDto::Compact));
+    }
+
+    #[test]
+    fn session_dto_maps_tabs_and_active_path() {
+        let session = Session {
+            schema_version: SESSION_SCHEMA_VERSION,
+            tabs: vec![SessionTab {
+                path: "/repo".to_owned(),
+                name: "repo".to_owned(),
+            }],
+            active_path: Some("/repo".to_owned()),
+        };
+        let dto = session_dto(&session);
+        assert_eq!(dto.tabs[0].path, "/repo");
+        assert_eq!(dto.active_path.as_deref(), Some("/repo"));
+    }
+
+    #[test]
+    fn close_repository_removes_state_and_reports_unknown_repositories() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = AppState::load(crate::persistence::settings_path(dir.path()));
+        let (repository, _) = state.register_repository(
+            RepositoryInfo {
+                root: dir.path().to_path_buf(),
+                git_dir: dir.path().join(".git"),
+                name: "demo".to_owned(),
+            },
+            1,
+        );
+        assert!(state.repository(&repository.repo_id).is_some());
+        assert!(state.close_repository(&repository.repo_id));
+        assert!(state.repository(&repository.repo_id).is_none());
+        assert!(!state.close_repository(&repository.repo_id));
+        let error = find_repository(&state, &repository.repo_id)
+            .expect_err("closed repository must be unknown");
+        assert_eq!(error.code, CommandErrorCode::UnknownRepository);
+    }
+}
