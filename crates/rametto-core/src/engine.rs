@@ -2,8 +2,9 @@ use std::fmt;
 use std::path::Path;
 
 use crate::{
-    CommitDiff, DiffLimits, DiffSide, Git2Engine, GitCliEngine, HeadInfo, LogPage, LogQuery,
-    RefInfo, RepositoryInfo, RepositoryState, StatusReport, WorktreeDiff,
+    CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide, Git2Engine, GitCliEngine,
+    HeadInfo, LogPage, LogQuery, RawPath, RefInfo, RepositoryInfo, RepositoryState, StashEntry,
+    StashPushRequest, StatusReport, WorktreeDiff,
 };
 
 /// Identifies a Git engine backend.
@@ -62,6 +63,14 @@ pub struct EngineCapabilities {
     pub supports_commit_diff: bool,
     /// Supports staged and unstaged working-tree diff reads.
     pub supports_worktree_diff: bool,
+    /// Supports staging, unstaging and discarding working-tree changes.
+    pub supports_staging: bool,
+    /// Supports creating local commits and amending `HEAD`.
+    pub supports_commit: bool,
+    /// Supports local branch and tag mutations and branch checkout.
+    pub supports_ref_mutations: bool,
+    /// Supports stash list, push, apply, pop and drop operations.
+    pub supports_stash: bool,
     /// Network operations are implemented and enabled.
     pub supports_network: bool,
 }
@@ -104,6 +113,39 @@ pub enum EngineError {
     /// A libgit2 operation failed.
     #[error("libgit2 error: {0}")]
     Git2(String),
+    /// The diff used for a mutation no longer matches the repository state.
+    #[error("stale diff: {0}")]
+    StaleDiff(String),
+    /// The selected change cannot be represented as a partial text patch.
+    #[error("patch is not supported: {0}")]
+    PatchNotSupported(String),
+    /// The operation is invalid for the current repository state.
+    #[error("invalid operation: {0}")]
+    InvalidOperation(String),
+    /// There are no staged changes to commit.
+    #[error("nothing to commit")]
+    NothingToCommit,
+    /// The repository has no configured commit identity.
+    #[error("git identity is not configured")]
+    IdentityMissing,
+    /// A Git hook rejected or interrupted the operation.
+    #[error("hook failed: {0}")]
+    HookFailed(String),
+    /// The supplied reference name is not valid.
+    #[error("invalid reference name: {0}")]
+    InvalidReferenceName(String),
+    /// A requested reference or stash entry does not exist.
+    #[error("reference not found: {0}")]
+    ReferenceNotFound(String),
+    /// A reference or tag already exists.
+    #[error("reference already exists: {0}")]
+    ReferenceExists(String),
+    /// Checkout would overwrite local changes or conflicts.
+    #[error("checkout conflict: {0}")]
+    CheckoutConflict(String),
+    /// The stash stack is empty or there is nothing to stash.
+    #[error("nothing to stash")]
+    StashEmpty,
     /// An operating-system operation failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -154,6 +196,23 @@ pub trait GitEngine: Send + Sync {
     ///
     /// Returns an engine error when the history or cursor cannot be read.
     fn log(&self, repository: &Path, query: &LogQuery) -> Result<LogPage, EngineError>;
+    /// Searches commit history from `HEAD` in a single pass.
+    ///
+    /// Returns matching commits for `[offset .. offset + limit]` and a flag
+    /// indicating whether at least one further match exists. Respects `cancel`
+    /// and returns an empty result early when cancelled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the history cannot be read.
+    fn search_commits(
+        &self,
+        repository: &Path,
+        needle_lower: &str,
+        offset: usize,
+        limit: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(Vec<CommitSummary>, bool), EngineError>;
     /// Reads commit metadata and its diff against the first parent.
     ///
     /// # Errors
@@ -180,6 +239,144 @@ pub trait GitEngine: Send + Sync {
         side: DiffSide,
         limits: &DiffLimits,
     ) -> Result<WorktreeDiff, EngineError>;
+    /// Stages a whole file from the working tree into the index.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn stage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError>;
+    /// Restores a whole staged path in the index from `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn unstage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError>;
+    /// Discards unstaged changes for a path, or removes an untracked file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the working tree cannot be restored.
+    fn discard_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError>;
+    /// Applies a generated unified patch to the index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::StaleDiff`] or [`EngineError::PatchNotSupported`]
+    /// when the patch cannot be applied safely.
+    fn apply_index_patch(
+        &self,
+        repository: &Path,
+        patch: &[u8],
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError>;
+    /// Creates a commit or amends `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the commit cannot be created.
+    fn commit(
+        &self,
+        repository: &Path,
+        request: &CommitRequest,
+    ) -> Result<CommitSummary, EngineError>;
+    /// Creates a local branch at `target_oid` or `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be created.
+    fn create_branch(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+    ) -> Result<(), EngineError>;
+    /// Renames an existing local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be renamed.
+    fn rename_branch(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError>;
+    /// Deletes an existing local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be deleted.
+    fn delete_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError>;
+    /// Switches `HEAD` and the working tree to an existing local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when checkout cannot be completed safely.
+    fn checkout_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError>;
+    /// Creates a lightweight or annotated tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be created.
+    fn create_tag(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), EngineError>;
+    /// Deletes an existing tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be deleted.
+    fn delete_tag(&self, repository: &Path, name: &str) -> Result<(), EngineError>;
+    /// Lists stashed states from the newest to the oldest.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash list cannot be read.
+    fn stash_list(&self, repository: &Path) -> Result<Vec<StashEntry>, EngineError>;
+    /// Stashes current working-tree changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::StashEmpty`] when there is nothing to stash.
+    fn stash_push(&self, repository: &Path, request: &StashPushRequest) -> Result<(), EngineError>;
+    /// Applies a stash entry without removing it from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be applied.
+    fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError>;
+    /// Applies a stash entry and removes it from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be popped.
+    fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError>;
+    /// Removes a stash entry from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be dropped.
+    fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError>;
 }
 
 /// Availability of the built-in engines for the current runtime.

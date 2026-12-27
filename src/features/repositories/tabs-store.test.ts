@@ -53,4 +53,22 @@ describe('repository tabs store', () => {
     store.getState().closeTab('repo-1');
     expect(store.getState().activeRepoId).toBe('repo-2');
   });
+
+  it('merges restored session tabs without dropping manually opened repositories', () => {
+    const store = createTabsStore();
+    const restoredA = makeRepository('repo-a', 'alpha');
+    const restoredB = makeRepository('repo-b', 'beta');
+    const manual = makeRepository('repo-c', 'gamma');
+
+    store.getState().openTab(manual);
+    store.getState().mergeRestoredTabs([restoredA, restoredB], restoredA.root.display);
+
+    expect(store.getState().tabs.map((tab) => tab.repoId)).toEqual(['repo-a', 'repo-b', 'repo-c']);
+    expect(store.getState().activeRepoId).toBe('repo-c');
+
+    const empty = createTabsStore();
+    empty.getState().mergeRestoredTabs([restoredA, restoredB], restoredB.root.display);
+    expect(empty.getState().tabs.map((tab) => tab.repoId)).toEqual(['repo-a', 'repo-b']);
+    expect(empty.getState().activeRepoId).toBe('repo-b');
+  });
 });

@@ -1,9 +1,10 @@
 use base64::Engine as _;
 use rametto_core::{
-    ChangeKind, CommitDiff, CommitSummary, DiffHunk, DiffLine, DiffLineKind, DiffSide, EngineError,
-    FileChangeKind, FileDiff, GraphGeometry, HeadInfo, HeadTarget, LogPage, LogRow, RawPath,
-    RefInfo, RefKind, RepositoryOperation, RepositoryState, StatusEntry, StatusReport,
-    StatusSummary, WorktreeDiff,
+    ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffHunk, DiffLine, DiffLineKind,
+    DiffSide, EngineError, FileChangeKind, FileDiff, GraphGeometry, HeadInfo, HeadTarget, LogPage,
+    LogRow, PatchRequest, RawPath, RefInfo, RefKind, RepositoryOperation, RepositoryState,
+    SearchPage, SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusEntry,
+    StatusReport, StatusSummary, WorktreeDiff,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -705,6 +706,223 @@ impl From<WorktreeDiff> for WorktreeDiffDto {
             side: DiffSideDto::from(diff.side),
             base_oid: diff.base_oid,
             files: diff.files.into_iter().map(FileDiffDto::from).collect(),
+        }
+    }
+}
+
+/// Side accepted by staging commands (`staged` or `unstaged`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PatchSideDto {
+    /// `HEAD -> index` side; selected changes are unstaged.
+    Staged,
+    /// `index -> working tree` side; selected changes are staged.
+    Unstaged,
+}
+
+impl From<PatchSideDto> for DiffSide {
+    fn from(side: PatchSideDto) -> Self {
+        match side {
+            PatchSideDto::Staged => Self::Staged,
+            PatchSideDto::Unstaged => Self::Unstaged,
+        }
+    }
+}
+
+/// Request to stage or unstage a file, hunk or selected lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchRequestDto {
+    /// Diff side the selection belongs to.
+    pub side: PatchSideDto,
+    /// Current raw path of the file.
+    pub path: RawPathDto,
+    /// State token captured with the diff.
+    pub state_token: String,
+    /// Target hunk id, or `None` for whole-file operations.
+    pub hunk_id: Option<String>,
+    /// Selected line ids inside the hunk; empty means whole hunk or file.
+    pub line_ids: Vec<String>,
+}
+
+impl PatchRequestDto {
+    /// Decodes and converts the request into the core mutation model.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid path error when the raw path is malformed.
+    pub fn into_core(self) -> Result<PatchRequest, CommandError> {
+        Ok(PatchRequest {
+            side: DiffSide::from(self.side),
+            path: self.path.decode()?,
+            state_token: self.state_token,
+            hunk_id: self.hunk_id,
+            line_ids: self.line_ids,
+        })
+    }
+}
+
+/// Request to create a commit or amend `HEAD`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitRequestDto {
+    /// Commit message.
+    pub message: String,
+    /// Whether to amend the current `HEAD` commit.
+    pub amend: bool,
+}
+
+impl From<CommitRequestDto> for CommitRequest {
+    fn from(request: CommitRequestDto) -> Self {
+        Self {
+            message: request.message,
+            amend: request.amend,
+        }
+    }
+}
+
+/// Request to create a local branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateBranchDto {
+    /// New branch name.
+    pub name: String,
+    /// Target commit id, or `None` for `HEAD`.
+    pub target_oid: Option<String>,
+}
+
+/// Request to rename a local branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameBranchDto {
+    /// Existing branch name.
+    pub old_name: String,
+    /// New branch name.
+    pub new_name: String,
+}
+
+/// Request to create a lightweight or annotated tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTagDto {
+    /// New tag name.
+    pub name: String,
+    /// Target commit id, or `None` for `HEAD`.
+    pub target_oid: Option<String>,
+    /// Annotation message; `None` or blank creates a lightweight tag.
+    pub message: Option<String>,
+}
+
+/// Request to stash current working-tree changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPushDto {
+    /// Optional stash message.
+    pub message: Option<String>,
+    /// Whether to include untracked files.
+    pub include_untracked: bool,
+}
+
+impl From<StashPushDto> for StashPushRequest {
+    fn from(request: StashPushDto) -> Self {
+        Self {
+            message: request.message,
+            include_untracked: request.include_untracked,
+        }
+    }
+}
+
+/// One entry in the stash stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StashEntryDto {
+    /// Zero-based stash index.
+    pub index: u32,
+    /// Commit id of the stash entry.
+    pub oid: String,
+    /// Stash reflog message.
+    pub message: String,
+}
+
+impl From<StashEntry> for StashEntryDto {
+    fn from(entry: StashEntry) -> Self {
+        Self {
+            index: entry.index,
+            oid: entry.oid,
+            message: entry.message,
+        }
+    }
+}
+
+/// Category of a global search result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchResultKindDto {
+    /// Commit history match.
+    Commit,
+    /// Local branch match.
+    LocalBranch,
+    /// Remote-tracking branch match.
+    RemoteBranch,
+    /// Tag match.
+    Tag,
+}
+
+impl From<SearchResultKind> for SearchResultKindDto {
+    fn from(kind: SearchResultKind) -> Self {
+        match kind {
+            SearchResultKind::Commit => Self::Commit,
+            SearchResultKind::LocalBranch => Self::LocalBranch,
+            SearchResultKind::RemoteBranch => Self::RemoteBranch,
+            SearchResultKind::Tag => Self::Tag,
+        }
+    }
+}
+
+/// One global search result row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResultDto {
+    /// Result category.
+    pub kind: SearchResultKindDto,
+    /// Target commit id.
+    pub oid: String,
+    /// Primary display text.
+    pub title: String,
+    /// Secondary display text.
+    pub subtitle: String,
+}
+
+impl From<SearchResult> for SearchResultDto {
+    fn from(result: SearchResult) -> Self {
+        Self {
+            kind: SearchResultKindDto::from(result.kind),
+            oid: result.oid,
+            title: result.title,
+            subtitle: result.subtitle,
+        }
+    }
+}
+
+/// One page of global search results.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchPageDto {
+    /// Results in this page.
+    pub results: Vec<SearchResultDto>,
+    /// Offset of the next page, when more results exist.
+    pub next_offset: Option<u32>,
+}
+
+impl From<SearchPage> for SearchPageDto {
+    fn from(page: SearchPage) -> Self {
+        Self {
+            results: page
+                .results
+                .into_iter()
+                .map(SearchResultDto::from)
+                .collect(),
+            next_offset: page.next_offset,
         }
     }
 }

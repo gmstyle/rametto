@@ -34,6 +34,28 @@ pub enum CommandErrorCode {
     IoError,
     /// The requested operation is not supported.
     UnsupportedOperation,
+    /// The diff used for a mutation no longer matches the repository.
+    StaleDiff,
+    /// The selected change cannot be applied as a partial text patch.
+    PatchNotSupported,
+    /// The operation is invalid for the current repository state.
+    InvalidOperation,
+    /// There are no staged changes to commit.
+    NothingToCommit,
+    /// The repository has no configured commit identity.
+    IdentityMissing,
+    /// A Git hook rejected the operation.
+    HookFailed,
+    /// A reference name is not valid.
+    InvalidReferenceName,
+    /// A requested reference or stash was not found.
+    ReferenceNotFound,
+    /// A reference or tag already exists.
+    ReferenceExists,
+    /// Checkout would overwrite local changes.
+    CheckoutConflict,
+    /// There is nothing to stash.
+    StashEmpty,
 }
 
 /// Structured error returned by Tauri commands.
@@ -85,6 +107,17 @@ impl CommandError {
             EngineError::ObjectNotFound(_) => CommandErrorCode::ObjectNotFound,
             EngineError::InvalidCursor(_) => CommandErrorCode::InvalidCursor,
             EngineError::Unsupported(_) => CommandErrorCode::UnsupportedOperation,
+            EngineError::StaleDiff(_) => CommandErrorCode::StaleDiff,
+            EngineError::PatchNotSupported(_) => CommandErrorCode::PatchNotSupported,
+            EngineError::InvalidOperation(_) => CommandErrorCode::InvalidOperation,
+            EngineError::NothingToCommit => CommandErrorCode::NothingToCommit,
+            EngineError::IdentityMissing => CommandErrorCode::IdentityMissing,
+            EngineError::HookFailed(_) => CommandErrorCode::HookFailed,
+            EngineError::InvalidReferenceName(_) => CommandErrorCode::InvalidReferenceName,
+            EngineError::ReferenceNotFound(_) => CommandErrorCode::ReferenceNotFound,
+            EngineError::ReferenceExists(_) => CommandErrorCode::ReferenceExists,
+            EngineError::CheckoutConflict(_) => CommandErrorCode::CheckoutConflict,
+            EngineError::StashEmpty => CommandErrorCode::StashEmpty,
             EngineError::CliUnavailable(_) => CommandErrorCode::GitCliUnavailable,
             EngineError::CommandFailed { .. } => CommandErrorCode::GitCommandFailed,
             EngineError::Git2(_) => CommandErrorCode::GitError,
@@ -95,6 +128,16 @@ impl CommandError {
                 let mut details = BTreeMap::new();
                 let _ = details.insert("oid".to_owned(), oid.clone());
                 Some(details)
+            }
+            EngineError::HookFailed(output) => {
+                let trimmed = output.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    let mut details = BTreeMap::new();
+                    let _ = details.insert("output".to_owned(), truncate_utf8(trimmed, 4_096));
+                    Some(details)
+                }
             }
             _ => None,
         };
@@ -110,6 +153,21 @@ impl From<EngineError> for CommandError {
     fn from(error: EngineError) -> Self {
         Self::from_engine(error)
     }
+}
+
+fn truncate_utf8(input: &str, max_bytes: usize) -> String {
+    if input.len() <= max_bytes {
+        return input.to_owned();
+    }
+    let mut end = 0;
+    for (index, ch) in input.char_indices() {
+        let next = index + ch.len_utf8();
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    format!("{}…", &input[..end])
 }
 
 #[cfg(test)]
@@ -147,6 +205,47 @@ mod tests {
                 EngineError::Unsupported("nope".to_owned()),
                 CommandErrorCode::UnsupportedOperation,
             ),
+            (
+                EngineError::StaleDiff("old".to_owned()),
+                CommandErrorCode::StaleDiff,
+            ),
+            (
+                EngineError::PatchNotSupported("binary".to_owned()),
+                CommandErrorCode::PatchNotSupported,
+            ),
+            (
+                EngineError::InvalidOperation("bad".to_owned()),
+                CommandErrorCode::InvalidOperation,
+            ),
+            (
+                EngineError::NothingToCommit,
+                CommandErrorCode::NothingToCommit,
+            ),
+            (
+                EngineError::IdentityMissing,
+                CommandErrorCode::IdentityMissing,
+            ),
+            (
+                EngineError::HookFailed("rejected".to_owned()),
+                CommandErrorCode::HookFailed,
+            ),
+            (
+                EngineError::InvalidReferenceName("bad".to_owned()),
+                CommandErrorCode::InvalidReferenceName,
+            ),
+            (
+                EngineError::ReferenceNotFound("missing".to_owned()),
+                CommandErrorCode::ReferenceNotFound,
+            ),
+            (
+                EngineError::ReferenceExists("exists".to_owned()),
+                CommandErrorCode::ReferenceExists,
+            ),
+            (
+                EngineError::CheckoutConflict("conflict".to_owned()),
+                CommandErrorCode::CheckoutConflict,
+            ),
+            (EngineError::StashEmpty, CommandErrorCode::StashEmpty),
             (
                 EngineError::CliUnavailable("missing git".to_owned()),
                 CommandErrorCode::GitCliUnavailable,
@@ -197,5 +296,25 @@ mod tests {
                 .and_then(|details| details.get("repoId")),
             Some(&"repo-42".to_owned())
         );
+    }
+
+    #[test]
+    fn hook_failed_carries_bounded_output_details() {
+        let short = CommandError::from_engine(EngineError::HookFailed("lint failed".to_owned()));
+        assert_eq!(
+            short
+                .details
+                .as_ref()
+                .and_then(|details| details.get("output")),
+            Some(&"lint failed".to_owned())
+        );
+
+        let huge = "x".repeat(5_000);
+        let bounded = CommandError::from_engine(EngineError::HookFailed(huge));
+        let output = bounded
+            .details
+            .as_ref()
+            .and_then(|details| details.get("output"));
+        assert!(output.is_some_and(|value| value.ends_with('…') && value.len() < 4_200));
     }
 }

@@ -1,20 +1,22 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rametto_core::{
     BackendKind, DiffLimits, DiffSide, EngineAvailability, EngineError, RawPath, RepositoryInfo,
-    engine_availability, os_string_from_bytes,
+    RepositoryService, engine_availability, os_string_from_bytes,
 };
 use tauri::{AppHandle, State};
 use tauri_specta::Event as _;
 
 use crate::{
     dto::{
-        AppSettingsDto, BackendDto, CommitDiffDto, CommitLogPageDto, DensityDto, DiffSideDto,
-        EngineAvailabilityDto, EngineStatusDto, RawPathDto, RecentRepositoryDto, RepoChangeOrigin,
-        RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto, RepositoryStateDto,
-        RepositoryStatusDto, SessionDto, SessionTabDto, ThemePreferenceDto, UiLocaleDto,
+        AppSettingsDto, BackendDto, CommitDiffDto, CommitLogPageDto, CommitRequestDto,
+        CommitSummaryDto, CreateBranchDto, CreateTagDto, DensityDto, DiffSideDto,
+        EngineAvailabilityDto, EngineStatusDto, FileDiffDto, PatchRequestDto, RawPathDto,
+        RecentRepositoryDto, RenameBranchDto, RepoChangeOrigin, RepoChangeScope, RepoChangedEvent,
+        RepositoryDto, RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto, SearchPageDto,
+        SessionDto, SessionTabDto, StashEntryDto, StashPushDto, ThemePreferenceDto, UiLocaleDto,
         WorktreeDiffDto,
     },
     error::CommandError,
@@ -97,18 +99,24 @@ pub async fn open_repository(
     Ok(repository_dto(&repository))
 }
 
-/// Closes an open repository and releases its filesystem watcher.
+/// Closes an open repository and releases its filesystem watcher off the IPC thread.
 ///
 /// # Errors
 ///
 /// Returns `unknown_repository` when the identifier is not registered.
 #[tauri::command]
-pub fn close_repository(state: State<'_, AppState>, repo_id: String) -> Result<(), CommandError> {
-    if state.close_repository(&repo_id) {
-        Ok(())
-    } else {
-        Err(CommandError::unknown_repository(&repo_id))
+pub async fn close_repository(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    let (removed, watcher) = state.close_repository(&repo_id);
+    if !removed {
+        return Err(CommandError::unknown_repository(&repo_id));
     }
+    if let Some(watcher) = watcher {
+        let _ = tauri::async_runtime::spawn_blocking(move || drop(watcher)).await;
+    }
+    Ok(())
 }
 
 /// Reads staged or unstaged working-tree diffs for an open repository.
@@ -149,6 +157,409 @@ pub fn focus_repository(
     let event = focus_changed_event(repo_id);
     emit_changed(&app, &event);
     Ok(())
+}
+
+/// Stages or unstages a file, hunk or selected lines.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `stale_diff`, `patch_not_supported`,
+/// `invalid_operation` or an engine error when the selection cannot be applied.
+#[tauri::command]
+pub async fn stage_patch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: PatchRequestDto,
+) -> Result<(), CommandError> {
+    let request = request.into_core()?;
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stage patch",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.stage_patch(&root, &request),
+    )
+    .await
+}
+
+/// Discards unstaged changes for a path or removes an untracked file.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_operation` or an engine error when
+/// the path cannot be restored.
+#[tauri::command]
+pub async fn discard_changes(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    path: RawPathDto,
+) -> Result<(), CommandError> {
+    let path = path.decode()?;
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "discard changes",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.discard_changes(&root, &path),
+    )
+    .await
+}
+
+/// Creates a commit from the index or amends `HEAD`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_operation`, `nothing_to_commit`,
+/// `identity_missing`, `hook_failed` or an engine error when the commit fails.
+#[tauri::command]
+pub async fn commit(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: CommitRequestDto,
+) -> Result<CommitSummaryDto, CommandError> {
+    let request = request.into();
+    let summary = run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "commit",
+        vec![
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Status,
+        ],
+        move |service, root| service.commit(&root, &request),
+    )
+    .await?;
+    Ok(CommitSummaryDto::from(summary))
+}
+
+/// Creates a local branch at a commit or `HEAD`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, reference errors or an engine error.
+#[tauri::command]
+pub async fn create_branch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: CreateBranchDto,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "create branch",
+        vec![RepoChangeScope::Head, RepoChangeScope::Refs],
+        move |service, root| {
+            service.create_branch(&root, &request.name, request.target_oid.as_deref())
+        },
+    )
+    .await
+}
+
+/// Renames an existing local branch.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, reference errors or an engine error.
+#[tauri::command]
+pub async fn rename_branch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: RenameBranchDto,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "rename branch",
+        vec![RepoChangeScope::Head, RepoChangeScope::Refs],
+        move |service, root| service.rename_branch(&root, &request.old_name, &request.new_name),
+    )
+    .await
+}
+
+/// Deletes a local branch.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, reference errors or an engine error.
+#[tauri::command]
+pub async fn delete_branch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    name: String,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "delete branch",
+        vec![RepoChangeScope::Head, RepoChangeScope::Refs],
+        move |service, root| service.delete_branch(&root, &name),
+    )
+    .await
+}
+
+/// Checks out an existing local branch.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found`,
+/// `checkout_conflict` or an engine error.
+#[tauri::command]
+pub async fn checkout_branch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    name: String,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "checkout branch",
+        vec![
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Status,
+            RepoChangeScope::Operations,
+        ],
+        move |service, root| service.checkout_branch(&root, &name),
+    )
+    .await
+}
+
+/// Creates a lightweight or annotated tag.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, reference errors or an engine error.
+#[tauri::command]
+pub async fn create_tag(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: CreateTagDto,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "create tag",
+        vec![RepoChangeScope::Refs],
+        move |service, root| {
+            service.create_tag(
+                &root,
+                &request.name,
+                request.target_oid.as_deref(),
+                request.message.as_deref(),
+            )
+        },
+    )
+    .await
+}
+
+/// Deletes an existing tag.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, reference errors or an engine error.
+#[tauri::command]
+pub async fn delete_tag(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    name: String,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "delete tag",
+        vec![RepoChangeScope::Refs],
+        move |service, root| service.delete_tag(&root, &name),
+    )
+    .await
+}
+
+/// Lists stashed states for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when the stash list fails.
+#[tauri::command]
+pub async fn stash_list(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<Vec<StashEntryDto>, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let entries = run_blocking("stash list", move || service.stash_list(&root)).await?;
+    Ok(entries.into_iter().map(StashEntryDto::from).collect())
+}
+
+/// Pushes working-tree changes to the stash stack.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `stash_empty` or an engine error.
+#[tauri::command]
+pub async fn stash_push(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: StashPushDto,
+) -> Result<(), CommandError> {
+    let request = request.into();
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stash push",
+        vec![
+            RepoChangeScope::Status,
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Stash,
+        ],
+        move |service, root| service.stash_push(&root, &request),
+    )
+    .await
+}
+
+/// Applies a stash entry without removing it from the stack.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found`,
+/// `checkout_conflict` or an engine error.
+#[tauri::command]
+pub async fn stash_apply(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    index: u32,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stash apply",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.stash_apply(&root, index),
+    )
+    .await
+}
+
+/// Applies and removes a stash entry.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found`,
+/// `checkout_conflict` or an engine error.
+#[tauri::command]
+pub async fn stash_pop(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    index: u32,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stash pop",
+        vec![
+            RepoChangeScope::Status,
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Stash,
+        ],
+        move |service, root| service.stash_pop(&root, index),
+    )
+    .await
+}
+
+/// Drops a stash entry from the stack.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found` or an engine error.
+#[tauri::command]
+pub async fn stash_drop(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    index: u32,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stash drop",
+        vec![RepoChangeScope::Stash],
+        move |service, root| service.stash_drop(&root, index),
+    )
+    .await
+}
+
+/// Loads one file's diff with raised bounded limits for explicit expansion.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_operation`, `object_not_found`,
+/// `stale_diff` or an engine error when the full diff cannot be read.
+#[tauri::command]
+pub async fn load_full_file_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    side: DiffSideDto,
+    oid: Option<String>,
+    path: RawPathDto,
+) -> Result<FileDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let path = path.decode()?;
+    let side = DiffSide::from(side);
+    let service = state.service();
+    let file = run_blocking("full file diff", move || {
+        service.full_file_diff(&root, side, oid.as_deref(), &path)
+    })
+    .await?;
+    Ok(FileDiffDto::from(file))
+}
+
+/// Searches references and commit history for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when search fails.
+#[tauri::command]
+pub async fn search_repository(
+    state: State<'_, AppState>,
+    repo_id: String,
+    query: String,
+    offset: u32,
+    limit: u32,
+) -> Result<SearchPageDto, CommandError> {
+    let repository = find_repository(&state, &repo_id)?;
+    let root = repository.root.clone();
+    let cancel = repository.begin_search();
+    let service = state.service();
+    let page = run_blocking("repository search", move || {
+        service.search_cancellable(&root, &query, offset, limit, &cancel)
+    })
+    .await?;
+    Ok(SearchPageDto::from(page))
 }
 
 /// Reads persisted UI preferences.
@@ -306,6 +717,42 @@ pub async fn commit_diff(
     })
     .await?;
     Ok(CommitDiffDto::from(diff))
+}
+
+/// Settle window during which watcher events stay suppressed after a mutation.
+const MUTATION_SETTLE: Duration = Duration::from_millis(400);
+
+async fn run_mutation<T, F>(
+    state: &State<'_, AppState>,
+    app: &AppHandle,
+    repo_id: String,
+    label: &'static str,
+    scopes: Vec<RepoChangeScope>,
+    operation: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(RepositoryService, PathBuf) -> Result<T, EngineError> + Send + 'static,
+{
+    let repository = find_repository(state, &repo_id)?;
+    let root = repository.root;
+    let coordinator = repository.coordinator;
+    let _permit = coordinator.acquire_mutation().await;
+    coordinator.begin_suppression();
+    let service = state.service();
+    let joined = tauri::async_runtime::spawn_blocking(move || operation(service, root)).await;
+    coordinator.end_suppression(MUTATION_SETTLE);
+    drop(_permit);
+    let result =
+        joined.map_err(|error| CommandError::internal(format!("{label} task failed: {error}")))?;
+    let value = result.map_err(CommandError::from_engine)?;
+    let event = RepoChangedEvent {
+        repo_id,
+        scopes,
+        origin: RepoChangeOrigin::Operation,
+    };
+    emit_changed(app, &event);
+    Ok(value)
 }
 
 fn open_repository_root(
@@ -555,9 +1002,12 @@ mod tests {
             1,
         );
         assert!(state.repository(&repository.repo_id).is_some());
-        assert!(state.close_repository(&repository.repo_id));
+        let (removed, watcher) = state.close_repository(&repository.repo_id);
+        assert!(removed);
+        drop(watcher);
         assert!(state.repository(&repository.repo_id).is_none());
-        assert!(!state.close_repository(&repository.repo_id));
+        let (removed_again, _) = state.close_repository(&repository.repo_id);
+        assert!(!removed_again);
         let error = find_repository(&state, &repository.repo_id)
             .expect_err("closed repository must be unknown");
         assert_eq!(error.code, CommandErrorCode::UnknownRepository);

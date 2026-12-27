@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use ignore::WalkBuilder;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use rametto_core::resolve_common_git_dir;
 
 use crate::dto::{RepoChangeOrigin, RepoChangeScope, RepoChangedEvent};
 use crate::state::RepositoryCoordinator;
@@ -86,24 +87,41 @@ fn is_operation_path(path: &str) -> bool {
         || path.starts_with("sequencer/")
 }
 
-/// Maps absolute event paths to coalesced scopes.
-///
-/// Paths inside the Git directory are classified by metadata kind; any other
-/// path belongs to the working tree and therefore affects status.
+/// Maps absolute event paths to coalesced scopes using both the repository
+/// `git_dir` and its resolved `common_dir` (for linked worktrees).
 #[must_use]
-pub fn scopes_for_paths(
+pub fn scopes_for_paths_with_common_dir(
     git_dir: &Path,
+    common_dir: &Path,
     paths: impl IntoIterator<Item = PathBuf>,
 ) -> Vec<RepoChangeScope> {
     let mut scopes = Vec::new();
     for path in paths {
         if let Ok(relative) = path.strip_prefix(git_dir) {
             scopes.extend(map_git_path(relative));
-        } else if path != git_dir {
+        } else if common_dir != git_dir
+            && let Ok(relative) = path.strip_prefix(common_dir)
+        {
+            scopes.extend(map_git_path(relative));
+        } else if path != git_dir && path != common_dir {
             scopes.push(RepoChangeScope::Status);
         }
     }
     coalesce_scopes(scopes)
+}
+
+/// Maps absolute event paths to coalesced scopes.
+///
+/// Paths inside the Git directory are classified by metadata kind; any other
+/// path belongs to the working tree and therefore affects status.
+#[cfg(test)]
+#[must_use]
+pub fn scopes_for_paths(
+    git_dir: &Path,
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> Vec<RepoChangeScope> {
+    let common_dir = resolve_common_git_dir(git_dir);
+    scopes_for_paths_with_common_dir(git_dir, &common_dir, paths)
 }
 
 enum WatchCommand {
@@ -155,10 +173,11 @@ pub fn start_repository_watcher(
                         return;
                     }
                 };
-            for diagnostic in register_watches(&mut watcher, &root, &git_dir) {
+            let common_dir = resolve_common_git_dir(&git_dir);
+            for diagnostic in register_watches(&mut watcher, &root, &git_dir, &common_dir) {
                 eprintln!("rametto: {diagnostic}");
             }
-            run_watch_loop(repo_id, git_dir, coordinator, emit, receiver);
+            run_watch_loop(repo_id, git_dir, common_dir, coordinator, emit, receiver);
         })
         .map_err(|error| eprintln!("rametto: unable to start watcher thread: {error}"))
         .ok();
@@ -168,7 +187,12 @@ pub fn start_repository_watcher(
     }
 }
 
-fn register_watches(watcher: &mut RecommendedWatcher, root: &Path, git_dir: &Path) -> Vec<String> {
+fn register_watches(
+    watcher: &mut RecommendedWatcher,
+    root: &Path,
+    git_dir: &Path,
+    common_dir: &Path,
+) -> Vec<String> {
     let mut diagnostics = Vec::new();
     let mut register = |path: &Path, mode: RecursiveMode| {
         if let Err(error) = watcher.watch(path, mode) {
@@ -180,6 +204,15 @@ fn register_watches(watcher: &mut RecommendedWatcher, root: &Path, git_dir: &Pat
         let path = git_dir.join(subdirectory);
         if path.is_dir() {
             register(&path, RecursiveMode::Recursive);
+        }
+    }
+    if common_dir != git_dir {
+        register(common_dir, RecursiveMode::NonRecursive);
+        for subdirectory in ["refs", "logs"] {
+            let path = common_dir.join(subdirectory);
+            if path.is_dir() {
+                register(&path, RecursiveMode::Recursive);
+            }
         }
     }
     for directory in collect_worktree_dirs(root) {
@@ -228,6 +261,7 @@ fn collect_worktree_dirs(root: &Path) -> Vec<PathBuf> {
 fn run_watch_loop(
     repo_id: String,
     git_dir: PathBuf,
+    common_dir: PathBuf,
     coordinator: Arc<RepositoryCoordinator>,
     emit: Arc<dyn Fn(RepoChangedEvent) + Send + Sync>,
     receiver: mpsc::Receiver<WatchCommand>,
@@ -279,7 +313,7 @@ fn run_watch_loop(
                 if matches!(event.kind, EventKind::Access(_)) {
                     continue;
                 }
-                let scopes = scopes_for_paths(&git_dir, event.paths);
+                let scopes = scopes_for_paths_with_common_dir(&git_dir, &common_dir, event.paths);
                 if !scopes.is_empty() {
                     pending.extend(scopes);
                     deadline = Some(Instant::now() + WATCH_DEBOUNCE);
@@ -400,5 +434,21 @@ mod tests {
         assert!(!dirs.contains(&root.join(".git")));
         assert!(!dirs.contains(&root.join("ignored")));
         assert!(!dirs.contains(&root.join("nested")));
+    }
+
+    #[test]
+    fn classifies_linked_worktree_common_dir_paths_as_metadata() {
+        let git_dir = PathBuf::from("/repo/.git/worktrees/feature");
+        let common_dir = PathBuf::from("/repo/.git");
+        let scopes = scopes_for_paths_with_common_dir(
+            &git_dir,
+            &common_dir,
+            [
+                git_dir.join("HEAD"),
+                common_dir.join("refs/heads/main"),
+                common_dir.join("packed-refs"),
+            ],
+        );
+        assert_eq!(scopes, vec![RepoChangeScope::Head, RepoChangeScope::Refs]);
     }
 }

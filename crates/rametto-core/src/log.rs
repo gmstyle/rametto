@@ -158,8 +158,9 @@ pub(crate) fn assign_lane(
         })
         .collect::<Vec<_>>();
     let lane = primary as u32;
-    let lane_count = lanes_after
+    let lane_count = lanes_before
         .iter()
+        .chain(lanes_after.iter())
         .chain(parent_lanes.iter())
         .copied()
         .chain(std::iter::once(lane))

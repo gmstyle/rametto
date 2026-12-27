@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "Rametto desktop Git client shell"
+default-run = "rametto"
 
 [lib]
 name = "rametto_lib"

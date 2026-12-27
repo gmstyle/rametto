@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { FileText } from 'lucide-react';
-import { useMemo, useRef } from 'react';
+import { useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
@@ -61,7 +61,12 @@ function laneX(lane: number): number {
 
 function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight: number }) {
   const { t } = useTranslation();
-  const laneCount = Math.max(graph.laneCount, graph.lane + 1, 1);
+  const laneCount = Math.max(
+    graph.laneCount,
+    graph.lane + 1,
+    ...graph.lanesBefore.map((lane) => lane + 1),
+    1,
+  );
   const width = GRAPH_PADDING * 2 + laneCount * GRAPH_LANE_WIDTH;
   const centerY = rowHeight / 2;
   const nodeX = laneX(graph.lane);
@@ -85,7 +90,7 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
     } else {
       lines.push({
         key: `close-top:${String(lane)}`,
-        d: `M ${String(x)} 0 L ${String(x)} ${String(centerY)}`,
+        d: `M ${String(x)} 0 C ${String(x)} ${String(centerY / 2)}, ${String(nodeX)} ${String(centerY / 2)}, ${String(nodeX)} ${String(centerY)}`,
         color: laneColor(lane),
       });
     }
@@ -223,6 +228,10 @@ export default function CommitGraph({
       return () => observer.disconnect();
     },
   });
+
+  useEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowHeight, rowVirtualizer]);
 
   const virtualRows = rowVirtualizer.getVirtualItems();
 

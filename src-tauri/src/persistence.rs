@@ -203,6 +203,17 @@ pub struct SettingsLoad {
     pub writable: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SchemaProbe {
+    schema_version: u32,
+}
+
+fn probe_newer_schema(bytes: &[u8], supported: u32) -> Option<u32> {
+    let probe: SchemaProbe = serde_json::from_slice(bytes).ok()?;
+    (probe.schema_version > supported).then_some(probe.schema_version)
+}
+
 /// Loads settings from `path`, recovering non-fatally from corruption.
 #[must_use]
 pub fn load_settings(path: &Path) -> SettingsLoad {
@@ -224,6 +235,16 @@ pub fn load_settings(path: &Path) -> SettingsLoad {
         }
     };
 
+    if let Some(version) = probe_newer_schema(&bytes, SETTINGS_SCHEMA_VERSION) {
+        return SettingsLoad {
+            settings: Settings::default(),
+            diagnostic: Some(format!(
+                "settings schema version {version} is newer than supported version {SETTINGS_SCHEMA_VERSION}"
+            )),
+            writable: false,
+        };
+    }
+
     let parsed: Result<Settings, _> = serde_json::from_slice(&bytes);
     match parsed {
         Ok(mut settings) if settings.schema_version == SETTINGS_SCHEMA_VERSION => {
@@ -234,14 +255,6 @@ pub fn load_settings(path: &Path) -> SettingsLoad {
                 writable: true,
             }
         }
-        Ok(settings) if settings.schema_version > SETTINGS_SCHEMA_VERSION => SettingsLoad {
-            settings: Settings::default(),
-            diagnostic: Some(format!(
-                "settings schema version {} is newer than supported version {}",
-                settings.schema_version, SETTINGS_SCHEMA_VERSION
-            )),
-            writable: false,
-        },
         Ok(_) | Err(_) => recover_corrupt_settings(path),
     }
 }
@@ -299,6 +312,16 @@ pub fn load_session(path: &Path) -> SessionLoad {
         }
     };
 
+    if let Some(version) = probe_newer_schema(&bytes, SESSION_SCHEMA_VERSION) {
+        return SessionLoad {
+            session: Session::default(),
+            diagnostic: Some(format!(
+                "session schema version {version} is newer than supported version {SESSION_SCHEMA_VERSION}"
+            )),
+            writable: false,
+        };
+    }
+
     let parsed: Result<Session, _> = serde_json::from_slice(&bytes);
     match parsed {
         Ok(mut session) if session.schema_version == SESSION_SCHEMA_VERSION => {
@@ -309,14 +332,6 @@ pub fn load_session(path: &Path) -> SessionLoad {
                 writable: true,
             }
         }
-        Ok(session) if session.schema_version > SESSION_SCHEMA_VERSION => SessionLoad {
-            session: Session::default(),
-            diagnostic: Some(format!(
-                "session schema version {} is newer than supported version {}",
-                session.schema_version, SESSION_SCHEMA_VERSION
-            )),
-            writable: false,
-        },
         Ok(_) | Err(_) => recover_corrupt_session(path),
     }
 }
@@ -488,12 +503,13 @@ mod tests {
     fn newer_schema_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let path = settings_path(dir.path());
-        let original = br#"{"schemaVersion":99,"recentRepositories":[]}"#;
+        let original = br#"{"schemaVersion":99,"recentRepositories":"future-shape"}"#;
         fs::write(&path, original).unwrap();
         let loaded = load_settings(&path);
         assert_eq!(loaded.settings, Settings::default());
         assert!(!loaded.writable);
         assert!(loaded.diagnostic.is_some());
+        assert!(!corrupt_path(&path, "settings.json").exists());
         assert_eq!(fs::read(&path).unwrap(), original);
     }
 

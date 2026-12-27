@@ -10,6 +10,8 @@ mod git2_engine;
 mod git_cli_engine;
 mod head;
 mod log;
+mod mutations;
+mod patch;
 mod path;
 mod refs;
 mod repository;
@@ -26,12 +28,17 @@ pub use engine::{
     BackendKind, EngineAvailability, EngineCapabilities, EngineError, GitEngine,
     engine_availability,
 };
-pub use git_cli_engine::GitCliEngine;
+pub use git_cli_engine::{GitCliEngine, MIN_GIT_CLI_VERSION};
 pub use git2_engine::Git2Engine;
 pub use head::{HeadInfo, HeadTarget};
 pub use log::{
     CommitSummary, DEFAULT_LOG_LIMIT, GraphGeometry, LogPage, LogQuery, LogRow, MAX_LOG_LIMIT,
 };
+pub use mutations::{
+    CommitRequest, PatchRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,
+    StashPushRequest,
+};
+pub use patch::build_patch;
 pub use path::{RawPath, os_string_from_bytes, path_bytes};
 pub use refs::{RefInfo, RefKind};
 pub use repository::{
@@ -39,3 +46,4 @@ pub use repository::{
 };
 pub use service::{GitRouter, RepositoryService};
 pub use status::{ChangeKind, StatusEntry, StatusReport, StatusSummary};
+pub use util::resolve_common_git_dir;

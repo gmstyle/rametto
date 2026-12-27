@@ -1,21 +1,45 @@
 use std::ffi::{OsStr, OsString};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::diff::{contains_binary_marker, parse_unified_patch};
 use crate::log::assign_lane;
 use crate::path::os_string_from_bytes;
+use crate::refs::{validate_branch_name, validate_tag_name};
 use crate::repository::detect_operation;
-use crate::util::{short_oid, validate_oid};
+use crate::util::{short_oid, validate_oid, worktree_state_token};
 use crate::{
-    BackendKind, ChangeKind, CommitDiff, CommitSummary, DiffLimits, DiffSide, EngineAvailability,
-    EngineCapabilities, EngineError, FileChangeKind, FileDiff, GitEngine, HeadInfo, HeadTarget,
-    LogPage, LogQuery, LogRow, RawPath, RefInfo, RefKind, RepositoryInfo, RepositoryState,
-    StatusEntry, StatusReport, WorktreeDiff,
+    BackendKind, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide,
+    EngineAvailability, EngineCapabilities, EngineError, FileChangeKind, FileDiff, GitEngine,
+    HeadInfo, HeadTarget, LogPage, LogQuery, LogRow, RawPath, RefInfo, RefKind, RepositoryInfo,
+    RepositoryState, StashEntry, StashPushRequest, StatusEntry, StatusReport, WorktreeDiff,
 };
 
 const DEFAULT_PROGRAM: &str = "git";
 const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%s%x1f%B";
+
+/// Minimum Git CLI version required by `GitCliEngine` (`git switch`).
+pub const MIN_GIT_CLI_VERSION: (u32, u32, u32) = (2, 23, 0);
+
+/// Parses a leading `major.minor[.patch]` triple from a Git version string.
+#[must_use]
+pub(crate) fn parse_git_version(version: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = version.split('.');
+    let parse_leading = |part: &str| -> Option<u32> {
+        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            None
+        } else {
+            digits.parse().ok()
+        }
+    };
+    let major = parse_leading(parts.next()?)?;
+    let minor = parse_leading(parts.next()?)?;
+    let patch = parts.next().and_then(parse_leading).unwrap_or(0);
+    Some((major, minor, patch))
+}
 
 /// Fallback Git backend that spawns the Git CLI with fixed arguments.
 #[derive(Debug, Clone)]
@@ -48,15 +72,19 @@ impl GitCliEngine {
         }
     }
 
-    /// Detects whether the Git CLI is runnable and reads its version.
+    /// Detects whether a supported Git CLI version is runnable.
     #[must_use]
     pub fn detect() -> EngineAvailability {
         match Self::new().version() {
-            Ok(version) => EngineAvailability {
-                backend: BackendKind::GitCli,
-                available: true,
-                version: Some(version),
-            },
+            Ok(version) => {
+                let supported =
+                    parse_git_version(&version).is_some_and(|parsed| parsed >= MIN_GIT_CLI_VERSION);
+                EngineAvailability {
+                    backend: BackendKind::GitCli,
+                    available: supported,
+                    version: Some(version),
+                }
+            }
             Err(_) => EngineAvailability {
                 backend: BackendKind::GitCli,
                 available: false,
@@ -134,6 +162,32 @@ impl GitCliEngine {
         })
     }
 
+    fn run_with_input<S: AsRef<OsStr>>(
+        &self,
+        repository: &Path,
+        args: &[S],
+        input: &[u8],
+    ) -> Result<RawOutput, EngineError> {
+        let mut child = self
+            .command(Some(repository))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(map_spawn_error)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(input).map_err(EngineError::Io)?;
+        }
+        let output = child.wait_with_output().map_err(EngineError::Io)?;
+        Ok(RawOutput {
+            success: output.status.success(),
+            code: output.status.code(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
+    }
+
     fn ensure_repository(&self, repository: &Path) -> Result<(), EngineError> {
         let probe = self.run(repository, &["rev-parse", "--git-dir"])?;
         if probe.success {
@@ -197,6 +251,10 @@ impl GitEngine for GitCliEngine {
             supports_log: true,
             supports_commit_diff: true,
             supports_worktree_diff: true,
+            supports_staging: true,
+            supports_commit: true,
+            supports_ref_mutations: true,
+            supports_stash: true,
             supports_network: false,
         }
     }
@@ -437,6 +495,106 @@ impl GitEngine for GitCliEngine {
         })
     }
 
+    fn search_commits(
+        &self,
+        repository: &Path,
+        needle_lower: &str,
+        offset: usize,
+        limit: usize,
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<CommitSummary>, bool), EngineError> {
+        self.ensure_repository(repository)?;
+        if cancel.load(Ordering::Relaxed) || self.head_commit_oid(repository)?.is_none() {
+            return Ok((Vec::new(), false));
+        }
+        let mut child = self
+            .command(Some(repository))
+            .args(["log", "-z", "--date-order", LOG_FORMAT, "HEAD"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(map_spawn_error)?;
+
+        let mut matched = 0usize;
+        let mut results = Vec::with_capacity(limit);
+        let mut has_more = false;
+        let mut cancelled = false;
+        let mut record = Vec::new();
+        let mut parse_error: Option<EngineError> = None;
+
+        if let Some(stdout) = child.stdout.take() {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                if cancel.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    break;
+                }
+                record.clear();
+                let read = match reader.read_until(0, &mut record) {
+                    Ok(read) => read,
+                    Err(error) => {
+                        parse_error = Some(EngineError::Io(error));
+                        break;
+                    }
+                };
+                if read == 0 {
+                    break;
+                }
+                let raw = trim_trailing_nul(&record);
+                if raw.is_empty() {
+                    continue;
+                }
+                let summary = match parse_log_record(raw) {
+                    Ok(summary) => summary,
+                    Err(error) => {
+                        parse_error = Some(error);
+                        break;
+                    }
+                };
+                let is_match = summary.oid.to_lowercase().starts_with(needle_lower)
+                    || summary.summary.to_lowercase().contains(needle_lower)
+                    || summary.message.to_lowercase().contains(needle_lower)
+                    || summary.author_name.to_lowercase().contains(needle_lower)
+                    || summary.author_email.to_lowercase().contains(needle_lower);
+                if !is_match {
+                    continue;
+                }
+                if matched < offset {
+                    matched += 1;
+                    continue;
+                }
+                if results.len() == limit {
+                    has_more = true;
+                    break;
+                }
+                results.push(summary);
+                matched += 1;
+            }
+        }
+
+        if cancelled || has_more || parse_error.is_some() {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(error) = parse_error {
+                return Err(error);
+            }
+            if cancelled {
+                return Ok((Vec::new(), false));
+            }
+            return Ok((results, has_more));
+        }
+
+        let output = child.wait_with_output().map_err(EngineError::Io)?;
+        if !output.status.success() {
+            return Err(EngineError::CommandFailed {
+                code: output.status.code(),
+                stderr: trim_lossy(&output.stderr),
+            });
+        }
+        Ok((results, has_more))
+    }
+
     fn commit_diff(
         &self,
         repository: &Path,
@@ -635,13 +793,18 @@ impl GitEngine for GitCliEngine {
                 continue;
             }
             let parsed = parse_unified_patch(&patch_output.stdout, side, limits);
+            let file_token = if side == DiffSide::Commit {
+                state_token.clone()
+            } else {
+                worktree_state_token(&state_token, side, meta.status, &parsed.hunks)
+            };
             files.push(FileDiff {
                 path,
                 old_path,
                 status: meta.status,
                 side,
                 base_oid: base_oid.clone(),
-                state_token: state_token.clone(),
+                state_token: file_token,
                 is_binary: false,
                 encoding_lossy: parsed.encoding_lossy,
                 truncated: parsed.truncated,
@@ -655,9 +818,512 @@ impl GitEngine for GitCliEngine {
             files,
         })
     }
+
+    fn stage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        let mut args: Vec<OsString> = vec!["add".into(), "-A".into(), "--".into()];
+        args.push(path.to_os_string());
+        if let Some(old) = old_path {
+            args.push(old.to_os_string());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn unstage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        let has_head = self.head_commit_oid(repository)?.is_some();
+        let mut args: Vec<OsString> = if has_head {
+            vec!["reset".into(), "-q".into(), "HEAD".into(), "--".into()]
+        } else {
+            vec![
+                "rm".into(),
+                "-q".into(),
+                "--cached".into(),
+                "--ignore-unmatch".into(),
+                "--".into(),
+            ]
+        };
+        args.push(path.to_os_string());
+        if let Some(old) = old_path {
+            args.push(old.to_os_string());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn discard_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        if untracked {
+            let full = repository.join(path.to_os_string());
+            match std::fs::remove_file(&full) {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(EngineError::Io(error)),
+            }
+        }
+        let mut args: Vec<OsString> = vec!["checkout".into(), "--".into()];
+        args.push(path.to_os_string());
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn apply_index_patch(
+        &self,
+        repository: &Path,
+        patch: &[u8],
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        if untracked {
+            let args: Vec<OsString> = vec![
+                "add".into(),
+                "--intent-to-add".into(),
+                "--".into(),
+                path.to_os_string(),
+            ];
+            let output = self.run(repository, &args)?;
+            if !output.success {
+                return Err(command_failed(&output));
+            }
+        }
+        let args = ["apply", "--cached", "--recount", "--whitespace=nowarn", "-"];
+        let output = self.run_with_input(repository, &args, patch)?;
+        if output.success {
+            return Ok(());
+        }
+        let stderr = trim_lossy(&output.stderr);
+        let lower = stderr.to_lowercase();
+        if lower.contains("does not apply")
+            || lower.contains("patch failed")
+            || lower.contains("does not match index")
+            || lower.contains("already exists")
+            || lower.contains("no such file")
+        {
+            Err(EngineError::StaleDiff(stderr))
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn commit(
+        &self,
+        repository: &Path,
+        request: &CommitRequest,
+    ) -> Result<CommitSummary, EngineError> {
+        if request.message.trim().is_empty() {
+            return Err(EngineError::InvalidOperation(
+                "commit message must not be empty".to_owned(),
+            ));
+        }
+        if request.amend && self.head_commit_oid(repository)?.is_none() {
+            return Err(EngineError::InvalidOperation(
+                "cannot amend an unborn branch".to_owned(),
+            ));
+        }
+        let mut args: Vec<&str> = vec!["commit", "--file", "-"];
+        if request.amend {
+            args.push("--amend");
+        }
+        let input = if request.message.ends_with('\n') {
+            request.message.clone()
+        } else {
+            format!("{}\n", request.message)
+        };
+        let output = self.run_with_input(repository, &args, input.as_bytes())?;
+        if !output.success {
+            let stdout = trim_lossy(&output.stdout);
+            let stderr = trim_lossy(&output.stderr);
+            let combined = format!("{stderr}\n{stdout}");
+            let lower = combined.to_lowercase();
+            if lower.contains("nothing to commit")
+                || lower.contains("no changes added to commit")
+                || lower.contains("nothing added to commit")
+            {
+                return Err(EngineError::NothingToCommit);
+            }
+            if lower.contains("please tell me who you are")
+                || lower.contains("unable to auto-detect email address")
+                || lower.contains("author identity unknown")
+                || lower.contains("empty ident name")
+            {
+                return Err(EngineError::IdentityMissing);
+            }
+            if lower.contains("index.lock")
+                || lower.contains("could not open")
+                || lower.contains("bad revision")
+                || lower.contains("cannot amend")
+            {
+                return Err(EngineError::CommandFailed {
+                    code: output.code,
+                    stderr: combined.trim().to_owned(),
+                });
+            }
+            if self.has_commit_hooks(repository)? || lower.contains("hook") {
+                return Err(EngineError::HookFailed(combined.trim().to_owned()));
+            }
+            return Err(EngineError::CommandFailed {
+                code: output.code,
+                stderr: combined.trim().to_owned(),
+            });
+        }
+        let head = self.run(repository, &["rev-parse", "HEAD"])?;
+        if !head.success {
+            return Err(command_failed(&head));
+        }
+        let oid = trim_lossy(&head.stdout);
+        self.commit_summary(repository, &oid)
+    }
+
+    fn create_branch(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+    ) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        if let Some(oid) = target_oid {
+            validate_oid(oid)?;
+        }
+        let mut args: Vec<OsString> = vec!["branch".into(), "--".into(), name.into()];
+        if let Some(oid) = target_oid {
+            args.push(oid.into());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(map_reference_command_failure(&output, name, false))
+        }
+    }
+
+    fn rename_branch(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        validate_branch_name(old_name)?;
+        validate_branch_name(new_name)?;
+        if old_name == new_name {
+            return Ok(());
+        }
+        let args: Vec<OsString> = vec![
+            "branch".into(),
+            "-m".into(),
+            old_name.into(),
+            new_name.into(),
+        ];
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(map_reference_command_failure(&output, new_name, false))
+        }
+    }
+
+    fn delete_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        let args: Vec<OsString> = vec!["branch".into(), "-D".into(), "--".into(), name.into()];
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(map_reference_command_failure(&output, name, false))
+        }
+    }
+
+    fn checkout_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        let output = self.run(repository, &["switch", "--no-guess", name])?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(map_reference_command_failure(&output, name, true))
+        }
+    }
+
+    fn create_tag(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), EngineError> {
+        validate_tag_name(name)?;
+        if let Some(oid) = target_oid {
+            validate_oid(oid)?;
+        }
+        let annotated = message.map(str::trim).filter(|value| !value.is_empty());
+        let mut args: Vec<OsString> = vec!["tag".into()];
+        if let Some(message) = annotated {
+            args.push("-a".into());
+            args.push(name.into());
+            args.push("-m".into());
+            args.push(message.into());
+        } else {
+            args.push(name.into());
+        }
+        if let Some(oid) = target_oid {
+            args.push(oid.into());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            let stderr = trim_lossy(&output.stderr);
+            let lower = stderr.to_lowercase();
+            if lower.contains("please tell me who you are")
+                || lower.contains("unable to auto-detect email address")
+                || lower.contains("author identity unknown")
+                || lower.contains("empty ident name")
+            {
+                Err(EngineError::IdentityMissing)
+            } else {
+                Err(map_reference_command_failure(&output, name, false))
+            }
+        }
+    }
+
+    fn delete_tag(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_tag_name(name)?;
+        let args: Vec<OsString> = vec!["tag".into(), "-d".into(), "--".into(), name.into()];
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(map_reference_command_failure(&output, name, false))
+        }
+    }
+
+    fn stash_list(&self, repository: &Path) -> Result<Vec<StashEntry>, EngineError> {
+        let output = self.run(repository, &["stash", "list", "--format=%gd%x1f%H%x1f%gs"])?;
+        if !output.success {
+            return Err(command_failed(&output));
+        }
+        let mut entries = Vec::new();
+        for line in output.stdout.split(|byte| *byte == b'\n') {
+            if line.is_empty() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(line);
+            let mut parts = text.splitn(3, '\x1f');
+            let selector = parts.next().unwrap_or_default();
+            let oid = parts.next().unwrap_or_default().to_owned();
+            let message = parts.next().unwrap_or_default().to_owned();
+            let index = selector
+                .strip_prefix("stash@{")
+                .and_then(|value| value.strip_suffix('}'))
+                .and_then(|value| value.parse::<u32>().ok());
+            if let Some(index) = index {
+                entries.push(StashEntry {
+                    index,
+                    oid,
+                    message,
+                });
+            }
+        }
+        Ok(entries)
+    }
+
+    fn stash_push(&self, repository: &Path, request: &StashPushRequest) -> Result<(), EngineError> {
+        let status = self.status(repository)?;
+        let has_changes = status.entries.iter().any(|entry| {
+            entry.staged.is_some()
+                || entry.unstaged.is_some()
+                || entry.conflicted
+                || (request.include_untracked && entry.untracked)
+        });
+        if !has_changes {
+            return Err(EngineError::StashEmpty);
+        }
+        let mut args: Vec<OsString> = vec!["stash".into(), "push".into()];
+        if request.include_untracked {
+            args.push("--include-untracked".into());
+        }
+        if let Some(message) = request
+            .message
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            args.push("-m".into());
+            args.push(message.into());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            let combined = format!(
+                "{}\n{}",
+                trim_lossy(&output.stderr),
+                trim_lossy(&output.stdout)
+            );
+            if combined.to_lowercase().contains("no local changes") {
+                Err(EngineError::StashEmpty)
+            } else {
+                Err(EngineError::CommandFailed {
+                    code: output.code,
+                    stderr: combined.trim().to_owned(),
+                })
+            }
+        }
+    }
+
+    fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.run_stash_action(repository, index, "apply")
+    }
+
+    fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.run_stash_action(repository, index, "pop")
+    }
+
+    fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.run_stash_action(repository, index, "drop")
+    }
+}
+
+fn command_failed(output: &RawOutput) -> EngineError {
+    EngineError::CommandFailed {
+        code: output.code,
+        stderr: trim_lossy(&output.stderr),
+    }
+}
+
+fn map_reference_command_failure(output: &RawOutput, name: &str, checkout: bool) -> EngineError {
+    let stderr = trim_lossy(&output.stderr);
+    let lower = stderr.to_lowercase();
+    if lower.contains("already exists") {
+        return EngineError::ReferenceExists(name.to_owned());
+    }
+    if lower.contains("not a valid branch name")
+        || lower.contains("not a valid tag name")
+        || lower.contains("is not a valid")
+        || lower.contains("check-ref-format")
+    {
+        return EngineError::InvalidReferenceName(name.to_owned());
+    }
+    if lower.contains("currently checked out") || lower.contains("cannot delete branch") {
+        return EngineError::InvalidOperation(stderr);
+    }
+    if lower.contains("would be overwritten")
+        || lower.contains("local changes")
+        || lower.contains("conflict")
+        || (checkout && lower.contains("overwritten by checkout"))
+    {
+        return EngineError::CheckoutConflict(stderr);
+    }
+    if lower.contains("not found")
+        || lower.contains("does not exist")
+        || lower.contains("not a valid object name")
+        || lower.contains("invalid reference")
+        || lower.contains("unknown revision")
+    {
+        return EngineError::ReferenceNotFound(name.to_owned());
+    }
+    EngineError::CommandFailed {
+        code: output.code,
+        stderr,
+    }
 }
 
 impl GitCliEngine {
+    fn run_stash_action(
+        &self,
+        repository: &Path,
+        index: u32,
+        action: &str,
+    ) -> Result<(), EngineError> {
+        let entries = self.stash_list(repository)?;
+        if !entries.iter().any(|entry| entry.index == index) {
+            return Err(EngineError::ReferenceNotFound(format!("stash@{{{index}}}")));
+        }
+        let selector = format!("stash@{{{index}}}");
+        let args: Vec<OsString> = vec!["stash".into(), action.into(), selector.into()];
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            let stderr = trim_lossy(&output.stderr);
+            let lower = stderr.to_lowercase();
+            if lower.contains("conflict") || lower.contains("overwritten") {
+                Err(EngineError::CheckoutConflict(stderr))
+            } else if lower.contains("not a valid reference") || lower.contains("no stash entries")
+            {
+                Err(EngineError::ReferenceNotFound(format!("stash@{{{index}}}")))
+            } else {
+                Err(EngineError::CommandFailed {
+                    code: output.code,
+                    stderr,
+                })
+            }
+        }
+    }
+
+    fn has_commit_hooks(&self, repository: &Path) -> Result<bool, EngineError> {
+        let output = self.run(repository, &["rev-parse", "--git-path", "hooks"])?;
+        let hooks_dir = if output.success {
+            let path = PathBuf::from(os_string_from_bytes(trim_trailing_newline(&output.stdout)));
+            if path.is_absolute() {
+                path
+            } else {
+                repository.join(path)
+            }
+        } else {
+            self.git_dir(repository)?.join("hooks")
+        };
+        for name in [
+            "pre-commit",
+            "prepare-commit-msg",
+            "commit-msg",
+            "post-commit",
+        ] {
+            let path = hooks_dir.join(name);
+            let Ok(metadata) = std::fs::metadata(path) else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                if metadata.permissions().mode() & 0o111 != 0 {
+                    return Ok(true);
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn head_commit_oid(&self, repository: &Path) -> Result<Option<String>, EngineError> {
         let output = self.run(
             repository,
@@ -1102,4 +1768,20 @@ fn trim_trailing_nul(bytes: &[u8]) -> &[u8] {
         end -= 1;
     }
     &bytes[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_git_version_and_checks_minimum() {
+        assert_eq!(parse_git_version("2.23.0"), Some((2, 23, 0)));
+        assert_eq!(parse_git_version("2.43.0.windows.1"), Some((2, 43, 0)));
+        assert_eq!(parse_git_version("2.40"), Some((2, 40, 0)));
+        assert_eq!(parse_git_version("2.22.9"), Some((2, 22, 9)));
+        assert_eq!(parse_git_version("unknown"), None);
+        assert!(parse_git_version("2.23.0").is_some_and(|v| v >= MIN_GIT_CLI_VERSION));
+        assert!(parse_git_version("2.22.9").is_some_and(|v| v < MIN_GIT_CLI_VERSION));
+    }
 }

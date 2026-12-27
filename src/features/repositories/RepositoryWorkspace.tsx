@@ -1,9 +1,11 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { Dialog } from '@/components/ui/dialog';
 import type { RepositoryDto } from '@/lib/bindings';
 
+import { CommandPalette } from './CommandPalette';
 import { DetailPane } from './DetailPane';
 import { useRepositoryLog } from './queries';
 import { RefsSidebar } from './RefsSidebar';
@@ -17,21 +19,57 @@ interface RepositoryWorkspaceProps {
   repository: RepositoryDto;
   /** Closes the current repository view. */
   onClose: () => void;
+  /** Opens the global repository picker from the command palette. */
+  onOpenRepository?: () => void;
 }
 
-/** Three-pane read-only repository browser. */
-export function RepositoryWorkspace({ repository, onClose }: RepositoryWorkspaceProps) {
+/** Three-pane repository browser. */
+export function RepositoryWorkspace({
+  repository,
+  onClose,
+  onOpenRepository,
+}: RepositoryWorkspaceProps) {
   const { t } = useTranslation();
   const [selection, setSelection] = useState<Selection>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const logQuery = useRepositoryLog(repository.repoId);
   const firstCommitOid = logQuery.data?.pages[0]?.commits[0]?.commit.oid ?? null;
   const effectiveSelection: Selection =
     selection ?? (firstCommitOid ? { kind: 'commit', oid: firstCommitOid } : null);
   const selectedCommitOid = effectiveSelection?.kind === 'commit' ? effectiveSelection.oid : null;
 
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      } else if (
+        event.key === '?' &&
+        !typing &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <RepositoryHeader repository={repository} onClose={onClose} />
+      <RepositoryHeader
+        repository={repository}
+        onClose={onClose}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(150px,0.75fr)_minmax(0,1.5fr)_minmax(230px,1fr)] overflow-hidden">
         <ErrorBoundary>
           <RefsSidebar
@@ -71,6 +109,38 @@ export function RepositoryWorkspace({ repository, onClose }: RepositoryWorkspace
           </ErrorBoundary>
         </aside>
       </div>
+      <CommandPalette
+        repoId={repository.repoId}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onSelectChanges={() => setSelection({ kind: 'changes' })}
+        onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+        onOpenRepository={() => onOpenRepository?.()}
+        onShowShortcuts={() => setShortcutsOpen(true)}
+      />
+      <Dialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        title={t('shortcuts.title')}
+        description={t('shortcuts.description')}
+      >
+        <ul className="flex flex-col gap-2 text-sm">
+          {[
+            ['Ctrl/Cmd+K', t('shortcuts.commandPalette')],
+            ['Ctrl/Cmd+O', t('shortcuts.openRepository')],
+            ['Ctrl/Cmd+W', t('shortcuts.closeTab')],
+            ['?', t('shortcuts.help')],
+            ['Esc', t('shortcuts.closeDialog')],
+          ].map(([keys, label]) => (
+            <li key={keys} className="flex items-center justify-between gap-4">
+              <span>{label}</span>
+              <kbd className="rounded-md border border-border bg-surface-muted px-2 py-0.5 font-mono text-xs">
+                {keys}
+              </kbd>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
     </div>
   );
 }

@@ -12,6 +12,7 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         outline: 'border border-border bg-surface hover:bg-accent hover:text-accent-foreground',
         ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground',
+        danger: 'bg-danger text-white hover:bg-danger/90',
       },
       size: {
         default: 'h-9 px-4 py-2',

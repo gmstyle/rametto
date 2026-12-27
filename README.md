@@ -11,17 +11,21 @@ Rametto is licensed under the GNU General Public License v3.0 or later. See
 
 ## Status
 
-Milestones **M0 — Foundations**, **M1 — Walking skeleton** and **M2 — MAP read
-experience** are implemented: the Tauri shell opens multiple local repositories
-in tabs, restores the session, and presents a three-pane read-only Git browser
-with searchable references, a virtualized commit graph, commit detail, lazy
-unified/side-by-side diff viewer and grouped working-tree changes. It watches
-open repositories and refreshes only affected views through scoped
-`repo://changed` events. The interface supports English and Italian, light/dark
-system theme and comfortable/compact density with persisted preferences. The
-full roadmap is in [docs/DEVELOPMENT_PLAN.md](./docs/DEVELOPMENT_PLAN.md); the M2
-contract is in
-[docs/specs/M2-map-read-experience.md](./docs/specs/M2-map-read-experience.md).
+Milestones **M0 — Foundations**, **M1 — Walking skeleton**, **M2 — MAP read
+experience** and **M3 — MAP local writes and v0.1 release** are implemented:
+the Tauri shell opens multiple local repositories in tabs, restores the session,
+and presents a three-pane Git browser with searchable references, a virtualized
+commit graph, commit detail, lazy unified/side-by-side diff viewer and grouped
+working-tree changes. Local writes cover whole-file, hunk and line staging and
+unstaging, discard with confirmation, commit and amend with hook/CLI fallback,
+local branches, tags, stash and checkout. A command palette provides debounced
+global search across references and history, along with keyboard shortcuts. The
+interface supports English and Italian, light/dark system theme and
+comfortable/compact density with persisted preferences, and watches open
+repositories to refresh only affected views through scoped `repo://changed`
+events. The full roadmap is in
+[docs/DEVELOPMENT_PLAN.md](./docs/DEVELOPMENT_PLAN.md); the M3 contract is in
+[docs/specs/M3-local-writes-and-v0.1.md](./docs/specs/M3-local-writes-and-v0.1.md).
 
 Architecture and decisions:
 

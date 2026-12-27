@@ -5,11 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands } from '@/lib/bindings';
 import { renderWithQueryClient } from '@/test/utils';
 import {
+  makeCommit,
   makeDiffLine,
   makeFileDiff,
   makeHunk,
+  makeLogRow,
   makeStatusEntry,
   makeStatusSummary,
+  rawPath,
 } from '@/test/fixtures';
 
 import { WorkingTreeChanges } from './WorkingTreeChanges';
@@ -18,11 +21,20 @@ vi.mock('@/lib/bindings', () => ({
   commands: {
     repositoryStatus: vi.fn(),
     worktreeDiff: vi.fn(),
+    repositoryLog: vi.fn(),
+    stagePatch: vi.fn(),
+    discardChanges: vi.fn(),
+    commit: vi.fn(),
+    loadFullFileDiff: vi.fn(),
   },
 }));
 
 const repositoryStatus = vi.mocked(commands.repositoryStatus);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
+const repositoryLog = vi.mocked(commands.repositoryLog);
+const stagePatch = vi.mocked(commands.stagePatch);
+const discardChanges = vi.mocked(commands.discardChanges);
+const commit = vi.mocked(commands.commit);
 
 function diffFile(
   display: string,
@@ -57,6 +69,26 @@ const entries = [
 describe('WorkingTreeChanges', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: { commits: [], nextCursor: null },
+    });
+    stagePatch.mockResolvedValue({ status: 'ok', data: null });
+    discardChanges.mockResolvedValue({ status: 'ok', data: null });
+    commit.mockResolvedValue({
+      status: 'ok',
+      data: {
+        oid: 'new-commit',
+        shortOid: 'new-com',
+        parentOids: [],
+        summary: 'Test commit',
+        message: 'Test commit',
+        authorName: 'Ada',
+        authorEmail: 'ada@example.test',
+        authoredAt: 1,
+        committedAt: 1,
+      },
+    });
     repositoryStatus.mockResolvedValue({
       status: 'ok',
       data: {
@@ -108,14 +140,24 @@ describe('WorkingTreeChanges', () => {
     const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
     const conflicted = screen.getByRole('region', { name: /Conflicted/ });
 
-    expect(within(staged).getAllByRole('button')).toHaveLength(3);
-    expect(within(staged).getByRole('button', { name: /renamed\.txt/ })).toHaveTextContent(
-      '← old.txt',
-    );
-    expect(within(unstaged).getAllByRole('button')).toHaveLength(2);
-    expect(within(unstaged).getByRole('button', { name: /new\.txt/ })).toHaveTextContent(
-      'Untracked',
-    );
+    expect(within(staged).getAllByRole('button')).toHaveLength(6);
+    expect(
+      within(staged)
+        .getAllByRole('button')
+        .find(
+          (button) =>
+            button.hasAttribute('aria-pressed') && button.textContent?.includes('renamed.txt'),
+        ),
+    ).toHaveTextContent('← old.txt');
+    expect(within(unstaged).getAllByRole('button')).toHaveLength(6);
+    expect(
+      within(unstaged)
+        .getAllByRole('button')
+        .find(
+          (button) =>
+            button.hasAttribute('aria-pressed') && button.textContent?.includes('new.txt'),
+        ),
+    ).toHaveTextContent('Untracked');
     expect(within(conflicted).getByRole('button', { name: /conflict\.txt/ })).toBeInTheDocument();
     expect(within(conflicted).getAllByText('Conflicted').length).toBeGreaterThan(0);
   });
@@ -128,22 +170,25 @@ describe('WorkingTreeChanges', () => {
     const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
     const conflicted = screen.getByRole('region', { name: /Conflicted/ });
 
+    const selectButton = (region: HTMLElement, path: string) =>
+      within(region)
+        .getAllByRole('button')
+        .find(
+          (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes(path),
+        )!;
     await waitFor(() => expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'staged'));
+    expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'unstaged');
     expect(await screen.findByText('staged change')).toBeInTheDocument();
 
-    await user.click(within(unstaged).getByRole('button', { name: /both\.txt/ }));
-    await waitFor(() => expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'unstaged'));
+    await user.click(selectButton(unstaged, 'both.txt'));
     expect(await screen.findByText('unstaged change')).toBeInTheDocument();
-    expect(within(unstaged).getByRole('button', { name: /both\.txt/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(selectButton(unstaged, 'both.txt')).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(within(unstaged).getByRole('button', { name: /new\.txt/ }));
+    await user.click(selectButton(unstaged, 'new.txt'));
     expect(await screen.findByText('untracked content')).toBeInTheDocument();
 
     const callCount = worktreeDiff.mock.calls.length;
-    await user.click(within(conflicted).getByRole('button', { name: /conflict\.txt/ }));
+    await user.click(selectButton(conflicted, 'conflict.txt'));
     expect(
       await screen.findByText(
         'This file has unresolved conflicts. Resolve them before viewing a diff.',
@@ -151,7 +196,7 @@ describe('WorkingTreeChanges', () => {
     ).toBeInTheDocument();
     expect(worktreeDiff.mock.calls.length).toBe(callCount);
 
-    await user.click(within(staged).getByRole('button', { name: /renamed\.txt/ }));
+    await user.click(selectButton(staged, 'renamed.txt'));
     expect(await screen.findByText('renamed change')).toBeInTheDocument();
   });
 
@@ -194,6 +239,250 @@ describe('WorkingTreeChanges', () => {
     renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
 
     expect(await screen.findByText('This operation is not supported.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /staged\.txt/ })).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('button', { name: /staged\.txt/ })
+        .some((button) => button.hasAttribute('aria-pressed')),
+    ).toBe(true);
+  });
+});
+
+describe('WorkingTreeChanges local write flows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: { commits: [], nextCursor: null },
+    });
+    stagePatch.mockResolvedValue({ status: 'ok', data: null });
+    discardChanges.mockResolvedValue({ status: 'ok', data: null });
+    commit.mockResolvedValue({
+      status: 'ok',
+      data: {
+        oid: 'new-commit',
+        shortOid: 'new-com',
+        parentOids: [],
+        summary: 'Test commit',
+        message: 'Test commit',
+        authorName: 'Ada',
+        authorEmail: 'ada@example.test',
+        authoredAt: 1,
+        committedAt: 1,
+      },
+    });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        summary: makeStatusSummary({ staged: 3, unstaged: 1, untracked: 1, conflicted: 1 }),
+        entries,
+      },
+    });
+    worktreeDiff.mockImplementation((_repoId, side) => {
+      if (side === 'staged') {
+        return Promise.resolve({
+          status: 'ok',
+          data: {
+            side,
+            baseOid: 'head-oid',
+            files: [
+              diffFile('staged.txt', 'staged', 'staged change'),
+              diffFile('both.txt', 'staged', 'staged both change'),
+              diffFile('renamed.txt', 'staged', 'renamed change', {
+                status: 'renamed',
+                oldPath: rawPath('old.txt'),
+              }),
+            ],
+          },
+        });
+      }
+      return Promise.resolve({
+        status: 'ok',
+        data: {
+          side,
+          baseOid: 'head-oid',
+          files: [
+            diffFile('both.txt', 'unstaged', 'unstaged change'),
+            diffFile('new.txt', 'unstaged', 'untracked content', { status: 'added' }),
+          ],
+        },
+      });
+    });
+  });
+
+  it('stages and unstages whole files, hunks and lines', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Unstage staged.txt' }));
+    await waitFor(() =>
+      expect(stagePatch).toHaveBeenCalledWith('repo-1', {
+        side: 'staged',
+        path: rawPath('staged.txt'),
+        stateToken: 'staged:head',
+        hunkId: null,
+        lineIds: [],
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Stage new.txt' }));
+    await waitFor(() =>
+      expect(stagePatch).toHaveBeenCalledWith('repo-1', {
+        side: 'unstaged',
+        path: rawPath('new.txt'),
+        stateToken: 'unstaged:worktree',
+        hunkId: null,
+        lineIds: [],
+      }),
+    );
+
+    const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
+    const bothSelect = within(unstaged)
+      .getAllByRole('button')
+      .find(
+        (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes('both.txt'),
+      )!;
+    await user.click(bothSelect);
+    expect(await screen.findByText('unstaged change')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Stage hunk' }));
+    await waitFor(() =>
+      expect(stagePatch).toHaveBeenCalledWith('repo-1', {
+        side: 'unstaged',
+        path: rawPath('both.txt'),
+        stateToken: 'unstaged:worktree',
+        hunkId: 'both.txt-hunk',
+        lineIds: [],
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: /Stage line 1/ }));
+    await waitFor(() =>
+      expect(stagePatch).toHaveBeenCalledWith('repo-1', {
+        side: 'unstaged',
+        path: rawPath('both.txt'),
+        stateToken: 'unstaged:worktree',
+        hunkId: 'both.txt-hunk',
+        lineIds: ['both.txt-line-1'],
+      }),
+    );
+  });
+
+  it('requires confirmation before discarding changes', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Discard changes to new.txt' }));
+    const dialog = screen.getByRole('dialog', { name: 'Discard changes?' });
+    expect(dialog).toHaveTextContent('new.txt');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).not.toBeInTheDocument();
+    expect(discardChanges).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Discard changes to new.txt' }));
+    const confirmDialog = screen.getByRole('dialog', { name: 'Discard changes?' });
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(discardChanges).toHaveBeenCalledWith('repo-1', rawPath('new.txt')));
+  });
+
+  it('validates and submits commits and amend requests', async () => {
+    const user = userEvent.setup();
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commits: [
+          makeLogRow(
+            makeCommit('oid-head', {
+              summary: 'Initial commit',
+              message: 'Initial commit message',
+            }),
+          ),
+        ],
+        nextCursor: null,
+      },
+    });
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    const message = await screen.findByLabelText('Commit message');
+    const commitButton = screen.getByRole('button', { name: 'Commit staged changes' });
+    expect(commitButton).toBeDisabled();
+
+    await user.type(message, 'Fix tests');
+    expect(commitButton).toBeEnabled();
+    await user.click(commitButton);
+    await waitFor(() =>
+      expect(commit).toHaveBeenCalledWith('repo-1', {
+        message: 'Fix tests',
+        amend: false,
+      }),
+    );
+    await waitFor(() => expect(message).toHaveValue(''));
+
+    await user.click(screen.getByLabelText('Amend current commit'));
+    await waitFor(() => expect(message).toHaveValue('Initial commit message'));
+    await user.click(screen.getByRole('button', { name: 'Amend commit' }));
+    await waitFor(() =>
+      expect(commit).toHaveBeenCalledWith('repo-1', {
+        message: 'Initial commit message',
+        amend: true,
+      }),
+    );
+  });
+
+  it('localizes commit and staging errors', async () => {
+    const user = userEvent.setup();
+    commit.mockResolvedValueOnce({
+      status: 'error',
+      error: { code: 'identity_missing', message: 'no identity', details: null },
+    });
+    stagePatch.mockResolvedValueOnce({
+      status: 'error',
+      error: { code: 'stale_diff', message: 'old diff', details: null },
+    });
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Unstage staged.txt' }));
+    expect(
+      await screen.findByText('The diff changed on disk. Refresh and try again.'),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Commit message'), 'Commit');
+    await user.click(screen.getByRole('button', { name: 'Commit staged changes' }));
+    expect(
+      await screen.findByText('Configure Git user.name and user.email before continuing.'),
+    ).toBeInTheDocument();
+  });
+
+  it('displays hook output details when a commit hook fails', async () => {
+    const user = userEvent.setup();
+    commit.mockResolvedValueOnce({
+      status: 'error',
+      error: {
+        code: 'hook_failed',
+        message: 'hook failed: lint check failed',
+        details: { output: 'lint check failed on line 4' },
+      },
+    });
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    await user.type(await screen.findByLabelText('Commit message'), 'Commit with hook');
+    await user.click(screen.getByRole('button', { name: 'Commit staged changes' }));
+    expect(await screen.findByText('A Git hook rejected the operation.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Hook output')).toHaveTextContent('lint check failed on line 4');
+  });
+
+  it('hides partial hunk/line actions for renamed files', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    const staged = await screen.findByRole('region', { name: /Staged/ });
+    const renamedSelect = within(staged)
+      .getAllByRole('button')
+      .find(
+        (button) =>
+          button.hasAttribute('aria-pressed') && button.textContent?.includes('renamed.txt'),
+      )!;
+    await user.click(renamedSelect);
+    expect(await screen.findByText('renamed change')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unstage hunk' })).not.toBeInTheDocument();
   });
 });

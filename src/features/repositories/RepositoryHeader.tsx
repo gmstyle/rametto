@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -12,10 +12,12 @@ interface RepositoryHeaderProps {
   repository: RepositoryDto;
   /** Closes the current repository view. */
   onClose: () => void;
+  /** Opens the workspace command palette. */
+  onOpenPalette?: () => void;
 }
 
 /** Repository name, path, HEAD state and close action. */
-export function RepositoryHeader({ repository, onClose }: RepositoryHeaderProps) {
+export function RepositoryHeader({ repository, onClose, onOpenPalette }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
   const errorKey = commandErrorMessageKey(error);
@@ -32,10 +34,18 @@ export function RepositoryHeader({ repository, onClose }: RepositoryHeaderProps)
             {repository.root.display}
           </p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          <X aria-hidden className="size-4" />
-          {t('repository.close')}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {onOpenPalette ? (
+            <Button type="button" variant="outline" size="sm" onClick={onOpenPalette}>
+              <Search aria-hidden className="size-4" />
+              {t('palette.open')}
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <X aria-hidden className="size-4" />
+            {t('repository.close')}
+          </Button>
+        </div>
       </div>
 
       <div

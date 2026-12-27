@@ -11,10 +11,32 @@ import { RefsSidebar } from './RefsSidebar';
 vi.mock('@/lib/bindings', () => ({
   commands: {
     repositoryRefs: vi.fn(),
+    stashList: vi.fn(),
+    createBranch: vi.fn(),
+    renameBranch: vi.fn(),
+    deleteBranch: vi.fn(),
+    checkoutBranch: vi.fn(),
+    createTag: vi.fn(),
+    deleteTag: vi.fn(),
+    stashPush: vi.fn(),
+    stashApply: vi.fn(),
+    stashPop: vi.fn(),
+    stashDrop: vi.fn(),
   },
 }));
 
 const repositoryRefs = vi.mocked(commands.repositoryRefs);
+const stashList = vi.mocked(commands.stashList);
+const createBranch = vi.mocked(commands.createBranch);
+const renameBranch = vi.mocked(commands.renameBranch);
+const deleteBranch = vi.mocked(commands.deleteBranch);
+const checkoutBranch = vi.mocked(commands.checkoutBranch);
+const createTag = vi.mocked(commands.createTag);
+const deleteTag = vi.mocked(commands.deleteTag);
+const stashPush = vi.mocked(commands.stashPush);
+const stashApply = vi.mocked(commands.stashApply);
+const stashPop = vi.mocked(commands.stashPop);
+const stashDrop = vi.mocked(commands.stashDrop);
 
 const refs = [
   makeRef('main', { isHead: true, commitOid: 'oid-main' }),
@@ -33,6 +55,17 @@ describe('RefsSidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
+    stashList.mockResolvedValue({ status: 'ok', data: [] });
+    createBranch.mockResolvedValue({ status: 'ok', data: null });
+    renameBranch.mockResolvedValue({ status: 'ok', data: null });
+    deleteBranch.mockResolvedValue({ status: 'ok', data: null });
+    checkoutBranch.mockResolvedValue({ status: 'ok', data: null });
+    createTag.mockResolvedValue({ status: 'ok', data: null });
+    deleteTag.mockResolvedValue({ status: 'ok', data: null });
+    stashPush.mockResolvedValue({ status: 'ok', data: null });
+    stashApply.mockResolvedValue({ status: 'ok', data: null });
+    stashPop.mockResolvedValue({ status: 'ok', data: null });
+    stashDrop.mockResolvedValue({ status: 'ok', data: null });
   });
 
   it('groups references with counts and marks HEAD and selected target', async () => {
@@ -111,7 +144,7 @@ describe('RefsSidebar', () => {
     const first = renderWithQueryClient(
       <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Loading references…');
+    expect(screen.getByText('Loading references…')).toBeInTheDocument();
     expect(await screen.findByText('No references yet.')).toBeInTheDocument();
     first.unmount();
 
@@ -125,5 +158,137 @@ describe('RefsSidebar', () => {
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Git could not complete the request.'),
     );
+  });
+});
+
+describe('RefsSidebar local write flows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
+    stashList.mockResolvedValue({ status: 'ok', data: [] });
+    createBranch.mockResolvedValue({ status: 'ok', data: null });
+    renameBranch.mockResolvedValue({ status: 'ok', data: null });
+    deleteBranch.mockResolvedValue({ status: 'ok', data: null });
+    checkoutBranch.mockResolvedValue({ status: 'ok', data: null });
+    createTag.mockResolvedValue({ status: 'ok', data: null });
+    deleteTag.mockResolvedValue({ status: 'ok', data: null });
+    stashPush.mockResolvedValue({ status: 'ok', data: null });
+    stashApply.mockResolvedValue({ status: 'ok', data: null });
+    stashPop.mockResolvedValue({ status: 'ok', data: null });
+    stashDrop.mockResolvedValue({ status: 'ok', data: null });
+  });
+
+  it('creates, renames, checks out and deletes branches and tags', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid="oid-feature" onSelectCommit={vi.fn()} />,
+    );
+    await screen.findByRole('button', { name: 'Select feature' });
+
+    await user.click(screen.getByRole('button', { name: 'New branch' }));
+    let dialog = screen.getByRole('dialog', { name: 'Create branch' });
+    await user.type(within(dialog).getByLabelText('Branch name'), 'new-feature');
+    await user.click(within(dialog).getByRole('button', { name: 'Create branch' }));
+    await waitFor(() =>
+      expect(createBranch).toHaveBeenCalledWith('repo-1', {
+        name: 'new-feature',
+        targetOid: 'oid-feature',
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create branch' })).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Rename feature' }));
+    dialog = screen.getByRole('dialog', { name: 'Rename branch' });
+    const nameInput = within(dialog).getByLabelText('Branch name');
+    expect(nameInput).toHaveValue('feature');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'renamed-feature');
+    await user.click(within(dialog).getByRole('button', { name: 'Rename branch' }));
+    await waitFor(() =>
+      expect(renameBranch).toHaveBeenCalledWith('repo-1', {
+        oldName: 'feature',
+        newName: 'renamed-feature',
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Checkout feature' }));
+    await waitFor(() => expect(checkoutBranch).toHaveBeenCalledWith('repo-1', 'feature'));
+
+    await user.click(screen.getByRole('button', { name: 'Delete branch feature' }));
+    dialog = screen.getByRole('dialog', { name: 'Delete branch?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete branch' }));
+    await waitFor(() => expect(deleteBranch).toHaveBeenCalledWith('repo-1', 'feature'));
+
+    await user.click(screen.getByRole('button', { name: 'New tag' }));
+    dialog = screen.getByRole('dialog', { name: 'Create tag' });
+    await user.type(within(dialog).getByLabelText('Tag name'), 'v2.0');
+    await user.type(within(dialog).getByLabelText('Annotation message (optional)'), 'Release 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Create tag' }));
+    await waitFor(() =>
+      expect(createTag).toHaveBeenCalledWith('repo-1', {
+        name: 'v2.0',
+        targetOid: 'oid-feature',
+        message: 'Release 2',
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Delete tag v1.0' }));
+    dialog = screen.getByRole('dialog', { name: 'Delete tag?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete tag' }));
+    await waitFor(() => expect(deleteTag).toHaveBeenCalledWith('repo-1', 'v1.0'));
+  });
+
+  it('pushes and manages stashes with confirmation for drop', async () => {
+    const user = userEvent.setup();
+    stashList.mockResolvedValue({
+      status: 'ok',
+      data: [{ index: 0, oid: 'stash-oid', message: 'WIP on main' }],
+    });
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
+    );
+
+    expect(await screen.findByText('WIP on main')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Apply stash 0' }));
+    await waitFor(() => expect(stashApply).toHaveBeenCalledWith('repo-1', 0));
+    await user.click(screen.getByRole('button', { name: 'Pop stash 0' }));
+    await waitFor(() => expect(stashPop).toHaveBeenCalledWith('repo-1', 0));
+
+    await user.click(screen.getByRole('button', { name: 'Drop stash 0' }));
+    let dialog = screen.getByRole('dialog', { name: 'Drop stash?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Drop stash' }));
+    await waitFor(() => expect(stashDrop).toHaveBeenCalledWith('repo-1', 0));
+
+    await user.click(screen.getByRole('button', { name: 'Stash changes' }));
+    dialog = screen.getByRole('dialog', { name: 'Stash changes' });
+    await user.type(within(dialog).getByLabelText('Stash message (optional)'), 'WIP');
+    await user.click(within(dialog).getByLabelText('Include untracked files'));
+    await user.click(within(dialog).getByRole('button', { name: 'Stash changes' }));
+    await waitFor(() =>
+      expect(stashPush).toHaveBeenCalledWith('repo-1', {
+        message: 'WIP',
+        includeUntracked: true,
+      }),
+    );
+  });
+
+  it('localizes reference action errors inside the dialog', async () => {
+    const user = userEvent.setup();
+    deleteBranch.mockResolvedValueOnce({
+      status: 'error',
+      error: { code: 'reference_exists', message: 'exists', details: null },
+    });
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
+    );
+    await screen.findByRole('button', { name: 'Delete branch feature' });
+    await user.click(screen.getByRole('button', { name: 'Delete branch feature' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete branch?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete branch' }));
+    expect(
+      await within(dialog).findByText('A reference with this name already exists.'),
+    ).toBeInTheDocument();
   });
 });

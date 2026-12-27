@@ -2,16 +2,26 @@ import {
   commands,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
+  type CommitRequestDto,
+  type CommitSummaryDto,
   type CommandError,
+  type CreateBranchDto_Deserialize,
+  type CreateTagDto_Deserialize,
   type DiffSideDto,
+  type FileDiffDto_Serialize,
+  type PatchRequestDto_Deserialize,
   type RawPathDto,
   type RecentRepositoryDto,
+  type RenameBranchDto,
   type RepositoryDto,
   type RepositoryRefDto_Serialize,
   type RepositoryStateDto_Serialize,
   type RepositoryStatusDto_Serialize,
+  type SearchPageDto_Serialize,
   type SessionDto_Deserialize,
   type SessionDto_Serialize,
+  type StashEntryDto,
+  type StashPushDto_Deserialize,
   type WorktreeDiffDto_Serialize,
 } from '@/lib/bindings';
 import { BackendCommandError } from '@/lib/errors';
@@ -78,6 +88,16 @@ export function fetchWorktreeDiff(
   return unwrapCommand(commands.worktreeDiff(repoId, side));
 }
 
+/** Loads one file's diff with raised limits for explicit expansion. */
+export function loadFullFileDiff(
+  repoId: string,
+  side: DiffSideDto,
+  oid: string | null,
+  path: RawPathDto,
+): Promise<FileDiffDto_Serialize> {
+  return unwrapCommand(commands.loadFullFileDiff(repoId, side, oid, path));
+}
+
 /** Emits a focus-origin change event covering every repository scope. */
 export async function focusRepository(repoId: string): Promise<void> {
   await unwrapCommand(commands.focusRepository(repoId));
@@ -91,4 +111,93 @@ export function loadSession(): Promise<SessionDto_Serialize> {
 /** Persists and normalizes the repository session. */
 export function saveSession(session: SessionDto_Deserialize): Promise<SessionDto_Serialize> {
   return unwrapCommand(commands.saveSession(session));
+}
+
+/** Stages or unstages a file, hunk or selected lines. */
+export async function stagePatch(
+  repoId: string,
+  request: PatchRequestDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.stagePatch(repoId, request));
+}
+
+/** Discards unstaged changes for a path or removes an untracked file. */
+export async function discardChanges(repoId: string, path: RawPathDto): Promise<void> {
+  await unwrapCommand(commands.discardChanges(repoId, path));
+}
+
+/** Creates a commit from the index or amends HEAD. */
+export function commitChanges(
+  repoId: string,
+  request: CommitRequestDto,
+): Promise<CommitSummaryDto> {
+  return unwrapCommand(commands.commit(repoId, request));
+}
+
+/** Creates a local branch. */
+export async function createBranch(
+  repoId: string,
+  request: CreateBranchDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.createBranch(repoId, request));
+}
+
+/** Renames a local branch. */
+export async function renameBranch(repoId: string, request: RenameBranchDto): Promise<void> {
+  await unwrapCommand(commands.renameBranch(repoId, request));
+}
+
+/** Deletes a local branch. */
+export async function deleteBranch(repoId: string, name: string): Promise<void> {
+  await unwrapCommand(commands.deleteBranch(repoId, name));
+}
+
+/** Switches to an existing local branch. */
+export async function checkoutBranch(repoId: string, name: string): Promise<void> {
+  await unwrapCommand(commands.checkoutBranch(repoId, name));
+}
+
+/** Creates a lightweight or annotated tag. */
+export async function createTag(repoId: string, request: CreateTagDto_Deserialize): Promise<void> {
+  await unwrapCommand(commands.createTag(repoId, request));
+}
+
+/** Deletes a tag. */
+export async function deleteTag(repoId: string, name: string): Promise<void> {
+  await unwrapCommand(commands.deleteTag(repoId, name));
+}
+
+/** Fetches the stash stack for a repository. */
+export function fetchStashes(repoId: string): Promise<StashEntryDto[]> {
+  return unwrapCommand(commands.stashList(repoId));
+}
+
+/** Pushes working-tree changes to the stash stack. */
+export async function stashPush(repoId: string, request: StashPushDto_Deserialize): Promise<void> {
+  await unwrapCommand(commands.stashPush(repoId, request));
+}
+
+/** Applies a stash entry without removing it. */
+export async function stashApply(repoId: string, index: number): Promise<void> {
+  await unwrapCommand(commands.stashApply(repoId, index));
+}
+
+/** Applies and removes a stash entry. */
+export async function stashPop(repoId: string, index: number): Promise<void> {
+  await unwrapCommand(commands.stashPop(repoId, index));
+}
+
+/** Drops a stash entry from the stack. */
+export async function stashDrop(repoId: string, index: number): Promise<void> {
+  await unwrapCommand(commands.stashDrop(repoId, index));
+}
+
+/** Searches references and commit history. */
+export function searchRepository(
+  repoId: string,
+  query: string,
+  offset: number,
+  limit: number,
+): Promise<SearchPageDto_Serialize> {
+  return unwrapCommand(commands.searchRepository(repoId, query, offset, limit));
 }

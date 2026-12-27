@@ -1,15 +1,25 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
-    CommitDiff, DEFAULT_LOG_LIMIT, DiffLimits, DiffSide, EngineError, Git2Engine, GitCliEngine,
-    GitEngine, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT, RefInfo, RepositoryInfo,
-    RepositoryState, StatusReport, WorktreeDiff,
+    CommitDiff, CommitRequest, CommitSummary, DEFAULT_LOG_LIMIT, DiffLimits, DiffSide, EngineError,
+    FileDiff, Git2Engine, GitCliEngine, GitEngine, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT,
+    PatchRequest, RawPath, RefInfo, RefKind, RepositoryInfo, RepositoryState, SearchPage,
+    SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusReport, WorktreeDiff,
+    build_patch,
+};
+
+/// Raised per-file diff limits used when the user explicitly loads a full diff.
+const FULL_DIFF_LIMITS: DiffLimits = DiffLimits {
+    max_lines: 200_000,
+    max_bytes: 32 * 1024 * 1024,
 };
 
 /// Capability-aware router that prefers libgit2 and falls back to the Git CLI.
 ///
 /// Fallback happens only for explicit [`EngineError::Unsupported`] results
-/// from read operations, where retrying cannot duplicate side effects.
+/// reported before side effects occur (reads and pre-write checks such as
+/// commit hooks or external filters).
 #[derive(Debug, Clone)]
 pub struct GitRouter {
     primary: Git2Engine,
@@ -107,6 +117,24 @@ impl GitRouter {
         self.execute(|engine| engine.log(repository, query))
     }
 
+    /// Searches commits in a single pass using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when history cannot be read.
+    pub fn search_commits(
+        &self,
+        repository: &Path,
+        needle_lower: &str,
+        offset: usize,
+        limit: usize,
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<CommitSummary>, bool), EngineError> {
+        self.execute(|engine| {
+            engine.search_commits(repository, needle_lower, offset, limit, cancel)
+        })
+    }
+
     /// Reads a commit diff using the primary backend with CLI fallback.
     ///
     /// # Errors
@@ -133,6 +161,195 @@ impl GitRouter {
         limits: &DiffLimits,
     ) -> Result<WorktreeDiff, EngineError> {
         self.execute(|engine| engine.worktree_diff(repository, side, limits))
+    }
+
+    /// Stages a whole file using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn stage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stage_path(repository, path, old_path))
+    }
+
+    /// Unstages a whole file using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn unstage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.unstage_path(repository, path, old_path))
+    }
+
+    /// Discards unstaged changes for a path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the working tree cannot be restored.
+    pub fn discard_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.discard_path(repository, path, untracked))
+    }
+
+    /// Applies a generated patch to the index.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the patch cannot be applied.
+    pub fn apply_index_patch(
+        &self,
+        repository: &Path,
+        patch: &[u8],
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.apply_index_patch(repository, patch, path, untracked))
+    }
+
+    /// Creates or amends a commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the commit cannot be created.
+    pub fn commit(
+        &self,
+        repository: &Path,
+        request: &CommitRequest,
+    ) -> Result<CommitSummary, EngineError> {
+        self.execute(|engine| engine.commit(repository, request))
+    }
+
+    /// Creates a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be created.
+    pub fn create_branch(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.create_branch(repository, name, target_oid))
+    }
+
+    /// Renames a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be renamed.
+    pub fn rename_branch(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.rename_branch(repository, old_name, new_name))
+    }
+
+    /// Deletes a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be deleted.
+    pub fn delete_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.execute(|engine| engine.delete_branch(repository, name))
+    }
+
+    /// Checks out an existing local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when checkout cannot complete safely.
+    pub fn checkout_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.execute(|engine| engine.checkout_branch(repository, name))
+    }
+
+    /// Creates a lightweight or annotated tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be created.
+    pub fn create_tag(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.create_tag(repository, name, target_oid, message))
+    }
+
+    /// Deletes a tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be deleted.
+    pub fn delete_tag(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.execute(|engine| engine.delete_tag(repository, name))
+    }
+
+    /// Lists stashed states.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash list cannot be read.
+    pub fn stash_list(&self, repository: &Path) -> Result<Vec<StashEntry>, EngineError> {
+        self.execute(|engine| engine.stash_list(repository))
+    }
+
+    /// Pushes working-tree changes to the stash stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be created.
+    pub fn stash_push(
+        &self,
+        repository: &Path,
+        request: &StashPushRequest,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stash_push(repository, request))
+    }
+
+    /// Applies a stash entry without removing it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be applied.
+    pub fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stash_apply(repository, index))
+    }
+
+    /// Pops a stash entry from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be popped.
+    pub fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stash_pop(repository, index))
+    }
+
+    /// Drops a stash entry from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be dropped.
+    pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stash_drop(repository, index))
     }
 }
 
@@ -254,5 +471,397 @@ impl RepositoryService {
         limits: &DiffLimits,
     ) -> Result<WorktreeDiff, EngineError> {
         self.router.worktree_diff(repository, side, limits)
+    }
+
+    /// Loads one file's diff with raised bounded limits for explicit expansion.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidOperation`] if `oid` is missing for commit
+    /// diffs, [`EngineError::ObjectNotFound`] / [`EngineError::StaleDiff`] when
+    /// the file is absent, or an engine error on read failure.
+    pub fn full_file_diff(
+        &self,
+        repository: &Path,
+        side: DiffSide,
+        oid: Option<&str>,
+        path: &RawPath,
+    ) -> Result<FileDiff, EngineError> {
+        match side {
+            DiffSide::Commit => {
+                let commit_oid = oid.ok_or_else(|| {
+                    EngineError::InvalidOperation("commit oid is required for commit diffs".into())
+                })?;
+                let diff = self
+                    .router
+                    .commit_diff(repository, commit_oid, &FULL_DIFF_LIMITS)?;
+                diff.files
+                    .into_iter()
+                    .find(|file| file.path == *path)
+                    .ok_or_else(|| {
+                        EngineError::ObjectNotFound(format!(
+                            "{}:{}",
+                            commit_oid,
+                            path.display_lossy()
+                        ))
+                    })
+            }
+            DiffSide::Staged | DiffSide::Unstaged => {
+                let diff = self
+                    .router
+                    .worktree_diff(repository, side, &FULL_DIFF_LIMITS)?;
+                diff.files
+                    .into_iter()
+                    .find(|file| file.path == *path)
+                    .ok_or_else(|| {
+                        EngineError::StaleDiff(format!(
+                            "{} is not part of the current {} diff",
+                            path.display_lossy(),
+                            side.as_str()
+                        ))
+                    })
+            }
+        }
+    }
+
+    /// Stages or unstages a file, hunk or selected lines after validating the
+    /// diff state token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::StaleDiff`] when the diff changed,
+    /// [`EngineError::PatchNotSupported`] for binary, truncated, lossy or
+    /// renamed files on partial selections, or an engine error on apply failure.
+    pub fn stage_patch(
+        &self,
+        repository: &Path,
+        request: &PatchRequest,
+    ) -> Result<(), EngineError> {
+        if request.side == DiffSide::Commit {
+            return Err(EngineError::Unsupported(
+                "patches cannot be generated for the commit side".to_owned(),
+            ));
+        }
+        let diff = self.worktree_diff(repository, request.side, &DiffLimits::default())?;
+        let file = diff
+            .files
+            .iter()
+            .find(|file| file.path == request.path)
+            .ok_or_else(|| {
+                EngineError::StaleDiff(format!(
+                    "{} is not part of the current {} diff",
+                    request.path.display_lossy(),
+                    request.side.as_str()
+                ))
+            })?;
+        if file.state_token != request.state_token {
+            return Err(EngineError::StaleDiff(format!(
+                "{} changed since the diff was loaded",
+                request.path.display_lossy()
+            )));
+        }
+        if request.hunk_id.is_none() && request.line_ids.is_empty() {
+            return match request.side {
+                DiffSide::Unstaged => {
+                    self.router
+                        .stage_path(repository, &request.path, file.old_path.as_ref())
+                }
+                DiffSide::Staged => {
+                    self.router
+                        .unstage_path(repository, &request.path, file.old_path.as_ref())
+                }
+                DiffSide::Commit => unreachable!("commit side rejected above"),
+            };
+        }
+        let patch = build_patch(file, request.hunk_id.as_deref(), &request.line_ids)?;
+        let untracked = if request.side == DiffSide::Unstaged {
+            let status = self.status(repository)?;
+            status
+                .entries
+                .iter()
+                .any(|entry| entry.untracked && entry.path == request.path)
+        } else {
+            false
+        };
+        self.router
+            .apply_index_patch(repository, &patch, &request.path, untracked)
+    }
+
+    /// Discards unstaged changes for a path or removes an untracked file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidOperation`] when the path has no
+    /// unstaged or untracked changes, or an engine error on failure.
+    pub fn discard_changes(&self, repository: &Path, path: &RawPath) -> Result<(), EngineError> {
+        let status = self.status(repository)?;
+        let entry = status
+            .entries
+            .iter()
+            .find(|entry| entry.path == *path)
+            .ok_or_else(|| {
+                EngineError::InvalidOperation(format!(
+                    "{} has no working-tree changes",
+                    path.display_lossy()
+                ))
+            })?;
+        if entry.conflicted || (!entry.untracked && entry.unstaged.is_none()) {
+            return Err(EngineError::InvalidOperation(format!(
+                "{} has no unstaged changes to discard",
+                path.display_lossy()
+            )));
+        }
+        self.router.discard_path(repository, path, entry.untracked)
+    }
+
+    /// Creates or amends a commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidOperation`] for an empty message or an
+    /// engine error when the commit cannot be created.
+    pub fn commit(
+        &self,
+        repository: &Path,
+        request: &CommitRequest,
+    ) -> Result<CommitSummary, EngineError> {
+        if request.message.trim().is_empty() {
+            return Err(EngineError::InvalidOperation(
+                "commit message must not be empty".to_owned(),
+            ));
+        }
+        self.router.commit(repository, request)
+    }
+
+    /// Creates a local branch at `target_oid` or `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be created.
+    pub fn create_branch(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.router.create_branch(repository, name, target_oid)
+    }
+
+    /// Renames a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be renamed.
+    pub fn rename_branch(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        self.router.rename_branch(repository, old_name, new_name)
+    }
+
+    /// Deletes a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the branch cannot be deleted.
+    pub fn delete_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.router.delete_branch(repository, name)
+    }
+
+    /// Checks out an existing local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when checkout cannot complete safely.
+    pub fn checkout_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.router.checkout_branch(repository, name)
+    }
+
+    /// Creates a lightweight or annotated tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be created.
+    pub fn create_tag(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.router
+            .create_tag(repository, name, target_oid, message)
+    }
+
+    /// Deletes a tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the tag cannot be deleted.
+    pub fn delete_tag(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.router.delete_tag(repository, name)
+    }
+
+    /// Lists stashed states from newest to oldest.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash list cannot be read.
+    pub fn stash_list(&self, repository: &Path) -> Result<Vec<StashEntry>, EngineError> {
+        self.router.stash_list(repository)
+    }
+
+    /// Pushes working-tree changes to the stash stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::StashEmpty`] when there is nothing to stash.
+    pub fn stash_push(
+        &self,
+        repository: &Path,
+        request: &StashPushRequest,
+    ) -> Result<(), EngineError> {
+        self.router.stash_push(repository, request)
+    }
+
+    /// Applies a stash entry without removing it from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be applied.
+    pub fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.router.stash_apply(repository, index)
+    }
+
+    /// Applies and removes a stash entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be popped.
+    pub fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.router.stash_pop(repository, index)
+    }
+
+    /// Removes a stash entry from the stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the stash cannot be dropped.
+    pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        self.router.stash_drop(repository, index)
+    }
+
+    /// Searches references and full history, returning one paginated result set.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when refs or history cannot be read.
+    pub fn search(
+        &self,
+        repository: &Path,
+        query: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<SearchPage, EngineError> {
+        let cancel = AtomicBool::new(false);
+        self.search_cancellable(repository, query, offset, limit, &cancel)
+    }
+
+    /// Searches references and full history with cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when refs or history cannot be read.
+    pub fn search_cancellable(
+        &self,
+        repository: &Path,
+        query: &str,
+        offset: u32,
+        limit: u32,
+        cancel: &AtomicBool,
+    ) -> Result<SearchPage, EngineError> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() || cancel.load(Ordering::Relaxed) {
+            return Ok(SearchPage {
+                results: Vec::new(),
+                next_offset: None,
+            });
+        }
+        let limit = limit.clamp(1, 100) as usize;
+        let offset = offset as usize;
+        let mut ref_matches = 0usize;
+        let mut results = Vec::with_capacity(limit);
+        let mut has_more = false;
+
+        for reference in self.router.refs(repository)? {
+            let haystack_name = reference.name.to_lowercase();
+            let haystack_full = reference.full_name.to_lowercase();
+            if !haystack_name.contains(&needle) && !haystack_full.contains(&needle) {
+                continue;
+            }
+            let kind = match reference.kind {
+                RefKind::LocalBranch => SearchResultKind::LocalBranch,
+                RefKind::RemoteBranch => SearchResultKind::RemoteBranch,
+                RefKind::Tag => SearchResultKind::Tag,
+                RefKind::Other => continue,
+            };
+            let Some(oid) = reference.commit_oid else {
+                continue;
+            };
+            if ref_matches < offset {
+                ref_matches += 1;
+                continue;
+            }
+            if results.len() == limit {
+                has_more = true;
+                break;
+            }
+            results.push(SearchResult {
+                kind,
+                oid,
+                title: reference.name.clone(),
+                subtitle: reference.full_name,
+            });
+            ref_matches += 1;
+        }
+
+        if !has_more && !cancel.load(Ordering::Relaxed) {
+            let commit_offset = offset.saturating_sub(ref_matches);
+            let commit_limit = limit.saturating_sub(results.len());
+            let (commits, more_commits) = self.router.search_commits(
+                repository,
+                &needle,
+                commit_offset,
+                commit_limit,
+                cancel,
+            )?;
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(SearchPage {
+                    results: Vec::new(),
+                    next_offset: None,
+                });
+            }
+            for commit in commits {
+                results.push(SearchResult {
+                    kind: SearchResultKind::Commit,
+                    oid: commit.oid,
+                    title: if commit.summary.is_empty() {
+                        commit.short_oid.clone()
+                    } else {
+                        commit.summary
+                    },
+                    subtitle: format!("{} · {}", commit.short_oid, commit.author_name),
+                });
+            }
+            has_more = more_commits;
+        }
+
+        Ok(SearchPage {
+            results,
+            next_offset: has_more
+                .then(|| offset.saturating_add(limit).min(u32::MAX as usize) as u32),
+        })
     }
 }

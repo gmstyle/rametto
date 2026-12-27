@@ -1,0 +1,137 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { commands } from '@/lib/bindings';
+import { renderWithQueryClient } from '@/test/utils';
+
+import { CommandPalette } from './CommandPalette';
+
+vi.mock('@/lib/bindings', () => ({
+  commands: {
+    searchRepository: vi.fn(),
+  },
+}));
+
+const searchRepository = vi.mocked(commands.searchRepository);
+
+function renderPalette(overrides: Partial<Parameters<typeof CommandPalette>[0]> = {}) {
+  const props = {
+    repoId: 'repo-1',
+    open: true,
+    onOpenChange: vi.fn(),
+    onSelectChanges: vi.fn(),
+    onSelectCommit: vi.fn(),
+    onOpenRepository: vi.fn(),
+    onShowShortcuts: vi.fn(),
+    ...overrides,
+  };
+  const result = renderWithQueryClient(<CommandPalette {...props} />);
+  return { ...result, props };
+}
+
+describe('CommandPalette', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchRepository.mockResolvedValue({
+      status: 'ok',
+      data: { results: [], nextOffset: null },
+    });
+  });
+
+  it('filters and runs local commands with mouse and keyboard', async () => {
+    const user = userEvent.setup();
+    const { props } = renderPalette();
+
+    const dialog = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(
+      within(dialog).getByRole('option', { name: 'Show working tree changes' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: /Open repository/ })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('option', { name: 'Show working tree changes' }));
+    expect(props.onSelectChanges).toHaveBeenCalledTimes(1);
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+
+    const input = within(dialog).getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+    await user.type(input, '{arrowdown}{enter}');
+    expect(props.onOpenRepository).toHaveBeenCalledTimes(1);
+  });
+
+  it('debounces search, navigates results and loads more pages', async () => {
+    const user = userEvent.setup();
+    searchRepository.mockImplementation((_repoId, _query, offset) => {
+      if (offset === 0) {
+        return Promise.resolve({
+          status: 'ok',
+          data: {
+            results: [
+              {
+                kind: 'commit',
+                oid: 'oid-fix',
+                title: 'Fix bug',
+                subtitle: 'oid-fix · Ada',
+              },
+            ],
+            nextOffset: 1,
+          },
+        });
+      }
+      return Promise.resolve({
+        status: 'ok',
+        data: {
+          results: [
+            {
+              kind: 'localBranch',
+              oid: 'oid-feature',
+              title: 'fix/feature',
+              subtitle: 'refs/heads/fix/feature',
+            },
+          ],
+          nextOffset: null,
+        },
+      });
+    });
+    const { props } = renderPalette();
+    const input = screen.getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+
+    await user.type(input, 'fix');
+
+    const result = await screen.findByRole('option', { name: /Fix bug/ });
+    expect(searchRepository).toHaveBeenCalledWith('repo-1', 'fix', 0, 20);
+    expect(within(result).getByText('Commit')).toBeInTheDocument();
+    await user.keyboard('{arrowdown}{enter}');
+    expect(props.onSelectCommit).toHaveBeenCalledWith('oid-fix');
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+
+    await user.click(screen.getByRole('button', { name: 'Load more results' }));
+    expect(await screen.findByRole('option', { name: /fix\/feature/ })).toBeInTheDocument();
+    await waitFor(() => expect(searchRepository).toHaveBeenCalledWith('repo-1', 'fix', 1, 20));
+  });
+
+  it('shows empty and localized search errors', async () => {
+    const user = userEvent.setup();
+    searchRepository.mockResolvedValueOnce({
+      status: 'ok',
+      data: { results: [], nextOffset: null },
+    });
+    renderPalette();
+    const input = screen.getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+    await user.type(input, 'nothing');
+    expect(await screen.findByText('No results.')).toBeInTheDocument();
+
+    searchRepository.mockResolvedValueOnce({
+      status: 'error',
+      error: { code: 'git_error', message: 'failed', details: null },
+    });
+    await user.clear(input);
+    await user.type(input, 'broken');
+    expect(await screen.findByText('Git could not complete the request.')).toBeInTheDocument();
+  });
+});

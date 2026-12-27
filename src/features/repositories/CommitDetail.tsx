@@ -1,3 +1,4 @@
+import { useMutation } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -6,6 +7,7 @@ import type { FileChangeKindDto, FileDiffDto_Serialize } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
+import { loadFullFileDiff } from './api';
 import { useCommitDiff } from './queries';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
@@ -49,11 +51,31 @@ export function CommitDetail({ repoId, oid, onSelectCommit }: CommitDetailProps)
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
   const [fileSelection, setFileSelection] = useState<{ oid: string; key: string } | null>(null);
+  const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
+  const fullDiffMutation = useMutation({
+    mutationFn: (target: FileDiffDto_Serialize) =>
+      loadFullFileDiff(repoId, 'commit', oid, target.path),
+    onSuccess: (loaded) => {
+      const cacheKey = `${oid}:${loaded.path.bytesBase64}`;
+      setFullDiffs((current) => {
+        const next = new Map(current);
+        next.set(cacheKey, loaded);
+        return next;
+      });
+    },
+  });
   const errorKey = commandErrorMessageKey(query.error);
   const files = useMemo(() => query.data?.files ?? [], [query.data]);
   const selectedKey = fileSelection?.oid === oid ? fileSelection.key : null;
-  const selectedFile: FileDiffDto_Serialize | undefined =
+  const rawSelectedFile: FileDiffDto_Serialize | undefined =
     files.find((file) => file.path.bytesBase64 === selectedKey) ?? files[0];
+  const selectedFile = rawSelectedFile
+    ? (fullDiffs.get(`${oid}:${rawSelectedFile.path.bytesBase64}`) ?? rawSelectedFile)
+    : undefined;
+  const fullDiffErrorKey = commandErrorMessageKey(fullDiffMutation.error);
+  const fullDiffError = fullDiffMutation.isError
+    ? t(fullDiffErrorKey ?? 'diff.loadFullError')
+    : null;
   const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
     timeStyle: 'long',
@@ -179,7 +201,12 @@ export function CommitDetail({ repoId, oid, onSelectCommit }: CommitDetailProps)
                 </p>
               }
             >
-              <DiffViewer file={selectedFile} />
+              <DiffViewer
+                file={selectedFile}
+                onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
+                loadingFullDiff={fullDiffMutation.isPending}
+                fullDiffError={fullDiffError}
+              />
             </Suspense>
           ) : null}
         </div>

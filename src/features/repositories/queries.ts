@@ -9,7 +9,9 @@ import {
   fetchRepositoryRefs,
   fetchRepositoryState,
   fetchRepositoryStatus,
+  fetchStashes,
   fetchWorktreeDiff,
+  searchRepository,
 } from './api';
 
 /** Query keys for repository lists and per-repository data. */
@@ -22,6 +24,8 @@ export const repositoryKeys = {
   diff: (repoId: string, oid: string) => ['repository', repoId, 'diff', oid] as const,
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
     ['repository', repoId, 'worktree-diff', side] as const,
+  stashes: (repoId: string) => ['repository', repoId, 'stash'] as const,
+  search: (repoId: string, query: string) => ['repository', repoId, 'search', query] as const,
 };
 
 /** Reads recent repositories for the picker. */
@@ -58,12 +62,13 @@ export function useRepositoryStatus(repoId: string) {
 }
 
 /** Reads paginated commit history for an open repository. */
-export function useRepositoryLog(repoId: string) {
+export function useRepositoryLog(repoId: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: repositoryKeys.log(repoId),
     queryFn: ({ pageParam }) => fetchRepositoryLog(repoId, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled,
   });
 }
 
@@ -82,5 +87,25 @@ export function useWorktreeDiff(repoId: string, side: Exclude<DiffSideDto, 'comm
     queryKey: repositoryKeys.worktreeDiff(repoId, side ?? 'staged'),
     queryFn: () => fetchWorktreeDiff(repoId, side ?? 'staged'),
     enabled: side !== null,
+  });
+}
+
+/** Reads the stash stack for an open repository. */
+export function useRepositoryStashes(repoId: string | null) {
+  return useQuery({
+    queryKey: repositoryKeys.stashes(repoId ?? ''),
+    queryFn: () => fetchStashes(repoId ?? ''),
+    enabled: repoId !== null,
+  });
+}
+
+/** Searches references and commit history in pages. */
+export function useRepositorySearch(repoId: string, query: string) {
+  return useInfiniteQuery({
+    queryKey: repositoryKeys.search(repoId, query),
+    queryFn: ({ pageParam }) => searchRepository(repoId, query, pageParam, 20),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+    enabled: query.trim().length > 0,
   });
 }

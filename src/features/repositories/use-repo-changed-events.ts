@@ -17,11 +17,20 @@ export function queryPartsForScopes(scopes: readonly RepoChangeScope[]): string[
   return [...new Set(scopes.flatMap((scope) => scopeQueryParts[scope]))];
 }
 
+/** Invalidates repository query parts for a set of change scopes. */
+export function invalidateRepositoryScopesFor(
+  queryClient: QueryClient,
+  repoId: string,
+  scopes: readonly RepoChangeScope[],
+) {
+  for (const part of queryPartsForScopes(scopes)) {
+    void queryClient.invalidateQueries({ queryKey: ['repository', repoId, part] });
+  }
+}
+
 /** Invalidates only the query keys affected by a repository change event. */
 export function invalidateRepositoryScopes(queryClient: QueryClient, event: RepoChangedEvent) {
-  for (const part of queryPartsForScopes(event.scopes)) {
-    void queryClient.invalidateQueries({ queryKey: ['repository', event.repoId, part] });
-  }
+  invalidateRepositoryScopesFor(queryClient, event.repoId, event.scopes);
 }
 
 /** Subscribes to typed `repo://changed` events and invalidates scoped queries. */

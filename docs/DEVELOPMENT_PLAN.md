@@ -1,9 +1,10 @@
 # Rametto — Development Plan
 
-Status: active development plan. M0 (Foundations), M1 (Walking skeleton) and
-M2 (MAP read experience) are complete; the next milestone is M3 (MAP local
-writes and v0.1 release). See `ARCHITECTURE.md` and the ADRs in `docs/adr/` for
-the detailed decisions referenced throughout this plan.
+Status: active development plan. M0 (Foundations), M1 (Walking skeleton),
+M2 (MAP read experience) and M3 (MAP local writes and v0.1 release) are
+complete; the next milestone is M4 (Synchronization). See `ARCHITECTURE.md` and
+the ADRs in `docs/adr/` for the detailed decisions referenced throughout this
+plan.
 Project root: `/home/gmstyle/VisualStudioCodeProjects/rametto`
 
 ## 1. Vision

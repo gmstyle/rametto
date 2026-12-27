@@ -19,6 +19,7 @@ import {
 import { rawPathFromString } from '@/features/repositories/paths';
 import { TabsStoreProvider } from '@/features/repositories/tabs-store';
 import { createTabsStore, useTabsStore } from '@/features/repositories/tabs-store-context';
+import { useDragDropOpen } from '@/features/repositories/use-drag-drop-open';
 import { useFocusRefresh } from '@/features/repositories/use-focus-refresh';
 import { useOpenRepository } from '@/features/repositories/use-open-repository';
 import { useRepoChangedEvents } from '@/features/repositories/use-repo-changed-events';
@@ -41,12 +42,13 @@ function AppShell() {
   const openTab = useTabsStore((state) => state.openTab);
   const activateTab = useTabsStore((state) => state.activateTab);
   const closeTab = useTabsStore((state) => state.closeTab);
-  const setTabs = useTabsStore((state) => state.setTabs);
+  const mergeRestoredTabs = useTabsStore((state) => state.mergeRestoredTabs);
   const [sessionReady, setSessionReady] = useState(false);
   const [restoreSkipped, setRestoreSkipped] = useState(false);
   const skipInitialSessionSave = useRef(true);
   const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
   const opener = useOpenRepository({ onOpened: openTab });
+  const isDraggingOver = useDragDropOpen((path) => opener.openPath(rawPathFromString(path)));
   const isDark = preferences.resolvedTheme === 'dark';
   const themeActionLabel = isDark ? t('theme.switchToLight') : t('theme.switchToDark');
   const density = preferences.preferences.density ?? 'comfortable';
@@ -58,6 +60,35 @@ function AppShell() {
 
   useRepoChangedEvents();
   useFocusRefresh(activeRepository?.repoId ?? null);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      const target = event.target;
+      const isEditable =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === 'o') {
+        event.preventDefault();
+        void opener.pickAndOpen(t('picker.dialogTitle'));
+      } else if (key === 'w' && activeRepoId) {
+        event.preventDefault();
+        closeTab(activeRepoId);
+        void closeRepository(activeRepoId).catch(() => undefined);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeRepoId, closeTab, opener, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,11 +119,7 @@ function AppShell() {
       if (cancelled) {
         return;
       }
-      const active =
-        opened.find((repository) => repository.root.display === savedActivePath) ??
-        opened[0] ??
-        null;
-      setTabs(opened, active?.repoId ?? null);
+      mergeRestoredTabs(opened, savedActivePath);
       setRestoreSkipped(skipped);
       setSessionReady(true);
     };
@@ -100,7 +127,7 @@ function AppShell() {
     return () => {
       cancelled = true;
     };
-  }, [setTabs]);
+  }, [mergeRestoredTabs]);
 
   useEffect(() => {
     if (!sessionReady) {
@@ -175,6 +202,7 @@ function AppShell() {
                 return (
                   <div
                     key={tab.repoId}
+                    role="presentation"
                     className={`flex shrink-0 items-center rounded-md border ${
                       active
                         ? 'border-border-strong bg-surface-muted text-foreground'
@@ -185,6 +213,7 @@ function AppShell() {
                       type="button"
                       role="tab"
                       id={`repo-tab-${tab.repoId}`}
+                      tabIndex={active ? 0 : -1}
                       aria-selected={active}
                       title={tab.root.display}
                       onClick={() => activateTab(tab.repoId)}
@@ -307,18 +336,30 @@ function AppShell() {
           </p>
         ) : null}
 
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           {activeRepository ? (
             <RepositoryWorkspace
               key={activeRepository.repoId}
               repository={activeRepository}
               onClose={() => handleCloseTab(activeRepository.repoId)}
+              onOpenRepository={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
             />
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <RepositoryPicker onOpened={openTab} />
             </div>
           )}
+          {isDraggingOver ? (
+            <div
+              role="status"
+              className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-xs"
+            >
+              <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-surface px-8 py-6 text-sm font-medium text-foreground shadow-lg">
+                <FolderOpen aria-hidden className="size-6 text-primary" />
+                <span>{t('picker.dropOverlay')}</span>
+              </div>
+            </div>
+          ) : null}
         </main>
 
         <footer className="flex min-h-9 shrink-0 items-center gap-3 border-t border-border bg-surface px-4 py-1.5">

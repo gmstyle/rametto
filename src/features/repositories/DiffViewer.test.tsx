@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import DiffViewer from './DiffViewer';
 import { makeDiffLine, makeFileDiff, makeHunk } from '@/test/fixtures';
@@ -137,5 +137,53 @@ describe('DiffViewer', () => {
     );
     expect(screen.getByText('Renamed')).toBeInTheDocument();
     expect(screen.getByText('← original.txt')).toBeInTheDocument();
+  });
+
+  it('renders multiple change blocks inside one side-by-side hunk without duplicate keys', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const file = makeFileDiff('multi.txt', {
+      hunks: [
+        makeHunk(
+          [
+            makeDiffLine('l1', 'deletion', 'old a', { oldLine: 1, newLine: null }),
+            makeDiffLine('l2', 'addition', 'new a', { oldLine: null, newLine: 1 }),
+            makeDiffLine('l3', 'context', 'middle', { oldLine: 2, newLine: 2 }),
+            makeDiffLine('l4', 'deletion', 'old b', { oldLine: 3, newLine: null }),
+            makeDiffLine('l5', 'addition', 'new b', { oldLine: null, newLine: 3 }),
+          ],
+          { id: 'hunk-multi', header: '@@ -1,3 +1,3 @@' },
+        ),
+      ],
+    });
+
+    render(<DiffViewer file={file} />);
+    await user.click(screen.getByRole('button', { name: 'Side by side' }));
+
+    const table = screen.getByRole('table', { name: 'Side-by-side diff' });
+    expect(within(table).getByText('old a')).toBeInTheDocument();
+    expect(within(table).getByText('new a')).toBeInTheDocument();
+    expect(within(table).getByText('old b')).toBeInTheDocument();
+    expect(within(table).getByText('new b')).toBeInTheDocument();
+    expect(errorSpy.mock.calls.some((args) => String(args[0]).includes('same key'))).toBe(false);
+    errorSpy.mockRestore();
+  });
+
+  it('renders a load full diff action for truncated diffs', async () => {
+    const user = userEvent.setup();
+    const onLoadFullDiff = vi.fn();
+    render(
+      <DiffViewer
+        file={makeFileDiff('big.txt', {
+          truncated: true,
+          totalLines: 100,
+          hunks: [makeHunk([makeDiffLine('l1', 'context', 'first', { oldLine: 1, newLine: 1 })])],
+        })}
+        onLoadFullDiff={onLoadFullDiff}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Load full diff' }));
+    expect(onLoadFullDiff).toHaveBeenCalledTimes(1);
   });
 });

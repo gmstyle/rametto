@@ -22,6 +22,8 @@ vi.mock('@/lib/bindings', () => ({
     repositoryLog: vi.fn(),
     commitDiff: vi.fn(),
     worktreeDiff: vi.fn(),
+    stashList: vi.fn(),
+    searchRepository: vi.fn(),
   },
 }));
 
@@ -31,6 +33,8 @@ const repositoryStatus = vi.mocked(commands.repositoryStatus);
 const repositoryLog = vi.mocked(commands.repositoryLog);
 const commitDiff = vi.mocked(commands.commitDiff);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
+const stashList = vi.mocked(commands.stashList);
+const searchRepository = vi.mocked(commands.searchRepository);
 
 const repository = makeRepository('repo-1', 'demo');
 
@@ -80,6 +84,11 @@ describe('RepositoryWorkspace', () => {
         data: { side, baseOid: null, files: [] },
       }),
     );
+    stashList.mockResolvedValue({ status: 'ok', data: [] });
+    searchRepository.mockResolvedValue({
+      status: 'ok',
+      data: { results: [], nextOffset: null },
+    });
   });
 
   it('shows repository state, three panes, clean working tree and close action', async () => {
@@ -209,5 +218,81 @@ describe('RepositoryWorkspace', () => {
       await within(details).findByRole('heading', { name: 'Feature commit' }),
     ).toBeInTheDocument();
     expect(commitDiff).toHaveBeenCalledWith('repo-1', featureOid);
+  });
+});
+
+describe('RepositoryWorkspace keyboard flows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockMainState();
+    repositoryRefs.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: { summary: makeStatusSummary(), entries: [] },
+    });
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: { commits: [makeLogRow(mainCommit)], nextCursor: null },
+    });
+    commitDiff.mockImplementation((_repoId, oid) =>
+      Promise.resolve({
+        status: 'ok',
+        data: {
+          commit: makeCommit(oid, {
+            summary: oid === 'oid-feature-12345' ? 'Feature commit' : 'Main commit',
+          }),
+          baseOid: null,
+          files: [],
+        },
+      }),
+    );
+    worktreeDiff.mockImplementation((_repoId, side) =>
+      Promise.resolve({ status: 'ok', data: { side, baseOid: null, files: [] } }),
+    );
+    stashList.mockResolvedValue({ status: 'ok', data: [] });
+    searchRepository.mockResolvedValue({
+      status: 'ok',
+      data: {
+        results: [
+          {
+            kind: 'localBranch',
+            oid: 'oid-feature-12345',
+            title: 'feature',
+            subtitle: 'refs/heads/feature',
+          },
+        ],
+        nextOffset: null,
+      },
+    });
+  });
+
+  it('opens the command palette with Ctrl+K, navigates search results and opens shortcuts', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+
+    const details = screen.getByRole('complementary', { name: 'Details' });
+    expect(
+      await within(details).findByRole('heading', { name: 'Main commit' }),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    const input = within(palette).getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+    await user.type(input, 'feature');
+    const option = await within(palette).findByRole('option', { name: /feature/ });
+    await user.click(option);
+    expect(
+      await within(details).findByRole('heading', { name: 'Feature commit' }),
+    ).toBeInTheDocument();
+
+    await user.keyboard('?');
+    const shortcuts = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(shortcuts).getByText('Open command palette')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument(),
+    );
   });
 });

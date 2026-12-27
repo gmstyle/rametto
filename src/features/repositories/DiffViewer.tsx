@@ -16,9 +16,29 @@ import { canHighlightFile, highlightLines, languageForPath } from './highlight';
 import { usePreferencesContext } from '../settings/preferences-context';
 import type { ThemedToken } from 'shiki';
 
+/** Staging actions rendered inline on hunks and changed lines. */
+export interface DiffStagingActions {
+  /** Whether the buttons stage or unstage changes. */
+  mode: 'stage' | 'unstage';
+  /** Disables actions while a mutation is pending. */
+  disabled?: boolean;
+  /** Applies a whole hunk. */
+  onHunk: (hunkId: string) => void;
+  /** Applies one changed line inside a hunk. */
+  onLine: (hunkId: string, line: DiffLineDto_Serialize) => void;
+}
+
 interface DiffViewerProps {
   /** File diff to render. */
   file: FileDiffDto_Serialize;
+  /** Optional staging controls rendered in the diff table. */
+  actions?: DiffStagingActions;
+  /** Optional handler to load the full diff when the preview is truncated. */
+  onLoadFullDiff?: () => void;
+  /** Whether a full-diff load is currently in flight. */
+  loadingFullDiff?: boolean;
+  /** Localized error text shown if loading the full diff failed. */
+  fullDiffError?: string | null;
 }
 
 type DiffLayout = 'unified' | 'sideBySide';
@@ -73,24 +93,28 @@ function statusBadgeClass(status: FileChangeKindDto): string {
 interface HunkRow {
   kind: 'hunk';
   key: string;
+  hunkId: string;
   header: string;
 }
 
 interface UnifiedLineRow {
   kind: 'unifiedLine';
   key: string;
+  hunkId: string;
   line: DiffLineDto_Serialize;
 }
 
 interface NoNewlineRow {
   kind: 'noNewline';
   key: string;
+  hunkId: string;
   line: DiffLineDto_Serialize;
 }
 
 interface SideBySideRow {
   kind: 'sideBySideLine';
   key: string;
+  hunkId: string;
   left?: DiffLineDto_Serialize;
   right?: DiffLineDto_Serialize;
 }
@@ -100,11 +124,21 @@ type DiffRow = HunkRow | UnifiedLineRow | NoNewlineRow | SideBySideRow;
 function buildUnifiedRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
   const rows: DiffRow[] = [];
   for (const hunk of hunks) {
-    rows.push({ kind: 'hunk', key: `hunk:${hunk.id}`, header: hunk.header });
+    rows.push({ kind: 'hunk', key: `hunk:${hunk.id}`, hunkId: hunk.id, header: hunk.header });
     for (const line of hunk.lines) {
-      rows.push({ kind: 'unifiedLine', key: `line:${line.id}`, line });
+      rows.push({
+        kind: 'unifiedLine',
+        key: `line:${line.id}`,
+        hunkId: hunk.id,
+        line,
+      });
       if (line.noNewlineAtEof) {
-        rows.push({ kind: 'noNewline', key: `no-newline:${line.id}`, line });
+        rows.push({
+          kind: 'noNewline',
+          key: `no-newline:${line.id}`,
+          hunkId: hunk.id,
+          line,
+        });
       }
     }
   }
@@ -114,7 +148,7 @@ function buildUnifiedRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
 function buildSideBySideRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
   const rows: DiffRow[] = [];
   for (const hunk of hunks) {
-    rows.push({ kind: 'hunk', key: `hunk:${hunk.id}`, header: hunk.header });
+    rows.push({ kind: 'hunk', key: `hunk:${hunk.id}`, hunkId: hunk.id, header: hunk.header });
     let index = 0;
     while (index < hunk.lines.length) {
       const line = hunk.lines[index];
@@ -125,12 +159,14 @@ function buildSideBySideRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
         rows.push({
           kind: 'sideBySideLine',
           key: `ctx:${line.id}`,
+          hunkId: hunk.id,
           left: line,
           right: line,
         });
         index += 1;
         continue;
       }
+      const blockStart = index;
       const deletions: DiffLineDto_Serialize[] = [];
       const additions: DiffLineDto_Serialize[] = [];
       while (hunk.lines[index]?.kind === 'deletion') {
@@ -155,7 +191,8 @@ function buildSideBySideRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
       for (let offset = 0; offset < count; offset += 1) {
         rows.push({
           kind: 'sideBySideLine',
-          key: `pair:${hunk.id}:${String(offset)}`,
+          key: `pair:${hunk.id}:${String(blockStart)}:${String(offset)}`,
+          hunkId: hunk.id,
           left: deletions[offset],
           right: additions[offset],
         });
@@ -187,7 +224,13 @@ function HighlightedContent({
 }
 
 /** Unified and side-by-side diff renderer with explicit edge-case notices. */
-export default function DiffViewer({ file }: DiffViewerProps) {
+export default function DiffViewer({
+  file,
+  actions,
+  onLoadFullDiff,
+  loadingFullDiff = false,
+  fullDiffError = null,
+}: DiffViewerProps) {
   const { t } = useTranslation();
   const { resolvedTheme, preferences } = usePreferencesContext();
   const [layout, setLayout] = useState<DiffLayout>('unified');
@@ -244,6 +287,10 @@ export default function DiffViewer({ file }: DiffViewerProps) {
       return () => observer.disconnect();
     },
   });
+  useEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowHeight, rowVirtualizer]);
+
   const virtualRows = rowVirtualizer.getVirtualItems();
   const visibleLineIds = useMemo(() => {
     const ids = new Set<string>();
@@ -299,6 +346,10 @@ export default function DiffViewer({ file }: DiffViewerProps) {
 
   const shownLines = hunkLines.length;
   const hasBody = !file.isBinary && shownLines > 0;
+  const hunkActionLabel =
+    actions?.mode === 'unstage' ? t('staging.unstageHunk') : t('staging.stageHunk');
+  const lineActionLabel =
+    actions?.mode === 'unstage' ? t('staging.unstageLine') : t('staging.stageLine');
   const paddingTop = virtualRows.length > 0 ? (virtualRows[0]?.start ?? 0) : 0;
   const paddingBottom =
     virtualRows.length > 0
@@ -362,13 +413,33 @@ export default function DiffViewer({ file }: DiffViewerProps) {
       ) : null}
 
       {!file.isBinary && file.truncated ? (
-        <p
+        <div
           role="note"
-          className="rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
         >
-          {file.totalLines !== null
-            ? t('diff.truncated', { shown: shownLines, total: file.totalLines })
-            : t('diff.truncatedUnknown')}
+          <span>
+            {file.totalLines !== null
+              ? t('diff.truncated', { shown: shownLines, total: file.totalLines })
+              : t('diff.truncatedUnknown')}
+          </span>
+          {onLoadFullDiff ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[0.6875rem]"
+              disabled={loadingFullDiff}
+              onClick={onLoadFullDiff}
+            >
+              {loadingFullDiff ? t('diff.loadingFull') : t('diff.loadFull')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {fullDiffError ? (
+        <p role="alert" className="text-xs text-danger">
+          {fullDiffError}
         </p>
       ) : null}
 
@@ -391,7 +462,7 @@ export default function DiffViewer({ file }: DiffViewerProps) {
               <tbody>
                 {paddingTop > 0 ? (
                   <tr aria-hidden style={{ height: paddingTop }}>
-                    <td colSpan={4} />
+                    <td colSpan={actions ? 5 : 4} />
                   </tr>
                 ) : null}
                 {virtualRows.map((virtualRow) => {
@@ -406,12 +477,15 @@ export default function DiffViewer({ file }: DiffViewerProps) {
                       rowHeight={rowHeight}
                       tokens={tokens}
                       noNewlineLabel={t('diff.noNewline')}
+                      actions={actions}
+                      hunkActionLabel={hunkActionLabel}
+                      lineActionLabel={lineActionLabel}
                     />
                   );
                 })}
                 {paddingBottom > 0 ? (
                   <tr aria-hidden style={{ height: paddingBottom }}>
-                    <td colSpan={4} />
+                    <td colSpan={actions ? 5 : 4} />
                   </tr>
                 ) : null}
               </tbody>
@@ -433,12 +507,17 @@ export default function DiffViewer({ file }: DiffViewerProps) {
                   <th scope="colgroup" colSpan={2} className="px-2 py-1 font-medium">
                     {t('diff.newFile')}
                   </th>
+                  {actions ? (
+                    <th scope="col" className="w-28 px-2 py-1 font-medium">
+                      <span className="sr-only">{t('staging.actionsColumn')}</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
                 {paddingTop > 0 ? (
                   <tr aria-hidden style={{ height: paddingTop }}>
-                    <td colSpan={4} />
+                    <td colSpan={actions ? 5 : 4} />
                   </tr>
                 ) : null}
                 {virtualRows.map((virtualRow) => {
@@ -456,12 +535,29 @@ export default function DiffViewer({ file }: DiffViewerProps) {
                         <td colSpan={4} className="px-2 py-0.5">
                           {row.header}
                         </td>
+                        {actions ? (
+                          <td className="px-2 py-0.5 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={actions.disabled}
+                              onClick={() => actions.onHunk(row.hunkId)}
+                            >
+                              {hunkActionLabel}
+                            </Button>
+                          </td>
+                        ) : null}
                       </tr>
                     );
                   }
                   if (row.kind !== 'sideBySideLine') {
                     return null;
                   }
+                  const changeLines = [row.left, row.right].filter(
+                    (line): line is DiffLineDto_Serialize =>
+                      line !== undefined && line.kind !== 'context',
+                  );
                   return (
                     <tr key={row.key} style={{ height: rowHeight }}>
                       <SideBySideCell
@@ -476,12 +572,34 @@ export default function DiffViewer({ file }: DiffViewerProps) {
                         tokens={row.right ? tokens?.get(row.right.id) : undefined}
                         noNewlineLabel={t('diff.noNewline')}
                       />
+                      {actions ? (
+                        <td className="px-2 py-0.5 align-top">
+                          <div className="flex flex-col items-end gap-1">
+                            {changeLines.map((line) => (
+                              <Button
+                                key={line.id}
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={actions.disabled}
+                                aria-label={t('staging.lineAria', {
+                                  action: lineActionLabel,
+                                  line: line.newLine ?? line.oldLine ?? '',
+                                })}
+                                onClick={() => actions.onLine(row.hunkId, line)}
+                              >
+                                {lineActionLabel}
+                              </Button>
+                            ))}
+                          </div>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
                 {paddingBottom > 0 ? (
                   <tr aria-hidden style={{ height: paddingBottom }}>
-                    <td colSpan={4} />
+                    <td colSpan={actions ? 5 : 4} />
                   </tr>
                 ) : null}
               </tbody>
@@ -498,27 +616,48 @@ function UnifiedRow({
   rowHeight,
   tokens,
   noNewlineLabel,
+  actions,
+  hunkActionLabel,
+  lineActionLabel,
 }: {
   row: DiffRow;
   rowHeight: number;
   tokens: Map<string, ThemedToken[]> | undefined;
   noNewlineLabel: string;
+  actions: DiffStagingActions | undefined;
+  hunkActionLabel: string;
+  lineActionLabel: string;
 }) {
+  const { t } = useTranslation();
   if (row.kind === 'hunk') {
     return (
       <tr className="bg-diff-hunk-bg text-muted-foreground" style={{ height: rowHeight }}>
         <td colSpan={4} className="px-2 py-0.5">
           {row.header}
         </td>
+        {actions ? (
+          <td className="px-2 py-0.5 text-right">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={actions.disabled}
+              onClick={() => actions.onHunk(row.hunkId)}
+            >
+              {hunkActionLabel}
+            </Button>
+          </td>
+        ) : null}
       </tr>
     );
   }
   if (row.kind === 'noNewline') {
     return (
       <tr className={lineRowClass(row.line.kind)} style={{ height: rowHeight }}>
-        <td colSpan={4} className="px-2 text-muted-foreground">
+        <td colSpan={actions ? 4 : 4} className="px-2 text-muted-foreground">
           <span aria-hidden>\</span> {noNewlineLabel}
         </td>
+        {actions ? <td /> : null}
       </tr>
     );
   }
@@ -527,6 +666,7 @@ function UnifiedRow({
   }
   const { line } = row;
   const marker = markerFor(line.kind);
+  const changed = line.kind !== 'context';
   return (
     <tr className={lineRowClass(line.kind)} style={{ height: rowHeight }}>
       <td className="w-10 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
@@ -539,6 +679,25 @@ function UnifiedRow({
       <td className="overflow-hidden px-2">
         <HighlightedContent line={line} tokens={tokens?.get(line.id)} />
       </td>
+      {actions ? (
+        <td className="px-2 py-0.5 text-right align-top">
+          {changed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={actions.disabled}
+              aria-label={t('staging.lineAria', {
+                action: lineActionLabel,
+                line: line.newLine ?? line.oldLine ?? '',
+              })}
+              onClick={() => actions.onLine(row.hunkId, line)}
+            >
+              {lineActionLabel}
+            </Button>
+          ) : null}
+        </td>
+      ) : null}
     </tr>
   );
 }

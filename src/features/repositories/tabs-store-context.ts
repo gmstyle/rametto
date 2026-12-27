@@ -11,6 +11,7 @@ export interface TabsState {
   activateTab: (repoId: string) => void;
   closeTab: (repoId: string) => void;
   setTabs: (tabs: RepositoryDto[], activeRepoId: string | null) => void;
+  mergeRestoredTabs: (restored: RepositoryDto[], savedActivePath: string | null) => void;
 }
 
 export type TabsStore = StoreApi<TabsState>;
@@ -57,6 +58,31 @@ export function createTabsStore(): TabsStore {
         return { tabs, activeRepoId };
       }),
     setTabs: (tabs, activeRepoId) => set({ tabs, activeRepoId }),
+    mergeRestoredTabs: (restored, savedActivePath) =>
+      set((state) => {
+        const merged: RepositoryDto[] = [];
+        const addUnique = (tab: RepositoryDto) => {
+          const exists = merged.some(
+            (existing) =>
+              existing.repoId === tab.repoId || existing.root.bytesBase64 === tab.root.bytesBase64,
+          );
+          if (!exists) {
+            merged.push(tab);
+          }
+        };
+        for (const tab of restored) {
+          addUnique(tab);
+        }
+        for (const tab of state.tabs) {
+          addUnique(tab);
+        }
+        const activeRepoId =
+          state.activeRepoId ??
+          merged.find((tab) => tab.root.display === savedActivePath)?.repoId ??
+          merged[0]?.repoId ??
+          null;
+        return { tabs: merged, activeRepoId };
+      }),
   }));
 }
 

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { RawPathDto, RepositoryDto } from '@/lib/bindings';
 import { commandErrorMessageKey, type CommandMessageKey } from '@/lib/errors';
@@ -18,45 +18,62 @@ interface UseOpenRepositoryOptions {
 export function useOpenRepository({ onOpened }: UseOpenRepositoryOptions = {}) {
   const queryClient = useQueryClient();
   const [dialogError, setDialogError] = useState(false);
+  const onOpenedRef = useRef(onOpened);
+
+  useEffect(() => {
+    onOpenedRef.current = onOpened;
+  }, [onOpened]);
+
   const mutation = useMutation({
     mutationFn: (path: RawPathDto) => openRepository(path),
     onSuccess: (repository) => {
       void queryClient.invalidateQueries({ queryKey: repositoryKeys.recent });
-      onOpened?.(repository);
+      onOpenedRef.current?.(repository);
     },
   });
 
-  const openPath = (path: RawPathDto) => {
-    setDialogError(false);
-    mutation.mutate(path);
-  };
+  const { mutate, reset, isPending, isError, error } = mutation;
 
-  const pickAndOpen = async (title: string) => {
-    setDialogError(false);
-    mutation.reset();
-    try {
-      const selected = await openDialog({
-        directory: true,
-        multiple: false,
-        title,
-      });
-      if (typeof selected === 'string') {
-        openPath(rawPathFromString(selected));
+  const openPath = useCallback(
+    (path: RawPathDto) => {
+      setDialogError(false);
+      mutate(path);
+    },
+    [mutate],
+  );
+
+  const pickAndOpen = useCallback(
+    async (title: string) => {
+      setDialogError(false);
+      reset();
+      try {
+        const selected = await openDialog({
+          directory: true,
+          multiple: false,
+          title,
+        });
+        if (typeof selected === 'string') {
+          openPath(rawPathFromString(selected));
+        }
+      } catch {
+        setDialogError(true);
       }
-    } catch {
-      setDialogError(true);
-    }
-  };
+    },
+    [openPath, reset],
+  );
 
-  const errorKey: CommandMessageKey | null = mutation.isError
-    ? (commandErrorMessageKey(mutation.error) ?? 'picker.openFailed')
+  const errorKey: CommandMessageKey | null = isError
+    ? (commandErrorMessageKey(error) ?? 'picker.openFailed')
     : null;
 
-  return {
-    openPath,
-    pickAndOpen,
-    isPending: mutation.isPending,
-    dialogError,
-    errorKey,
-  };
+  return useMemo(
+    () => ({
+      openPath,
+      pickAndOpen,
+      isPending,
+      dialogError,
+      errorKey,
+    }),
+    [openPath, pickAndOpen, isPending, dialogError, errorKey],
+  );
 }

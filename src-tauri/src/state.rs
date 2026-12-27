@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
@@ -15,15 +15,15 @@ use crate::persistence::{
 };
 use crate::watcher::RepositoryWatcher;
 
-/// Per-repository serialization gate for future mutating operations.
+/// Per-repository serialization gate for mutating operations.
 ///
 /// Reads never acquire this gate; they open independent repository handles.
-/// The coordinator also carries the self-trigger suppression window observed
-/// by the filesystem watcher while local mutations are in flight.
+/// The coordinator also tracks active mutations and the post-mutation settle
+/// window observed by the filesystem watcher.
 #[derive(Debug)]
 pub struct RepositoryCoordinator {
     gate: Arc<AsyncMutex<()>>,
-    suppressing: AtomicBool,
+    active_mutations: AtomicUsize,
     suppress_until: Mutex<Option<Instant>>,
 }
 
@@ -33,40 +33,48 @@ impl RepositoryCoordinator {
     pub fn new() -> Self {
         Self {
             gate: Arc::new(AsyncMutex::new(())),
-            suppressing: AtomicBool::new(false),
+            active_mutations: AtomicUsize::new(0),
             suppress_until: Mutex::new(None),
         }
     }
 
     /// Acquires an owned FIFO permit for one mutating operation.
-    ///
-    /// Mutating commands land in M3; the gate is defined here so the
-    /// coordinator ownership model is in place from M1.
-    #[allow(dead_code)]
     pub async fn acquire_mutation(&self) -> OwnedMutexGuard<()> {
         self.gate.clone().lock_owned().await
     }
 
     /// Marks a local mutation as in flight, withholding watcher events.
-    #[allow(dead_code)]
     pub fn begin_suppression(&self) {
-        self.suppressing.store(true, Ordering::SeqCst);
+        self.active_mutations.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Ends suppression and keeps a settle window during which events are
-    /// still withheld from emission.
-    #[allow(dead_code)]
+    /// Ends suppression for one mutation and keeps a settle window once no
+    /// mutations remain in flight.
     pub fn end_suppression(&self, settle: Duration) {
-        self.suppressing.store(false, Ordering::SeqCst);
-        let mut guard = self
-            .suppress_until
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *guard = Some(Instant::now() + settle);
+        let mut previous = self.active_mutations.load(Ordering::SeqCst);
+        loop {
+            let next = previous.saturating_sub(1);
+            match self.active_mutations.compare_exchange_weak(
+                previous,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(actual) => previous = actual,
+            }
+        }
+        if previous <= 1 {
+            let mut guard = self
+                .suppress_until
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = Some(Instant::now() + settle);
+        }
     }
 
     /// Suppresses watcher events for at least `duration` from now.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn suppress_for(&self, duration: Duration) {
         let mut guard = self
             .suppress_until
@@ -76,9 +84,9 @@ impl RepositoryCoordinator {
     }
 
     /// Clears any active suppression window.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn clear_suppression(&self) {
-        self.suppressing.store(false, Ordering::SeqCst);
+        self.active_mutations.store(0, Ordering::SeqCst);
         let mut guard = self
             .suppress_until
             .lock()
@@ -89,7 +97,7 @@ impl RepositoryCoordinator {
     /// Whether watcher events must currently be withheld.
     #[must_use]
     pub fn is_suppressed(&self) -> bool {
-        if self.suppressing.load(Ordering::SeqCst) {
+        if self.active_mutations.load(Ordering::SeqCst) > 0 {
             return true;
         }
         let mut guard = self
@@ -126,6 +134,36 @@ pub struct OpenRepository {
     pub name: String,
     /// Mutation coordinator for this repository.
     pub coordinator: Arc<RepositoryCoordinator>,
+    /// Active search cancellation token, replaced on each new search.
+    active_search: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+}
+
+impl OpenRepository {
+    /// Cancels any previous in-flight search for this repository and returns a
+    /// fresh cancellation token for the new search.
+    #[must_use]
+    pub fn begin_search(&self) -> Arc<AtomicBool> {
+        let token = Arc::new(AtomicBool::new(false));
+        let mut guard = self
+            .active_search
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(previous) = guard.replace(token.clone()) {
+            previous.store(true, Ordering::Relaxed);
+        }
+        token
+    }
+
+    /// Cancels any in-flight search for this repository.
+    pub fn cancel_search(&self) {
+        let mut guard = self
+            .active_search
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(previous) = guard.take() {
+            previous.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Settings snapshot ready to be written off the async runtime.
@@ -265,8 +303,9 @@ impl AppState {
         drop(previous);
     }
 
-    /// Removes an open repository from the state and stops its watcher.
-    pub fn close_repository(&self, repo_id: &str) -> bool {
+    /// Removes an open repository from the state and returns its watcher so
+    /// the caller can stop it off the async runtime thread.
+    pub fn close_repository(&self, repo_id: &str) -> (bool, Option<RepositoryWatcher>) {
         let watcher = {
             let mut watchers = self
                 .watchers
@@ -274,18 +313,20 @@ impl AppState {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             watchers.remove(repo_id)
         };
-        let removed = {
+        let removed_repo = {
             let mut inner = self.write_inner();
             match inner.repositories.remove(repo_id) {
                 Some(repository) => {
                     inner.roots.remove(&repository.root);
-                    true
+                    Some(repository)
                 }
-                None => false,
+                None => None,
             }
         };
-        drop(watcher);
-        removed
+        if let Some(repository) = &removed_repo {
+            repository.cancel_search();
+        }
+        (removed_repo.is_some(), watcher)
     }
 
     /// Updates UI preferences in memory and returns a persistence snapshot
@@ -393,6 +434,7 @@ impl AppState {
                     git_dir: info.git_dir.clone(),
                     name: info.name.clone(),
                     coordinator: Arc::new(RepositoryCoordinator::new()),
+                    active_search: Arc::new(Mutex::new(None)),
                 };
                 inner
                     .repositories
@@ -513,6 +555,12 @@ mod tests {
         assert!(!coordinator.is_suppressed());
         coordinator.begin_suppression();
         assert!(coordinator.is_suppressed());
+        coordinator.begin_suppression();
+        coordinator.end_suppression(Duration::from_millis(1));
+        assert!(
+            coordinator.is_suppressed(),
+            "suppression must stay active while another mutation is still in flight"
+        );
         coordinator.end_suppression(Duration::from_secs(60));
         assert!(coordinator.is_suppressed());
         coordinator.clear_suppression();

@@ -51,3 +51,30 @@ impl RefInfo {
         });
     }
 }
+
+/// Validates a local branch name.
+pub(crate) fn validate_branch_name(name: &str) -> Result<(), crate::EngineError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed != name
+        || trimmed == "HEAD"
+        || trimmed.starts_with('-')
+        || !git2::Reference::is_valid_name(&format!("refs/heads/{trimmed}"))
+    {
+        return Err(crate::EngineError::InvalidReferenceName(name.to_owned()));
+    }
+    Ok(())
+}
+
+/// Validates a tag name.
+pub(crate) fn validate_tag_name(name: &str) -> Result<(), crate::EngineError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed != name
+        || trimmed.starts_with('-')
+        || !git2::Reference::is_valid_name(&format!("refs/tags/{trimmed}"))
+    {
+        return Err(crate::EngineError::InvalidReferenceName(name.to_owned()));
+    }
+    Ok(())
+}

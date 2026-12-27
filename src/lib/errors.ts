@@ -14,13 +14,31 @@ const errorMessageKeys = {
   git_error: 'errors.gitError',
   io_error: 'errors.ioError',
   unsupported_operation: 'errors.unsupportedOperation',
+  stale_diff: 'errors.staleDiff',
+  patch_not_supported: 'errors.patchNotSupported',
+  invalid_operation: 'errors.invalidOperation',
+  nothing_to_commit: 'errors.nothingToCommit',
+  identity_missing: 'errors.identityMissing',
+  hook_failed: 'errors.hookFailed',
+  invalid_reference_name: 'errors.invalidReferenceName',
+  reference_not_found: 'errors.referenceNotFound',
+  reference_exists: 'errors.referenceExists',
+  checkout_conflict: 'errors.checkoutConflict',
+  stash_empty: 'errors.stashEmpty',
 } as const satisfies Record<CommandErrorCode, string>;
 
 /** Localized catalog key for a known backend error code. */
 export type ErrorMessageKey = (typeof errorMessageKeys)[keyof typeof errorMessageKeys];
 
 /** Catalog key used to display a failed command, including UI fallbacks. */
-export type CommandMessageKey = ErrorMessageKey | 'picker.openFailed' | 'picker.recentError';
+export type CommandMessageKey =
+  | ErrorMessageKey
+  | 'picker.openFailed'
+  | 'picker.recentError'
+  | 'staging.error'
+  | 'commit.error'
+  | 'refs.actionError'
+  | 'stashes.error';
 
 /** Error thrown by frontend adapters when a Tauri command returns a typed error. */
 export class BackendCommandError extends Error {

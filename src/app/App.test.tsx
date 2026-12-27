@@ -42,6 +42,22 @@ vi.mock('@/lib/bindings', () => ({
     repositoryLog: vi.fn(),
     commitDiff: vi.fn(),
     worktreeDiff: vi.fn(),
+    loadFullFileDiff: vi.fn(),
+    stashList: vi.fn(),
+    stagePatch: vi.fn(),
+    discardChanges: vi.fn(),
+    commit: vi.fn(),
+    createBranch: vi.fn(),
+    renameBranch: vi.fn(),
+    deleteBranch: vi.fn(),
+    checkoutBranch: vi.fn(),
+    createTag: vi.fn(),
+    deleteTag: vi.fn(),
+    stashPush: vi.fn(),
+    stashApply: vi.fn(),
+    stashPop: vi.fn(),
+    stashDrop: vi.fn(),
+    searchRepository: vi.fn(),
     focusRepository: vi.fn(),
     loadSession: vi.fn(),
     saveSession: vi.fn(),
@@ -69,6 +85,8 @@ const repositoryStatus = vi.mocked(commands.repositoryStatus);
 const repositoryLog = vi.mocked(commands.repositoryLog);
 const commitDiff = vi.mocked(commands.commitDiff);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
+const stashList = vi.mocked(commands.stashList);
+const searchRepository = vi.mocked(commands.searchRepository);
 const focusRepository = vi.mocked(commands.focusRepository);
 const loadSession = vi.mocked(commands.loadSession);
 const saveSession = vi.mocked(commands.saveSession);
@@ -238,6 +256,11 @@ function installRepositoryMocks() {
   });
   closeRepository.mockResolvedValue({ status: 'ok', data: null });
   focusRepository.mockResolvedValue({ status: 'ok', data: null });
+  stashList.mockResolvedValue({ status: 'ok', data: [] });
+  searchRepository.mockResolvedValue({
+    status: 'ok',
+    data: { results: [], nextOffset: null },
+  });
 }
 
 function mockOpenedDemo() {
@@ -407,8 +430,10 @@ describe('App shell', () => {
       expect(repositoryState).toHaveBeenCalledTimes(2);
       expect(repositoryLog).toHaveBeenCalledTimes(2);
       expect(repositoryRefs).toHaveBeenCalledTimes(2);
-      expect(worktreeDiff).toHaveBeenCalledTimes(2);
+      expect(worktreeDiff).toHaveBeenCalledTimes(4);
     });
+    expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'staged');
+    expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'unstaged');
     expect(commitDiff).toHaveBeenCalledTimes(1);
   });
 
@@ -603,6 +628,36 @@ describe('App shell', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to light theme' }));
 
     expect(document.documentElement).not.toHaveClass('dark');
+  });
+
+  it('uses global keyboard shortcuts to open and close repositories', async () => {
+    const user = userEvent.setup();
+    mockOpenedDemo();
+    dialogMocks.open.mockResolvedValue('/tmp/other');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'No repository open' });
+
+    await user.keyboard('{Control>}o{/Control}');
+    await waitFor(() => expect(openRepository).toHaveBeenCalledWith(otherPath));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeInTheDocument();
+
+    await user.keyboard('{Control>}w{/Control}');
+    expect(closeRepository).toHaveBeenCalledWith('repo-2');
+    expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
+  });
+
+  it('does not close the active tab when Ctrl+W is pressed inside an editable field', async () => {
+    const user = userEvent.setup();
+    mockOpenedDemo();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /demo/ }));
+    const search = await screen.findByLabelText('Filter references');
+    await user.click(search);
+    await user.keyboard('{Control>}w{/Control}');
+
+    expect(closeRepository).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'demo' })).toBeInTheDocument();
   });
 
   it('shows the theme action in a tooltip on focus', async () => {

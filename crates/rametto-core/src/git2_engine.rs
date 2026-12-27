@@ -1,21 +1,25 @@
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use git2::build::CheckoutBuilder;
 use git2::{
-    Commit, Delta, DiffFindOptions, DiffOptions, ErrorCode, Oid, Patch, Repository, Sort, Status,
-    StatusOptions,
+    ApplyLocation, BranchType, Commit, Delta, DiffFindOptions, DiffOptions, ErrorCode, IndexEntry,
+    IndexEntryExtendedFlag, IndexEntryFlag, IndexTime, Oid, Patch, Repository, Sort, StashFlags,
+    Status, StatusOptions,
 };
 
 use crate::diff::{contains_binary_marker, parse_unified_patch};
 use crate::log::assign_lane;
 use crate::path::os_string_from_bytes;
+use crate::refs::{validate_branch_name, validate_tag_name};
 use crate::repository::detect_operation;
-use crate::util::{short_oid, validate_oid};
+use crate::util::{resolve_common_git_dir, short_oid, validate_oid, worktree_state_token};
 use crate::{
-    BackendKind, ChangeKind, CommitDiff, CommitSummary, DiffLimits, DiffSide, EngineAvailability,
-    EngineCapabilities, EngineError, FileChangeKind, FileDiff, GitEngine, HeadInfo, HeadTarget,
-    LogPage, LogQuery, LogRow, RawPath, RefInfo, RefKind, RepositoryInfo, RepositoryState,
-    StatusEntry, StatusReport, WorktreeDiff,
+    BackendKind, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide,
+    EngineAvailability, EngineCapabilities, EngineError, FileChangeKind, FileDiff, GitEngine,
+    HeadInfo, HeadTarget, LogPage, LogQuery, LogRow, RawPath, RefInfo, RefKind, RepositoryInfo,
+    RepositoryState, StashEntry, StashPushRequest, StatusEntry, StatusReport, WorktreeDiff,
 };
 
 /// Primary in-process Git backend backed by libgit2.
@@ -57,6 +61,10 @@ impl GitEngine for Git2Engine {
             supports_log: true,
             supports_commit_diff: true,
             supports_worktree_diff: true,
+            supports_staging: true,
+            supports_commit: true,
+            supports_ref_mutations: true,
+            supports_stash: true,
             supports_network: false,
         }
     }
@@ -270,6 +278,55 @@ impl GitEngine for Git2Engine {
         })
     }
 
+    fn search_commits(
+        &self,
+        repository: &Path,
+        needle_lower: &str,
+        offset: usize,
+        limit: usize,
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<CommitSummary>, bool), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if head_is_unborn(&repo) || cancel.load(Ordering::Relaxed) {
+            return Ok((Vec::new(), false));
+        }
+        let mut walk = repo.revwalk().map_err(map_git2)?;
+        walk.set_sorting(Sort::TIME).map_err(map_git2)?;
+        walk.push_head().map_err(map_git2)?;
+
+        let mut matched = 0usize;
+        let mut results = Vec::with_capacity(limit);
+        let mut has_more = false;
+
+        for oid in walk {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok((Vec::new(), false));
+            }
+            let oid = oid.map_err(map_git2)?;
+            let commit = repo.find_commit(oid).map_err(map_git2)?;
+            let summary = commit_summary(&commit);
+            let is_match = summary.oid.to_lowercase().starts_with(needle_lower)
+                || summary.summary.to_lowercase().contains(needle_lower)
+                || summary.message.to_lowercase().contains(needle_lower)
+                || summary.author_name.to_lowercase().contains(needle_lower)
+                || summary.author_email.to_lowercase().contains(needle_lower);
+            if !is_match {
+                continue;
+            }
+            if matched < offset {
+                matched += 1;
+                continue;
+            }
+            if results.len() == limit {
+                has_more = true;
+                break;
+            }
+            results.push(summary);
+            matched += 1;
+        }
+        Ok((results, has_more))
+    }
+
     fn commit_diff(
         &self,
         repository: &Path,
@@ -278,6 +335,11 @@ impl GitEngine for Git2Engine {
     ) -> Result<CommitDiff, EngineError> {
         validate_oid(oid)?;
         let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
         let parsed_oid =
             Oid::from_str(oid).map_err(|_| EngineError::InvalidObjectId(oid.to_owned()))?;
         let commit = repo
@@ -335,6 +397,11 @@ impl GitEngine for Git2Engine {
             ));
         }
         let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
         let index = repo.index().map_err(map_git2)?;
         let mut options = DiffOptions::new();
         options.context_lines(3).include_typechange(true);
@@ -390,8 +457,12 @@ impl GitEngine for Git2Engine {
             .show_untracked_content(true);
         let base_oid = None;
         let state_token = "unstaged:worktree".to_owned();
-        let diff = repo
+        let mut diff = repo
             .diff_index_to_workdir(Some(&index), Some(&mut options))
+            .map_err(map_git2)?;
+        let mut find_options = DiffFindOptions::new();
+        find_options.renames(true).for_untracked(true);
+        diff.find_similar(Some(&mut find_options))
             .map_err(map_git2)?;
         let files = collect_file_diffs(
             &repo,
@@ -406,6 +477,642 @@ impl GitEngine for Git2Engine {
             base_oid,
             files,
         })
+    }
+
+    fn stage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let mut index = repo.index().map_err(map_git2)?;
+        if let Some(old) = old_path {
+            let old_rel = raw_path_os(old);
+            if index.get_path(&old_rel, 0).is_some() {
+                index.remove_path(&old_rel).map_err(map_git2)?;
+            }
+        }
+        let rel = raw_path_os(path);
+        let full = workdir.join(&rel);
+        if std::fs::symlink_metadata(&full).is_ok() {
+            index.add_path(&rel).map_err(map_git2)?;
+        } else if index.get_path(&rel, 0).is_some() {
+            index.remove_path(&rel).map_err(map_git2)?;
+        }
+        index.write().map_err(map_git2)?;
+        Ok(())
+    }
+
+    fn unstage_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        old_path: Option<&RawPath>,
+    ) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let mut paths = vec![raw_path_os(path)];
+        if let Some(old) = old_path {
+            paths.push(raw_path_os(old));
+        }
+        let head = match repo.head() {
+            Ok(head) => Some(head.peel_to_commit().map_err(map_git2)?),
+            Err(error)
+                if error.code() == ErrorCode::UnbornBranch
+                    || error.code() == ErrorCode::NotFound =>
+            {
+                None
+            }
+            Err(error) => return Err(map_git2(error)),
+        };
+        if let Some(commit) = head {
+            repo.reset_default(Some(commit.as_object()), paths.iter().map(PathBuf::as_path))
+                .map_err(map_git2)?;
+        } else {
+            let mut index = repo.index().map_err(map_git2)?;
+            for rel in &paths {
+                if index.get_path(rel, 0).is_some() {
+                    index.remove_path(rel).map_err(map_git2)?;
+                }
+            }
+            index.write().map_err(map_git2)?;
+        }
+        Ok(())
+    }
+
+    fn discard_path(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if !untracked && has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let rel = raw_path_os(path);
+        if untracked {
+            let full = workdir.join(&rel);
+            match std::fs::remove_file(&full) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(EngineError::Io(error)),
+            }
+        } else {
+            let mut options = CheckoutBuilder::new();
+            options.force().path(rel.as_path()).map_err(map_git2)?;
+            repo.checkout_index(None, Some(&mut options))
+                .map_err(map_checkout_conflict)?;
+            Ok(())
+        }
+    }
+
+    fn apply_index_patch(
+        &self,
+        repository: &Path,
+        patch: &[u8],
+        path: &RawPath,
+        untracked: bool,
+    ) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let diff = git2::Diff::from_buffer(patch)
+            .map_err(|error| EngineError::PatchNotSupported(error.message().to_owned()))?;
+        let rel = raw_path_os(path);
+        if untracked {
+            let mut mode: u32 = 0o100644;
+            #[cfg(unix)]
+            if let Some(workdir) = repo.workdir()
+                && let Ok(metadata) = std::fs::symlink_metadata(workdir.join(&rel))
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                if metadata.permissions().mode() & 0o111 != 0 {
+                    mode = 0o100755;
+                }
+            }
+            let mut index = repo.index().map_err(map_git2)?;
+            let empty_oid = repo.blob(b"").map_err(map_git2)?;
+            let entry = IndexEntry {
+                ctime: IndexTime::new(0, 0),
+                mtime: IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: empty_oid,
+                flags: IndexEntryFlag::EXTENDED.bits(),
+                flags_extended: IndexEntryExtendedFlag::INTENT_TO_ADD.bits(),
+                path: path.as_bytes().to_vec(),
+            };
+            index.add(&entry).map_err(map_git2)?;
+            index.write().map_err(map_git2)?;
+        }
+        if let Err(error) = repo.apply(&diff, ApplyLocation::Index, None) {
+            if untracked && let Ok(mut index) = repo.index() {
+                let _ = index.remove_path(&rel);
+                let _ = index.write();
+            }
+            return Err(map_apply_error(error));
+        }
+        Ok(())
+    }
+
+    fn commit(
+        &self,
+        repository: &Path,
+        request: &CommitRequest,
+    ) -> Result<CommitSummary, EngineError> {
+        if request.message.trim().is_empty() {
+            return Err(EngineError::InvalidOperation(
+                "commit message must not be empty".to_owned(),
+            ));
+        }
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_commit_hooks(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository commit hooks require the Git CLI backend".to_owned(),
+            ));
+        }
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let signature = repo.signature().map_err(map_identity_error)?;
+        if signature.name().unwrap_or_default().trim().is_empty()
+            || signature.email().unwrap_or_default().trim().is_empty()
+        {
+            return Err(EngineError::IdentityMissing);
+        }
+        let mut index = repo.index().map_err(map_git2)?;
+        let tree_oid = index.write_tree().map_err(map_git2)?;
+        let has_index_entries = !index.is_empty();
+        let tree = repo.find_tree(tree_oid).map_err(map_git2)?;
+        let head = match repo.head() {
+            Ok(head) => Some(head.peel_to_commit().map_err(map_git2)?),
+            Err(error)
+                if error.code() == ErrorCode::UnbornBranch
+                    || error.code() == ErrorCode::NotFound =>
+            {
+                None
+            }
+            Err(error) => return Err(map_git2(error)),
+        };
+        let oid = if request.amend {
+            let head = head.ok_or_else(|| {
+                EngineError::InvalidOperation("cannot amend an unborn branch".to_owned())
+            })?;
+            let mut parent_commits = Vec::new();
+            for parent_id in head.parent_ids() {
+                parent_commits.push(repo.find_commit(parent_id).map_err(map_git2)?);
+            }
+            let author = head.author();
+            let parents: Vec<&Commit<'_>> = parent_commits.iter().collect();
+            let oid = repo
+                .commit(None, &author, &signature, &request.message, &tree, &parents)
+                .map_err(map_git2)?;
+            update_head_to_commit(&repo, oid, "commit: amend")?;
+            oid
+        } else if let Some(head) = &head {
+            if head.tree_id() == tree.id() {
+                return Err(EngineError::NothingToCommit);
+            }
+            repo.commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                &request.message,
+                &tree,
+                &[head],
+            )
+            .map_err(map_git2)?
+        } else {
+            if !has_index_entries {
+                return Err(EngineError::NothingToCommit);
+            }
+            repo.commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                &request.message,
+                &tree,
+                &[],
+            )
+            .map_err(map_git2)?
+        };
+        let commit = repo.find_commit(oid).map_err(map_git2)?;
+        Ok(commit_summary(&commit))
+    }
+
+    fn create_branch(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+    ) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_branch(name, BranchType::Local).is_ok() {
+            return Err(EngineError::ReferenceExists(name.to_owned()));
+        }
+        let commit = match target_oid {
+            Some(oid) => {
+                validate_oid(oid)?;
+                let parsed =
+                    Oid::from_str(oid).map_err(|_| EngineError::InvalidObjectId(oid.to_owned()))?;
+                repo.find_commit(parsed)
+                    .map_err(|error| map_object_error(error, oid))?
+            }
+            None => match repo.head() {
+                Ok(head) => head.peel_to_commit().map_err(map_git2)?,
+                Err(error)
+                    if error.code() == ErrorCode::UnbornBranch
+                        || error.code() == ErrorCode::NotFound =>
+                {
+                    return Err(EngineError::InvalidOperation(
+                        "cannot create a branch without commits".to_owned(),
+                    ));
+                }
+                Err(error) => return Err(map_git2(error)),
+            },
+        };
+        repo.branch(name, &commit, false)
+            .map_err(|error| map_branch_error(error, name))?;
+        Ok(())
+    }
+
+    fn rename_branch(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        validate_branch_name(old_name)?;
+        validate_branch_name(new_name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if old_name == new_name {
+            return Ok(());
+        }
+        if repo.find_branch(new_name, BranchType::Local).is_ok() {
+            return Err(EngineError::ReferenceExists(new_name.to_owned()));
+        }
+        let mut branch = repo
+            .find_branch(old_name, BranchType::Local)
+            .map_err(|error| map_branch_error(error, old_name))?;
+        branch
+            .rename(new_name, false)
+            .map_err(|error| map_branch_error(error, new_name))?;
+        Ok(())
+    }
+
+    fn delete_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let mut branch = repo
+            .find_branch(name, BranchType::Local)
+            .map_err(|error| map_branch_error(error, name))?;
+        if branch.is_head() {
+            return Err(EngineError::InvalidOperation(format!(
+                "cannot delete the checked-out branch {name}"
+            )));
+        }
+        branch
+            .delete()
+            .map_err(|error| map_branch_error(error, name))?;
+        Ok(())
+    }
+
+    fn checkout_branch(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_branch_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let branch = repo
+            .find_branch(name, BranchType::Local)
+            .map_err(|error| map_branch_error(error, name))?;
+        if branch.is_head() {
+            return Ok(());
+        }
+        let commit = branch.get().peel_to_commit().map_err(map_git2)?;
+        let mut options = CheckoutBuilder::new();
+        options.safe();
+        repo.checkout_tree(commit.as_object(), Some(&mut options))
+            .map_err(map_checkout_conflict)?;
+        repo.set_head(&format!("refs/heads/{name}"))
+            .map_err(map_git2)?;
+        Ok(())
+    }
+
+    fn create_tag(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), EngineError> {
+        validate_tag_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_reference(&format!("refs/tags/{name}")).is_ok() {
+            return Err(EngineError::ReferenceExists(name.to_owned()));
+        }
+        let target_oid = match target_oid {
+            Some(oid) => {
+                validate_oid(oid)?;
+                Oid::from_str(oid).map_err(|_| EngineError::InvalidObjectId(oid.to_owned()))?
+            }
+            None => match repo.head() {
+                Ok(head) => head.peel_to_commit().map_err(map_git2)?.id(),
+                Err(error)
+                    if error.code() == ErrorCode::UnbornBranch
+                        || error.code() == ErrorCode::NotFound =>
+                {
+                    return Err(EngineError::InvalidOperation(
+                        "cannot create a tag without commits".to_owned(),
+                    ));
+                }
+                Err(error) => return Err(map_git2(error)),
+            },
+        };
+        let target = repo
+            .find_object(target_oid, None)
+            .map_err(|error| map_object_error(error, &target_oid.to_string()))?;
+        let annotated = message.map(str::trim).filter(|value| !value.is_empty());
+        match annotated {
+            Some(message) => {
+                let signature = repo.signature().map_err(map_identity_error)?;
+                repo.tag(name, &target, &signature, message, false)
+                    .map_err(|error| map_tag_error(error, name))?;
+            }
+            None => {
+                repo.tag_lightweight(name, &target, false)
+                    .map_err(|error| map_tag_error(error, name))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn delete_tag(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_tag_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        repo.tag_delete(name)
+            .map_err(|error| map_tag_error(error, name))?;
+        Ok(())
+    }
+
+    fn stash_list(&self, repository: &Path) -> Result<Vec<StashEntry>, EngineError> {
+        let mut repo = Repository::open(repository).map_err(map_open_error)?;
+        let mut entries = Vec::new();
+        repo.stash_foreach(|index, message, oid| {
+            entries.push(StashEntry {
+                index: u32::try_from(index).unwrap_or(u32::MAX),
+                oid: oid.to_string(),
+                message: message.to_owned(),
+            });
+            true
+        })
+        .map_err(map_git2)?;
+        Ok(entries)
+    }
+
+    fn stash_push(&self, repository: &Path, request: &StashPushRequest) -> Result<(), EngineError> {
+        let mut repo = Repository::open(repository).map_err(map_open_error)?;
+        let has_changes = {
+            let mut options = StatusOptions::new();
+            options
+                .include_untracked(request.include_untracked)
+                .include_ignored(false)
+                .include_unmodified(false);
+            let statuses = repo.statuses(Some(&mut options)).map_err(map_git2)?;
+            statuses
+                .iter()
+                .any(|entry| entry.status() != Status::CURRENT && !entry.status().is_ignored())
+        };
+        if !has_changes {
+            return Err(EngineError::StashEmpty);
+        }
+        let signature = repo.signature().map_err(map_identity_error)?;
+        let message = request
+            .message
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let flags = request
+            .include_untracked
+            .then_some(StashFlags::INCLUDE_UNTRACKED);
+        repo.stash_save2(&signature, message, flags)
+            .map_err(map_git2)?;
+        Ok(())
+    }
+
+    fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        let mut repo = Repository::open(repository).map_err(map_open_error)?;
+        ensure_stash_index(&mut repo, index)?;
+        repo.stash_apply(index as usize, None)
+            .map_err(map_stash_apply_error)?;
+        Ok(())
+    }
+
+    fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        let mut repo = Repository::open(repository).map_err(map_open_error)?;
+        ensure_stash_index(&mut repo, index)?;
+        repo.stash_pop(index as usize, None)
+            .map_err(map_stash_apply_error)?;
+        Ok(())
+    }
+
+    fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
+        let mut repo = Repository::open(repository).map_err(map_open_error)?;
+        ensure_stash_index(&mut repo, index)?;
+        repo.stash_drop(index as usize).map_err(map_git2)?;
+        Ok(())
+    }
+}
+
+fn update_head_to_commit(repo: &Repository, oid: Oid, reflog: &str) -> Result<(), EngineError> {
+    let head = repo.find_reference("HEAD").map_err(map_git2)?;
+    if let Some(target) = head.symbolic_target().map_err(map_git2)?.map(str::to_owned) {
+        let mut branch = repo.find_reference(&target).map_err(map_git2)?;
+        branch.set_target(oid, reflog).map_err(map_git2)?;
+    } else {
+        repo.set_head_detached(oid).map_err(map_git2)?;
+    }
+    Ok(())
+}
+
+fn raw_path_os(path: &RawPath) -> PathBuf {
+    PathBuf::from(os_string_from_bytes(path.as_bytes()))
+}
+
+fn effective_hooks_dir(repo: &Repository) -> PathBuf {
+    if let Ok(config) = repo.config()
+        && let Ok(configured) = config.get_path("core.hooksPath")
+    {
+        if configured.is_absolute() {
+            return configured;
+        }
+        let base = repo.workdir().unwrap_or_else(|| repo.path());
+        return base.join(configured);
+    }
+    resolve_common_git_dir(repo.path()).join("hooks")
+}
+
+fn has_commit_hooks(repo: &Repository) -> bool {
+    let hooks_dir = effective_hooks_dir(repo);
+    [
+        "pre-commit",
+        "prepare-commit-msg",
+        "commit-msg",
+        "post-commit",
+    ]
+    .into_iter()
+    .any(|name| {
+        let path = hooks_dir.join(name);
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
+}
+
+fn has_external_filters(repo: &Repository) -> bool {
+    let Ok(config) = repo.config() else {
+        return false;
+    };
+    let mut attribute_files = Vec::new();
+    if let Some(workdir) = repo.workdir() {
+        attribute_files.push(workdir.join(".gitattributes"));
+    }
+    attribute_files.push(resolve_common_git_dir(repo.path()).join("info/attributes"));
+
+    for file in attribute_files {
+        let Ok(contents) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for line in contents.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            for token in trimmed.split_whitespace().skip(1) {
+                let Some(name) = token.strip_prefix("filter=") else {
+                    continue;
+                };
+                if name.is_empty() || name == "false" || name == "!" {
+                    continue;
+                }
+                let has_clean = config
+                    .get_string(&format!("filter.{name}.clean"))
+                    .is_ok_and(|value| !value.trim().is_empty());
+                let has_smudge = config
+                    .get_string(&format!("filter.{name}.smudge"))
+                    .is_ok_and(|value| !value.trim().is_empty());
+                if has_clean || has_smudge {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn ensure_stash_index(repo: &mut Repository, index: u32) -> Result<(), EngineError> {
+    let mut count = 0usize;
+    repo.stash_foreach(|_, _, _| {
+        count += 1;
+        true
+    })
+    .map_err(map_git2)?;
+    if (index as usize) >= count {
+        Err(EngineError::ReferenceNotFound(format!("stash@{{{index}}}")))
+    } else {
+        Ok(())
+    }
+}
+
+fn map_identity_error(error: git2::Error) -> EngineError {
+    let message = error.message();
+    if message.contains("user.name")
+        || message.contains("user.email")
+        || message.contains("config value")
+        || message.contains("empty name or email")
+        || message.contains("failed to parse signature")
+    {
+        EngineError::IdentityMissing
+    } else {
+        map_git2(error)
+    }
+}
+
+fn map_branch_error(error: git2::Error, name: &str) -> EngineError {
+    match error.code() {
+        ErrorCode::Exists => EngineError::ReferenceExists(name.to_owned()),
+        ErrorCode::NotFound => EngineError::ReferenceNotFound(name.to_owned()),
+        ErrorCode::InvalidSpec => EngineError::InvalidReferenceName(name.to_owned()),
+        _ => map_git2(error),
+    }
+}
+
+fn map_tag_error(error: git2::Error, name: &str) -> EngineError {
+    match error.code() {
+        ErrorCode::Exists => EngineError::ReferenceExists(name.to_owned()),
+        ErrorCode::NotFound => EngineError::ReferenceNotFound(name.to_owned()),
+        ErrorCode::InvalidSpec => EngineError::InvalidReferenceName(name.to_owned()),
+        _ => map_git2(error),
+    }
+}
+
+fn map_checkout_conflict(error: git2::Error) -> EngineError {
+    match error.code() {
+        ErrorCode::Conflict
+        | ErrorCode::Unmerged
+        | ErrorCode::Uncommitted
+        | ErrorCode::IndexDirty
+        | ErrorCode::MergeConflict => EngineError::CheckoutConflict(error.message().to_owned()),
+        ErrorCode::NotFound => EngineError::ReferenceNotFound(error.message().to_owned()),
+        _ => map_git2(error),
+    }
+}
+
+fn map_apply_error(error: git2::Error) -> EngineError {
+    match error.code() {
+        ErrorCode::ApplyFail | ErrorCode::Modified | ErrorCode::Conflict | ErrorCode::NotFound => {
+            EngineError::StaleDiff(error.message().to_owned())
+        }
+        _ => map_git2(error),
+    }
+}
+
+fn map_stash_apply_error(error: git2::Error) -> EngineError {
+    match error.code() {
+        ErrorCode::NotFound => EngineError::ReferenceNotFound(error.message().to_owned()),
+        ErrorCode::Conflict | ErrorCode::Unmerged | ErrorCode::IndexDirty => {
+            EngineError::CheckoutConflict(error.message().to_owned())
+        }
+        _ => map_git2(error),
     }
 }
 
@@ -697,13 +1404,18 @@ fn build_file_diff(
         None => (Vec::new(), false, Some(0), false),
     };
 
+    let token = if side == DiffSide::Commit {
+        state_token.to_owned()
+    } else {
+        worktree_state_token(state_token, side, status, &hunks)
+    };
     Ok(FileDiff {
         path: RawPath::from_bytes(path_bytes),
         old_path,
         status,
         side,
         base_oid: base_oid.clone(),
-        state_token: state_token.to_owned(),
+        state_token: token,
         is_binary: false,
         encoding_lossy,
         truncated,
