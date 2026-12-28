@@ -1,11 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import type { DiffSideDto } from '@/lib/bindings';
+import type { DiffSideDto, RawPathDto } from '@/lib/bindings';
 
 import {
   fetchCommitDiff,
+  fetchConflictFile,
   fetchRecentRepositories,
   fetchRepositoryLog,
+  fetchRepositoryReflog,
   fetchRepositoryRefs,
   fetchRepositoryRemotes,
   fetchRepositoryState,
@@ -27,6 +29,9 @@ export const repositoryKeys = {
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
     ['repository', repoId, 'worktree-diff', side] as const,
   stashes: (repoId: string) => ['repository', repoId, 'stash'] as const,
+  reflog: (repoId: string, limit: number) => ['repository', repoId, 'reflog', limit] as const,
+  conflict: (repoId: string, pathBase64: string) =>
+    ['repository', repoId, 'conflict', pathBase64] as const,
   search: (repoId: string, query: string) => ['repository', repoId, 'search', query] as const,
 };
 
@@ -107,6 +112,24 @@ export function useRepositoryRemotes(repoId: string | null) {
     queryKey: repositoryKeys.remotes(repoId ?? ''),
     queryFn: () => fetchRepositoryRemotes(repoId ?? ''),
     enabled: repoId !== null,
+  });
+}
+
+/** Reads the HEAD reflog for an open repository. */
+export function useRepositoryReflog(repoId: string | null, enabled = true, limit = 100) {
+  return useQuery({
+    queryKey: repositoryKeys.reflog(repoId ?? '', limit),
+    queryFn: () => fetchRepositoryReflog(repoId ?? '', limit),
+    enabled: repoId !== null && enabled,
+  });
+}
+
+/** Reads three-way conflict information for a conflicted path. */
+export function useConflictFile(repoId: string, path: RawPathDto | null, enabled = true) {
+  return useQuery({
+    queryKey: repositoryKeys.conflict(repoId, path?.bytesBase64 ?? ''),
+    queryFn: () => fetchConflictFile(repoId, path ?? { display: '', bytesBase64: '' }),
+    enabled: enabled && path !== null,
   });
 }
 

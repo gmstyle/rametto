@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react';
+import { History, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,8 @@ interface RepositoryHeaderProps {
   onOpenPalette?: () => void;
   /** Optional sync job controller for Fetch/Pull/Push toolbar. */
   sync?: SyncOperationsController;
+  /** Opens the HEAD reflog dialog. */
+  onOpenReflog?: () => void;
 }
 
 /** Repository name, path, HEAD/tracking state, sync toolbar and close action. */
@@ -26,6 +28,7 @@ export function RepositoryHeader({
   onClose,
   onOpenPalette,
   sync,
+  onOpenReflog,
 }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
@@ -44,6 +47,12 @@ export function RepositoryHeader({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {onOpenReflog ? (
+            <Button type="button" variant="outline" size="sm" onClick={onOpenReflog}>
+              <History aria-hidden className="size-4" />
+              {t('reflog.button')}
+            </Button>
+          ) : null}
           {onOpenPalette ? (
             <Button type="button" variant="outline" size="sm" onClick={onOpenPalette}>
               <Search aria-hidden className="size-4" />

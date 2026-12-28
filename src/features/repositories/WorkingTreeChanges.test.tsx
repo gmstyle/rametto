@@ -26,6 +26,8 @@ vi.mock('@/lib/bindings', () => ({
     discardChanges: vi.fn(),
     commit: vi.fn(),
     loadFullFileDiff: vi.fn(),
+    conflictFile: vi.fn(),
+    resolveConflict: vi.fn(),
   },
 }));
 
@@ -35,6 +37,8 @@ const repositoryLog = vi.mocked(commands.repositoryLog);
 const stagePatch = vi.mocked(commands.stagePatch);
 const discardChanges = vi.mocked(commands.discardChanges);
 const commit = vi.mocked(commands.commit);
+const conflictFile = vi.mocked(commands.conflictFile);
+const resolveConflict = vi.mocked(commands.resolveConflict);
 
 function diffFile(
   display: string,
@@ -75,6 +79,60 @@ describe('WorkingTreeChanges', () => {
     });
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
+    resolveConflict.mockResolvedValue({ status: 'ok', data: null });
+    conflictFile.mockResolvedValue({
+      status: 'ok',
+      data: {
+        path: rawPath('conflict.txt'),
+        kind: 'bothModified',
+        base: {
+          oid: '111',
+          mode: 0o100644,
+          content: 'base\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 5,
+        },
+        ours: {
+          oid: '222',
+          mode: 0o100644,
+          content: 'ours\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 5,
+        },
+        theirs: {
+          oid: '333',
+          mode: 0o100644,
+          content: 'theirs\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 7,
+        },
+        workingTree: '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n',
+        workingTreeExists: true,
+        workingTreeIsBinary: false,
+        workingTreeEncodingLossy: false,
+        workingTreeTruncated: false,
+        workingTreeByteLen: 50,
+        hasConflictMarkers: true,
+        hunks: [
+          {
+            id: 'conflict-0',
+            startLine: 1,
+            endLine: 5,
+            oursLabel: 'HEAD',
+            theirsLabel: 'feature',
+            oursLines: ['ours'],
+            baseLines: null,
+            theirsLines: ['theirs'],
+          },
+        ],
+      },
+    });
     commit.mockResolvedValue({
       status: 'ok',
       data: {
@@ -189,11 +247,8 @@ describe('WorkingTreeChanges', () => {
 
     const callCount = worktreeDiff.mock.calls.length;
     await user.click(selectButton(conflicted, 'conflict.txt'));
-    expect(
-      await screen.findByText(
-        'This file has unresolved conflicts. Resolve them before viewing a diff.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Conflict resolution')).toBeInTheDocument();
+    expect(await screen.findByText('Both modified')).toBeInTheDocument();
     expect(worktreeDiff.mock.calls.length).toBe(callCount);
 
     await user.click(selectButton(staged, 'renamed.txt'));
@@ -256,6 +311,60 @@ describe('WorkingTreeChanges local write flows', () => {
     });
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
+    resolveConflict.mockResolvedValue({ status: 'ok', data: null });
+    conflictFile.mockResolvedValue({
+      status: 'ok',
+      data: {
+        path: rawPath('conflict.txt'),
+        kind: 'bothModified',
+        base: {
+          oid: '111',
+          mode: 0o100644,
+          content: 'base\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 5,
+        },
+        ours: {
+          oid: '222',
+          mode: 0o100644,
+          content: 'ours\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 5,
+        },
+        theirs: {
+          oid: '333',
+          mode: 0o100644,
+          content: 'theirs\n',
+          isBinary: false,
+          encodingLossy: false,
+          truncated: false,
+          byteLen: 7,
+        },
+        workingTree: '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n',
+        workingTreeExists: true,
+        workingTreeIsBinary: false,
+        workingTreeEncodingLossy: false,
+        workingTreeTruncated: false,
+        workingTreeByteLen: 50,
+        hasConflictMarkers: true,
+        hunks: [
+          {
+            id: 'conflict-0',
+            startLine: 1,
+            endLine: 5,
+            oursLabel: 'HEAD',
+            theirsLabel: 'feature',
+            oursLines: ['ours'],
+            baseLines: null,
+            theirsLines: ['theirs'],
+          },
+        ],
+      },
+    });
     commit.mockResolvedValue({
       status: 'ok',
       data: {

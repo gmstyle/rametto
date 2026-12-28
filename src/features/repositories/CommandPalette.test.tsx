@@ -134,4 +134,25 @@ describe('CommandPalette', () => {
     await user.type(input, 'broken');
     expect(await screen.findByText('Git could not complete the request.')).toBeInTheDocument();
   });
+
+  it('exposes sync, reflog, and in-progress operation commands when handlers are passed', async () => {
+    const user = userEvent.setup();
+    const onFetch = vi.fn();
+    const onOpenReflog = vi.fn();
+    const onContinueOperation = vi.fn();
+    const onAbortOperation = vi.fn();
+
+    renderPalette({ onFetch, onOpenReflog, onContinueOperation, onAbortOperation });
+    await user.click(screen.getByRole('option', { name: 'Fetch from remotes' }));
+    expect(onFetch).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Show reflog / undo history' }));
+    expect(onOpenReflog).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Continue in-progress operation' }));
+    expect(onContinueOperation).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Abort in-progress operation' }));
+    expect(onAbortOperation).toHaveBeenCalledTimes(1);
+  });
 });

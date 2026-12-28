@@ -2,10 +2,12 @@ use std::fmt;
 use std::path::Path;
 
 use crate::{
-    CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide, FetchRequest, Git2Engine,
-    GitCliEngine, HeadInfo, LogPage, LogQuery, PullRequest, PushRequest, RawPath, RefInfo,
-    RemoteInfo, RepositoryInfo, RepositoryState, StashEntry, StashPushRequest, StatusReport,
-    SyncProgress, SyncSummary, WorktreeDiff,
+    CherryPickRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile, DiffLimits,
+    DiffSide, FetchRequest, Git2Engine, GitCliEngine, HeadInfo, HistoryOperationResult, LogPage,
+    LogQuery, MergeRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, ReflogEntry,
+    RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest, ResolveConflictRequest,
+    RevertRequest, StashEntry, StashPushRequest, StatusReport, SyncProgress, SyncSummary,
+    WorktreeDiff,
 };
 
 /// Identifies a Git engine backend.
@@ -74,6 +76,8 @@ pub struct EngineCapabilities {
     pub supports_stash: bool,
     /// Network operations are implemented and enabled.
     pub supports_network: bool,
+    /// History sequencing operations (merge, rebase, cherry-pick, revert) are supported.
+    pub supports_history_writes: bool,
 }
 
 /// Errors returned by Git engines.
@@ -174,6 +178,21 @@ pub enum EngineError {
     /// The operation was cancelled by the user.
     #[error("operation cancelled")]
     Cancelled,
+    /// Uncommitted local changes prevent the operation from proceeding.
+    #[error("working tree has uncommitted changes: {0}")]
+    DirtyWorkingTree(String),
+    /// Another history operation is already in progress.
+    #[error("operation already in progress: {0}")]
+    OperationInProgress(String),
+    /// Unresolved conflicts must be resolved before continuing.
+    #[error("unresolved conflicts remain: {0}")]
+    UnresolvedConflicts(String),
+    /// No history operation is currently in progress.
+    #[error("no operation in progress")]
+    NoOperationInProgress,
+    /// The requested path is not currently conflicted.
+    #[error("conflict not found: {0}")]
+    ConflictNotFound(String),
     /// An operating-system operation failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -505,6 +524,107 @@ pub trait GitEngine: Send + Sync {
         cancel: &std::sync::atomic::AtomicBool,
         on_progress: &mut dyn FnMut(SyncProgress),
     ) -> Result<SyncSummary, EngineError>;
+    /// Merges a ref or commit into the current branch.
+    ///
+    /// Conflicts are returned as `Ok(HistoryOperationResult)` with
+    /// [`crate::HistoryOutcome::Conflicted`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without history
+    /// sequencing support, or a classified engine error on failure.
+    fn merge(
+        &self,
+        repository: &Path,
+        request: &MergeRequest,
+    ) -> Result<HistoryOperationResult, EngineError>;
+    /// Rebases the current branch onto another ref or commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without history
+    /// sequencing support, or a classified engine error on failure.
+    fn rebase(
+        &self,
+        repository: &Path,
+        request: &RebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError>;
+    /// Cherry-picks a commit onto `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without history
+    /// sequencing support, or a classified engine error on failure.
+    fn cherry_pick(
+        &self,
+        repository: &Path,
+        request: &CherryPickRequest,
+    ) -> Result<HistoryOperationResult, EngineError>;
+    /// Reverts a commit on top of `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without history
+    /// sequencing support, or a classified engine error on failure.
+    fn revert(
+        &self,
+        repository: &Path,
+        request: &RevertRequest,
+    ) -> Result<HistoryOperationResult, EngineError>;
+    /// Continues the currently active merge, rebase, cherry-pick, or revert.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoOperationInProgress`] or
+    /// [`EngineError::UnresolvedConflicts`] when continuation cannot proceed.
+    fn continue_operation(&self, repository: &Path) -> Result<HistoryOperationResult, EngineError>;
+    /// Aborts the currently active merge, rebase, cherry-pick, or revert.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoOperationInProgress`] when no operation is active.
+    fn abort_operation(&self, repository: &Path) -> Result<HistoryOperationResult, EngineError>;
+    /// Skips the current commit in an active rebase, cherry-pick, or revert.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoOperationInProgress`] or
+    /// [`EngineError::InvalidOperation`] when skipping is not supported.
+    fn skip_operation(&self, repository: &Path) -> Result<HistoryOperationResult, EngineError>;
+    /// Resets `HEAD` to a target commit with `soft`, `mixed`, or `hard` mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the target is invalid or reset fails.
+    fn reset(
+        &self,
+        repository: &Path,
+        request: &ResetRequest,
+    ) -> Result<HistoryOperationResult, EngineError>;
+    /// Reads the `HEAD` reflog newest-first, capped at `limit`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the reflog cannot be read.
+    fn reflog(&self, repository: &Path, limit: u32) -> Result<Vec<ReflogEntry>, EngineError>;
+    /// Inspects index stages and working-tree content for a conflicted path.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::ConflictNotFound`] when the path is not conflicted.
+    fn conflict_file(&self, repository: &Path, path: &RawPath)
+    -> Result<ConflictFile, EngineError>;
+    /// Resolves a conflicted path using the requested strategy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::ConflictNotFound`] or [`EngineError::InvalidPath`]
+    /// when the path cannot be resolved safely.
+    fn resolve_conflict(
+        &self,
+        repository: &Path,
+        request: &ResolveConflictRequest,
+    ) -> Result<(), EngineError>;
 }
 
 /// Availability of the built-in engines for the current runtime.

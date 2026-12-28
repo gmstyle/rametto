@@ -74,6 +74,16 @@ pub enum CommandErrorCode {
     NoUpstream,
     /// Operation was cancelled by the user.
     Cancelled,
+    /// Uncommitted local changes prevent the operation from proceeding.
+    DirtyWorkingTree,
+    /// Another history operation is already in progress.
+    OperationInProgress,
+    /// Unresolved conflicts must be resolved before continuing.
+    UnresolvedConflicts,
+    /// No history operation is currently in progress.
+    NoOperationInProgress,
+    /// Requested path is not currently conflicted.
+    ConflictNotFound,
 }
 
 /// Structured error returned by Tauri commands.
@@ -145,6 +155,11 @@ impl CommandError {
             EngineError::InvalidRemoteUrl(_) => CommandErrorCode::InvalidRemoteUrl,
             EngineError::NoUpstream(_) => CommandErrorCode::NoUpstream,
             EngineError::Cancelled => CommandErrorCode::Cancelled,
+            EngineError::DirtyWorkingTree(_) => CommandErrorCode::DirtyWorkingTree,
+            EngineError::OperationInProgress(_) => CommandErrorCode::OperationInProgress,
+            EngineError::UnresolvedConflicts(_) => CommandErrorCode::UnresolvedConflicts,
+            EngineError::NoOperationInProgress => CommandErrorCode::NoOperationInProgress,
+            EngineError::ConflictNotFound(_) => CommandErrorCode::ConflictNotFound,
             EngineError::CliUnavailable(_) => CommandErrorCode::GitCliUnavailable,
             EngineError::CommandFailed { .. } => CommandErrorCode::GitCommandFailed,
             EngineError::Git2(_) => CommandErrorCode::GitError,
@@ -159,7 +174,9 @@ impl CommandError {
             EngineError::HookFailed(output)
             | EngineError::AuthenticationFailed(output)
             | EngineError::NetworkError(output)
-            | EngineError::NonFastForward(output) => {
+            | EngineError::NonFastForward(output)
+            | EngineError::DirtyWorkingTree(output)
+            | EngineError::UnresolvedConflicts(output) => {
                 let trimmed = output.trim();
                 if trimmed.is_empty() {
                     None
@@ -309,6 +326,26 @@ mod tests {
                 CommandErrorCode::NoUpstream,
             ),
             (EngineError::Cancelled, CommandErrorCode::Cancelled),
+            (
+                EngineError::DirtyWorkingTree("dirty".to_owned()),
+                CommandErrorCode::DirtyWorkingTree,
+            ),
+            (
+                EngineError::OperationInProgress("merge".to_owned()),
+                CommandErrorCode::OperationInProgress,
+            ),
+            (
+                EngineError::UnresolvedConflicts("a.txt".to_owned()),
+                CommandErrorCode::UnresolvedConflicts,
+            ),
+            (
+                EngineError::NoOperationInProgress,
+                CommandErrorCode::NoOperationInProgress,
+            ),
+            (
+                EngineError::ConflictNotFound("a.txt".to_owned()),
+                CommandErrorCode::ConflictNotFound,
+            ),
             (
                 EngineError::CliUnavailable("missing git".to_owned()),
                 CommandErrorCode::GitCliUnavailable,

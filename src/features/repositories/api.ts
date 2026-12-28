@@ -3,21 +3,27 @@ import { Channel } from '@tauri-apps/api/core';
 import {
   commands,
   type AddRemoteDto,
+  type CherryPickRequestDto_Deserialize,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
   type CommitRequestDto,
   type CommitSummaryDto,
   type CommandError,
+  type ConflictFileDto_Serialize,
   type CreateBranchDto_Deserialize,
   type CreateTagDto_Deserialize,
   type DiffSideDto,
   type FetchRequestDto_Deserialize,
   type FileDiffDto_Serialize,
+  type HistoryOperationResultDto_Serialize,
+  type MergeRequestDto_Deserialize,
   type PatchRequestDto_Deserialize,
   type PullRequestDto_Deserialize,
   type PushRequestDto_Deserialize,
   type RawPathDto,
+  type RebaseRequestDto,
   type RecentRepositoryDto,
+  type ReflogEntryDto_Serialize,
   type RemoteDto_Serialize,
   type RenameBranchDto,
   type RenameRemoteDto,
@@ -25,6 +31,9 @@ import {
   type RepositoryRefDto_Serialize,
   type RepositoryStateDto_Serialize,
   type RepositoryStatusDto_Serialize,
+  type ResetRequestDto,
+  type ResolveConflictRequestDto_Deserialize,
+  type RevertRequestDto_Deserialize,
   type SearchPageDto_Serialize,
   type SessionDto_Deserialize,
   type SessionDto_Serialize,
@@ -283,4 +292,83 @@ export function pushBranch(
 /** Requests cooperative cancellation of a running sync job. */
 export function cancelJob(jobId: string): Promise<boolean> {
   return unwrapCommand(commands.cancelJob(jobId));
+}
+
+/** Merges a ref or commit into the current branch. */
+export function mergeRef(
+  repoId: string,
+  request: MergeRequestDto_Deserialize,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.mergeRef(repoId, request));
+}
+
+/** Rebases the current branch onto another ref or commit. */
+export function rebaseOnto(
+  repoId: string,
+  request: RebaseRequestDto,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.rebaseOnto(repoId, request));
+}
+
+/** Cherry-picks a commit onto HEAD. */
+export function cherryPickCommit(
+  repoId: string,
+  request: CherryPickRequestDto_Deserialize,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.cherryPickCommit(repoId, request));
+}
+
+/** Reverts a commit on top of HEAD. */
+export function revertCommit(
+  repoId: string,
+  request: RevertRequestDto_Deserialize,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.revertCommit(repoId, request));
+}
+
+/** Continues the currently active history operation. */
+export function continueOperation(repoId: string): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.continueOperation(repoId));
+}
+
+/** Aborts the currently active history operation. */
+export function abortOperation(repoId: string): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.abortOperation(repoId));
+}
+
+/** Skips the current commit in an active rebase, cherry-pick, or revert. */
+export function skipOperation(repoId: string): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.skipOperation(repoId));
+}
+
+/** Resets HEAD to a target commit with soft, mixed, or hard mode. */
+export function resetHead(
+  repoId: string,
+  request: ResetRequestDto,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.resetHead(repoId, request));
+}
+
+/** Fetches the HEAD reflog entries newest-first. */
+export function fetchRepositoryReflog(
+  repoId: string,
+  limit: number | null = 100,
+): Promise<ReflogEntryDto_Serialize[]> {
+  return unwrapCommand(commands.repositoryReflog(repoId, limit));
+}
+
+/** Inspects index stages and working-tree content for a conflicted file. */
+export function fetchConflictFile(
+  repoId: string,
+  path: RawPathDto,
+): Promise<ConflictFileDto_Serialize> {
+  return unwrapCommand(commands.conflictFile(repoId, path));
+}
+
+/** Resolves a conflicted file using the requested strategy. */
+export async function resolveConflict(
+  repoId: string,
+  request: ResolveConflictRequestDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.resolveConflict(repoId, request));
 }

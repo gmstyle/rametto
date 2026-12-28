@@ -173,8 +173,14 @@ fn engines_declare_head_info_capability() {
         let capabilities = engine.capabilities();
         assert!(capabilities.supports_head_info);
         match engine.backend() {
-            BackendKind::Git2 => assert!(!capabilities.supports_network),
-            BackendKind::GitCli => assert!(capabilities.supports_network),
+            BackendKind::Git2 => {
+                assert!(!capabilities.supports_network);
+                assert!(!capabilities.supports_history_writes);
+            }
+            BackendKind::GitCli => {
+                assert!(capabilities.supports_network);
+                assert!(capabilities.supports_history_writes);
+            }
         }
     }
 }

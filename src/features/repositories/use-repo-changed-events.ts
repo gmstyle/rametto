@@ -4,11 +4,11 @@ import { useEffect } from 'react';
 import { events, type RepoChangeScope, type RepoChangedEvent } from '@/lib/bindings';
 
 const scopeQueryParts: Record<RepoChangeScope, readonly string[]> = {
-  status: ['status', 'worktree-diff'],
-  head: ['state', 'log', 'refs'],
+  status: ['status', 'worktree-diff', 'conflict'],
+  head: ['state', 'log', 'refs', 'reflog'],
   refs: ['refs', 'remotes'],
   stash: ['stash'],
-  operations: ['state'],
+  operations: ['state', 'conflict'],
   config: ['config', 'remotes'],
 };
 

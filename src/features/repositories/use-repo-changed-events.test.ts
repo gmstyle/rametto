@@ -13,10 +13,17 @@ import { invalidateRepositoryScopes, queryPartsForScopes } from './use-repo-chan
 
 describe('repository change event invalidation', () => {
   it('maps scopes to query parts and deduplicates overlaps', () => {
-    expect(queryPartsForScopes(['operations', 'head'])).toEqual(['state', 'log', 'refs']);
+    expect(queryPartsForScopes(['operations', 'head'])).toEqual([
+      'state',
+      'conflict',
+      'log',
+      'refs',
+      'reflog',
+    ]);
     expect(queryPartsForScopes(['status', 'refs', 'stash', 'config'])).toEqual([
       'status',
       'worktree-diff',
+      'conflict',
       'refs',
       'remotes',
       'stash',
@@ -42,11 +49,17 @@ describe('repository change event invalidation', () => {
       queryKey: ['repository', 'repo-1', 'refs'],
     });
     expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['repository', 'repo-1', 'reflog'],
+    });
+    expect(invalidate).toHaveBeenCalledWith({
       queryKey: ['repository', 'repo-1', 'status'],
     });
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ['repository', 'repo-1', 'worktree-diff'],
     });
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['repository', 'repo-1', 'conflict'],
+    });
+    expect(invalidate).toHaveBeenCalledTimes(7);
   });
 });

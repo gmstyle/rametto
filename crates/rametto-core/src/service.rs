@@ -2,10 +2,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
-    CommitDiff, CommitRequest, CommitSummary, DEFAULT_LOG_LIMIT, DiffLimits, DiffSide, EngineError,
-    FetchRequest, FileDiff, Git2Engine, GitCliEngine, GitEngine, LogCursor, LogPage, LogQuery,
-    MAX_LOG_LIMIT, PatchRequest, PullRequest, PushRequest, RawPath, RefInfo, RefKind, RemoteInfo,
-    RepositoryInfo, RepositoryState, SearchPage, SearchResult, SearchResultKind, StashEntry,
+    CherryPickRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile, DEFAULT_LOG_LIMIT,
+    DEFAULT_REFLOG_LIMIT, DiffLimits, DiffSide, EngineError, FetchRequest, FileDiff, Git2Engine,
+    GitCliEngine, GitEngine, HistoryOperationResult, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT,
+    MAX_REFLOG_LIMIT, MergeRequest, PatchRequest, PullRequest, PushRequest, RawPath, RebaseRequest,
+    RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest,
+    ResolveConflictRequest, RevertRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,
     StashPushRequest, StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
 };
 
@@ -465,6 +467,139 @@ impl GitRouter {
         on_progress: &mut dyn FnMut(SyncProgress),
     ) -> Result<SyncSummary, EngineError> {
         self.execute(|engine| engine.push(repository, request, cancel, on_progress))
+    }
+
+    /// Merges a ref or commit into the current branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the merge fails.
+    pub fn merge(
+        &self,
+        repository: &Path,
+        request: &MergeRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.merge(repository, request))
+    }
+
+    /// Rebases the current branch onto another ref or commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the rebase fails.
+    pub fn rebase(
+        &self,
+        repository: &Path,
+        request: &RebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.rebase(repository, request))
+    }
+
+    /// Cherry-picks a commit onto `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when cherry-pick fails.
+    pub fn cherry_pick(
+        &self,
+        repository: &Path,
+        request: &CherryPickRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.cherry_pick(repository, request))
+    }
+
+    /// Reverts a commit on top of `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when revert fails.
+    pub fn revert(
+        &self,
+        repository: &Path,
+        request: &RevertRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.revert(repository, request))
+    }
+
+    /// Continues the currently active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when continuation fails.
+    pub fn continue_operation(
+        &self,
+        repository: &Path,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.continue_operation(repository))
+    }
+
+    /// Aborts the currently active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when abort fails.
+    pub fn abort_operation(
+        &self,
+        repository: &Path,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.abort_operation(repository))
+    }
+
+    /// Skips the current commit in an active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when skip fails.
+    pub fn skip_operation(&self, repository: &Path) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.skip_operation(repository))
+    }
+
+    /// Resets `HEAD` to a target commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when reset fails.
+    pub fn reset(
+        &self,
+        repository: &Path,
+        request: &ResetRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.execute(|engine| engine.reset(repository, request))
+    }
+
+    /// Reads the `HEAD` reflog.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the reflog cannot be read.
+    pub fn reflog(&self, repository: &Path, limit: u32) -> Result<Vec<ReflogEntry>, EngineError> {
+        self.execute(|engine| engine.reflog(repository, limit))
+    }
+
+    /// Inspects a conflicted path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when conflict inspection fails.
+    pub fn conflict_file(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+    ) -> Result<ConflictFile, EngineError> {
+        self.execute(|engine| engine.conflict_file(repository, path))
+    }
+
+    /// Resolves a conflicted path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when conflict resolution fails.
+    pub fn resolve_conflict(
+        &self,
+        repository: &Path,
+        request: &ResolveConflictRequest,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.resolve_conflict(repository, request))
     }
 }
 
@@ -981,6 +1116,146 @@ impl RepositoryService {
         on_progress: &mut dyn FnMut(SyncProgress),
     ) -> Result<SyncSummary, EngineError> {
         self.router.push(repository, request, cancel, on_progress)
+    }
+
+    /// Merges a ref or commit into the current branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when merge fails.
+    pub fn merge(
+        &self,
+        repository: &Path,
+        request: &MergeRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.merge(repository, request)
+    }
+
+    /// Rebases the current branch onto another ref or commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when rebase fails.
+    pub fn rebase(
+        &self,
+        repository: &Path,
+        request: &RebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.rebase(repository, request)
+    }
+
+    /// Cherry-picks a commit onto `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when cherry-pick fails.
+    pub fn cherry_pick(
+        &self,
+        repository: &Path,
+        request: &CherryPickRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.cherry_pick(repository, request)
+    }
+
+    /// Reverts a commit on top of `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when revert fails.
+    pub fn revert(
+        &self,
+        repository: &Path,
+        request: &RevertRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.revert(repository, request)
+    }
+
+    /// Continues the currently active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when continuation fails.
+    pub fn continue_operation(
+        &self,
+        repository: &Path,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.continue_operation(repository)
+    }
+
+    /// Aborts the currently active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when abort fails.
+    pub fn abort_operation(
+        &self,
+        repository: &Path,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.abort_operation(repository)
+    }
+
+    /// Skips the current commit in an active history operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when skip fails.
+    pub fn skip_operation(&self, repository: &Path) -> Result<HistoryOperationResult, EngineError> {
+        self.router.skip_operation(repository)
+    }
+
+    /// Resets `HEAD` to a target commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when reset fails.
+    pub fn reset(
+        &self,
+        repository: &Path,
+        request: &ResetRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.reset(repository, request)
+    }
+
+    /// Reads the `HEAD` reflog, clamped to `1..=MAX_REFLOG_LIMIT`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the reflog cannot be read.
+    pub fn reflog(
+        &self,
+        repository: &Path,
+        limit: Option<u32>,
+    ) -> Result<Vec<ReflogEntry>, EngineError> {
+        let bounded = limit
+            .unwrap_or(DEFAULT_REFLOG_LIMIT)
+            .clamp(1, MAX_REFLOG_LIMIT);
+        self.router.reflog(repository, bounded)
+    }
+
+    /// Inspects a conflicted path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when conflict inspection fails.
+    pub fn conflict_file(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+    ) -> Result<ConflictFile, EngineError> {
+        self.router.conflict_file(repository, path)
+    }
+
+    /// Resolves a conflicted path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when conflict resolution fails.
+    pub fn resolve_conflict(
+        &self,
+        repository: &Path,
+        request: &ResolveConflictRequest,
+    ) -> Result<(), EngineError> {
+        self.router.resolve_conflict(repository, request)
     }
 
     /// Searches references and full history, returning one paginated result set.

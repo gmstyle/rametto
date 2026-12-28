@@ -10,6 +10,10 @@ use git2::{
 };
 
 use crate::diff::{contains_binary_marker, parse_unified_patch};
+use crate::history::{
+    DEFAULT_MAX_CONFLICT_BYTES, classify_conflict_kind, decode_bounded_stage_bytes,
+    ensure_path_within_worktree, parse_conflict_hunks, validate_revision_arg,
+};
 use crate::log::assign_lane;
 use crate::path::os_string_from_bytes;
 use crate::refs::{validate_branch_name, validate_tag_name};
@@ -17,11 +21,14 @@ use crate::repository::detect_operation;
 use crate::sync::{validate_remote_name, validate_remote_url};
 use crate::util::{resolve_common_git_dir, short_oid, validate_oid, worktree_state_token};
 use crate::{
-    BackendKind, BranchTracking, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffLimits,
-    DiffSide, EngineAvailability, EngineCapabilities, EngineError, FetchRequest, FileChangeKind,
-    FileDiff, GitEngine, HeadInfo, HeadTarget, LogPage, LogQuery, LogRow, PullRequest, PushRequest,
-    RawPath, RefInfo, RefKind, RemoteInfo, RepositoryInfo, RepositoryState, StashEntry,
-    StashPushRequest, StatusEntry, StatusReport, SyncProgress, SyncSummary, WorktreeDiff,
+    BackendKind, BranchTracking, ChangeKind, CherryPickRequest, CommitDiff, CommitRequest,
+    CommitSummary, ConflictFile, ConflictResolution, ConflictStageContent, DiffLimits, DiffSide,
+    EngineAvailability, EngineCapabilities, EngineError, FetchRequest, FileChangeKind, FileDiff,
+    GitEngine, HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogQuery,
+    LogRow, MergeRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, RefKind,
+    ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetMode, ResetRequest,
+    ResolveConflictRequest, RevertRequest, StashEntry, StashPushRequest, StatusEntry, StatusReport,
+    SyncProgress, SyncSummary, WorktreeDiff,
 };
 
 /// Primary in-process Git backend backed by libgit2.
@@ -68,6 +75,7 @@ impl GitEngine for Git2Engine {
             supports_ref_mutations: true,
             supports_stash: true,
             supports_network: false,
+            supports_history_writes: false,
         }
     }
 
@@ -1119,6 +1127,347 @@ impl GitEngine for Git2Engine {
             "network synchronization requires the Git CLI backend".to_owned(),
         ))
     }
+
+    fn merge(
+        &self,
+        _repository: &Path,
+        _request: &MergeRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn rebase(
+        &self,
+        _repository: &Path,
+        _request: &RebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn cherry_pick(
+        &self,
+        _repository: &Path,
+        _request: &CherryPickRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn revert(
+        &self,
+        _repository: &Path,
+        _request: &RevertRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn continue_operation(
+        &self,
+        _repository: &Path,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn abort_operation(&self, _repository: &Path) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn skip_operation(&self, _repository: &Path) -> Result<HistoryOperationResult, EngineError> {
+        Err(EngineError::Unsupported(
+            "history sequencing operations require the Git CLI".to_owned(),
+        ))
+    }
+
+    fn reset(
+        &self,
+        repository: &Path,
+        request: &ResetRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        let target = validate_revision_arg(&request.target)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let previous_head_oid = head_info_from_repo(&repo)?.oid;
+        let object = repo.revparse_single(target).map_err(|error| {
+            if error.code() == ErrorCode::NotFound || error.code() == ErrorCode::InvalidSpec {
+                EngineError::ReferenceNotFound(target.to_owned())
+            } else {
+                map_git2(error)
+            }
+        })?;
+        let commit = object
+            .peel_to_commit()
+            .map_err(|_| EngineError::ReferenceNotFound(target.to_owned()))?;
+        let reset_type = match request.mode {
+            ResetMode::Soft => git2::ResetType::Soft,
+            ResetMode::Mixed => git2::ResetType::Mixed,
+            ResetMode::Hard => git2::ResetType::Hard,
+        };
+        repo.reset(commit.as_object(), reset_type, None)
+            .map_err(map_git2)?;
+        if request.mode != ResetMode::Soft {
+            let _ = repo.cleanup_state();
+        }
+        let head_oid = Some(commit.id().to_string());
+        let operation = detect_operation(repo.path());
+        Ok(HistoryOperationResult {
+            outcome: HistoryOutcome::Completed,
+            previous_head_oid,
+            head_oid,
+            operation,
+            conflicted_paths: Vec::new(),
+            message: format!("reset {} to {}", request.mode.as_flag(), target),
+        })
+    }
+
+    fn reflog(&self, repository: &Path, limit: u32) -> Result<Vec<ReflogEntry>, EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if head_is_unborn(&repo) {
+            return Ok(Vec::new());
+        }
+        let reflog = match repo.reflog("HEAD") {
+            Ok(reflog) => reflog,
+            Err(error) if error.code() == ErrorCode::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(map_git2(error)),
+        };
+        let count = reflog
+            .len()
+            .min(usize::try_from(limit).unwrap_or(usize::MAX));
+        let mut entries = Vec::with_capacity(count);
+        for index in 0..count {
+            let Some(entry) = reflog.get(index) else {
+                break;
+            };
+            let new_oid = entry.id_new().to_string();
+            let old_oid = if entry.id_old().is_zero() {
+                None
+            } else {
+                Some(entry.id_old().to_string())
+            };
+            let committer = entry.committer();
+            let index_u32 = u32::try_from(index).unwrap_or(u32::MAX);
+            entries.push(ReflogEntry {
+                index: index_u32,
+                selector: format!("HEAD@{{{index_u32}}}"),
+                old_oid,
+                short_oid: short_oid(&new_oid),
+                new_oid,
+                committer_name: committer.name().unwrap_or_default().to_owned(),
+                committer_email: committer.email().unwrap_or_default().to_owned(),
+                timestamp: committer.when().seconds(),
+                message: entry
+                    .message()
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+            });
+        }
+        Ok(entries)
+    }
+
+    fn conflict_file(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+    ) -> Result<ConflictFile, EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let file_path = ensure_path_within_worktree(workdir, path)?;
+        let index = repo.index().map_err(map_git2)?;
+        let conflict = find_index_conflict(&index, path)?
+            .ok_or_else(|| EngineError::ConflictNotFound(path.display_lossy()))?;
+
+        let base = read_conflict_stage(&repo, conflict.ancestor.as_ref())?;
+        let ours = read_conflict_stage(&repo, conflict.our.as_ref())?;
+        let theirs = read_conflict_stage(&repo, conflict.their.as_ref())?;
+        let kind = classify_conflict_kind(base.is_some(), ours.is_some(), theirs.is_some());
+
+        let (
+            working_tree,
+            working_tree_exists,
+            working_tree_is_binary,
+            working_tree_encoding_lossy,
+            working_tree_truncated,
+            working_tree_byte_len,
+        ) = read_worktree_conflict_file(&file_path)?;
+
+        let hunks = working_tree
+            .as_deref()
+            .map(parse_conflict_hunks)
+            .unwrap_or_default();
+        let has_conflict_markers = !hunks.is_empty();
+
+        Ok(ConflictFile {
+            path: path.clone(),
+            kind,
+            base,
+            ours,
+            theirs,
+            working_tree,
+            working_tree_exists,
+            working_tree_is_binary,
+            working_tree_encoding_lossy,
+            working_tree_truncated,
+            working_tree_byte_len,
+            has_conflict_markers,
+            hunks,
+        })
+    }
+
+    fn resolve_conflict(
+        &self,
+        repository: &Path,
+        request: &ResolveConflictRequest,
+    ) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let file_path = ensure_path_within_worktree(workdir, &request.path)?;
+        let rel_path = PathBuf::from(os_string_from_bytes(request.path.as_bytes()));
+        let mut index = repo.index().map_err(map_git2)?;
+        let conflict = find_index_conflict(&index, &request.path)?
+            .ok_or_else(|| EngineError::ConflictNotFound(request.path.display_lossy()))?;
+
+        match &request.resolution {
+            ConflictResolution::Ours | ConflictResolution::Theirs => {
+                let stage = if matches!(request.resolution, ConflictResolution::Ours) {
+                    conflict.our.as_ref()
+                } else {
+                    conflict.their.as_ref()
+                };
+                if let Some(entry) = stage {
+                    let blob = repo.find_blob(entry.id).map_err(map_git2)?;
+                    write_conflict_file(&file_path, blob.content(), entry.mode)?;
+                    index.add_path(&rel_path).map_err(map_git2)?;
+                } else {
+                    remove_worktree_file_if_present(&file_path)?;
+                    let _ = index.conflict_remove(&rel_path);
+                    let _ = index.remove_path(&rel_path);
+                }
+            }
+            ConflictResolution::CustomContent { content } => {
+                write_conflict_file(&file_path, content.as_bytes(), 0o100_644)?;
+                index.add_path(&rel_path).map_err(map_git2)?;
+            }
+            ConflictResolution::MarkResolved => {
+                if file_path.exists() || file_path.symlink_metadata().is_ok() {
+                    index.add_path(&rel_path).map_err(map_git2)?;
+                } else {
+                    let _ = index.conflict_remove(&rel_path);
+                    let _ = index.remove_path(&rel_path);
+                }
+            }
+        }
+        index.write().map_err(map_git2)?;
+        Ok(())
+    }
+}
+
+fn find_index_conflict(
+    index: &git2::Index,
+    target: &RawPath,
+) -> Result<Option<git2::IndexConflict>, EngineError> {
+    let conflicts = index.conflicts().map_err(map_git2)?;
+    let needle = target.as_bytes();
+    for conflict in conflicts {
+        let conflict = conflict.map_err(map_git2)?;
+        let matches = conflict
+            .our
+            .as_ref()
+            .is_some_and(|entry| entry.path == needle)
+            || conflict
+                .their
+                .as_ref()
+                .is_some_and(|entry| entry.path == needle)
+            || conflict
+                .ancestor
+                .as_ref()
+                .is_some_and(|entry| entry.path == needle);
+        if matches {
+            return Ok(Some(conflict));
+        }
+    }
+    Ok(None)
+}
+
+fn read_conflict_stage(
+    repo: &Repository,
+    entry: Option<&IndexEntry>,
+) -> Result<Option<ConflictStageContent>, EngineError> {
+    let Some(entry) = entry else {
+        return Ok(None);
+    };
+    let blob = repo.find_blob(entry.id).map_err(map_git2)?;
+    let (content, is_binary, encoding_lossy, truncated, byte_len) =
+        decode_bounded_stage_bytes(blob.content(), DEFAULT_MAX_CONFLICT_BYTES);
+    Ok(Some(ConflictStageContent {
+        oid: entry.id.to_string(),
+        mode: entry.mode,
+        content,
+        is_binary,
+        encoding_lossy,
+        truncated,
+        byte_len,
+    }))
+}
+
+type WorktreeConflictSnapshot = (Option<String>, bool, bool, bool, bool, u64);
+
+fn read_worktree_conflict_file(file_path: &Path) -> Result<WorktreeConflictSnapshot, EngineError> {
+    let Ok(metadata) = std::fs::symlink_metadata(file_path) else {
+        return Ok((None, false, false, false, false, 0));
+    };
+    if !metadata.is_file() {
+        return Ok((None, true, true, false, false, metadata.len()));
+    }
+    let byte_len = metadata.len();
+    let mut file = std::fs::File::open(file_path)?;
+    let mut buffer = Vec::new();
+    let limit = u64::try_from(DEFAULT_MAX_CONFLICT_BYTES.saturating_add(1)).unwrap_or(u64::MAX);
+    let _ = file.by_ref().take(limit).read_to_end(&mut buffer)?;
+    let (content, is_binary, encoding_lossy, truncated, _) =
+        decode_bounded_stage_bytes(&buffer, DEFAULT_MAX_CONFLICT_BYTES);
+    Ok((
+        content,
+        true,
+        is_binary,
+        encoding_lossy,
+        truncated || byte_len > DEFAULT_MAX_CONFLICT_BYTES as u64,
+        byte_len,
+    ))
+}
+
+fn write_conflict_file(file_path: &Path, bytes: &[u8], mode: u32) -> Result<(), EngineError> {
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(file_path, bytes)?;
+    #[cfg(unix)]
+    if mode & 0o111 != 0 {
+        use std::os::unix::fs::PermissionsExt as _;
+        let perms = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(file_path, perms)?;
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    Ok(())
+}
+
+fn remove_worktree_file_if_present(file_path: &Path) -> Result<(), EngineError> {
+    if file_path.exists() || file_path.symlink_metadata().is_ok() {
+        std::fs::remove_file(file_path)?;
+    }
+    Ok(())
 }
 
 fn compute_branch_tracking(repo: &Repository, head: &HeadInfo) -> Option<BranchTracking> {

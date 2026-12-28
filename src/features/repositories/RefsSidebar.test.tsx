@@ -299,4 +299,32 @@ describe('RefsSidebar local write flows', () => {
       await within(dialog).findByText('A reference with this name already exists.'),
     ).toBeInTheDocument();
   });
+
+  it('supports merge options dialog and rebase confirmation on non-HEAD branches', async () => {
+    const user = userEvent.setup();
+    const onMergeRef = vi.fn().mockResolvedValue({});
+    const onRebaseOnto = vi.fn().mockResolvedValue({});
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        onSelectCommit={vi.fn()}
+        onMergeRef={onMergeRef}
+        onRebaseOnto={onRebaseOnto}
+      />,
+    );
+
+    const mergeButton = await screen.findByRole('button', { name: 'Merge feature' });
+    await user.click(mergeButton);
+    const mergeDialog = screen.getByRole('dialog', { name: 'Merge into current branch' });
+    await user.selectOptions(within(mergeDialog).getByRole('combobox'), 'noFastForward');
+    await user.click(within(mergeDialog).getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(onMergeRef).toHaveBeenCalledWith('feature', 'noFastForward', null));
+
+    await user.click(screen.getByRole('button', { name: 'Rebase onto feature' }));
+    const rebaseDialog = screen.getByRole('dialog', { name: 'Rebase current branch?' });
+    await user.click(within(rebaseDialog).getByRole('button', { name: 'Rebase' }));
+    await waitFor(() => expect(onRebaseOnto).toHaveBeenCalledWith('feature'));
+  });
 });

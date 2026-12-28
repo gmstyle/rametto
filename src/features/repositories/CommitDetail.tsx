@@ -1,14 +1,19 @@
 import { useMutation } from '@tanstack/react-query';
+import { GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
-import type { FileChangeKindDto, FileDiffDto_Serialize } from '@/lib/bindings';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
+import type { FileChangeKindDto, FileDiffDto_Serialize, ResetModeDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 import { loadFullFileDiff } from './api';
 import { useCommitDiff } from './queries';
+import type { HistoryOperationsController } from './use-history-operations';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
 
@@ -19,6 +24,8 @@ interface CommitDetailProps {
   oid: string;
   /** Selects another commit, for example a parent. */
   onSelectCommit: (oid: string) => void;
+  /** Optional history controller enabling cherry-pick, revert, and reset actions. */
+  history?: HistoryOperationsController;
 }
 
 const statusLabelKeys = {
@@ -47,11 +54,15 @@ function statusClass(status: FileChangeKindDto): string {
 }
 
 /** Commit metadata, changed files and selected file diff. */
-export function CommitDetail({ repoId, oid, onSelectCommit }: CommitDetailProps) {
+export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
   const [fileSelection, setFileSelection] = useState<{ oid: string; key: string } | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
+  const [actionDialog, setActionDialog] = useState<'cherryPick' | 'revert' | 'reset' | null>(null);
+  const [noCommit, setNoCommit] = useState(false);
+  const [mainline, setMainline] = useState(1);
+  const [resetMode, setResetMode] = useState<ResetModeDto>('mixed');
   const fullDiffMutation = useMutation({
     mutationFn: (target: FileDiffDto_Serialize) =>
       loadFullFileDiff(repoId, 'commit', oid, target.path),
@@ -110,6 +121,57 @@ export function CommitDetail({ repoId, oid, onSelectCommit }: CommitDetailProps)
           {t('detail.commitTitle')}
         </p>
         <h2 className="text-base leading-snug font-semibold">{commit.summary}</h2>
+        {history ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={history.busy}
+              onClick={() => {
+                setNoCommit(false);
+                setMainline(1);
+                history.clearError();
+                setActionDialog('cherryPick');
+              }}
+            >
+              <GitCommitHorizontal aria-hidden className="size-3.5" />
+              {t('history.cherryPick')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={history.busy}
+              onClick={() => {
+                setNoCommit(false);
+                setMainline(1);
+                history.clearError();
+                setActionDialog('revert');
+              }}
+            >
+              <Undo2 aria-hidden className="size-3.5" />
+              {t('history.revert')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={history.busy}
+              onClick={() => {
+                setResetMode('mixed');
+                history.clearError();
+                setActionDialog('reset');
+              }}
+            >
+              <RotateCcw aria-hidden className="size-3.5" />
+              {t('history.resetHere')}
+            </Button>
+          </div>
+        ) : null}
         <pre className="rounded-md bg-surface-muted p-3 font-sans text-sm break-words whitespace-pre-wrap">
           {commit.message}
         </pre>
@@ -211,6 +273,164 @@ export function CommitDetail({ repoId, oid, onSelectCommit }: CommitDetailProps)
           ) : null}
         </div>
       )}
+
+      {history ? (
+        <>
+          <Dialog
+            open={actionDialog === 'cherryPick' || actionDialog === 'revert'}
+            onOpenChange={(open) => {
+              if (!open && !history.busy) {
+                setActionDialog(null);
+              }
+            }}
+            title={
+              actionDialog === 'revert' ? t('history.revertTitle') : t('history.cherryPickTitle')
+            }
+            description={
+              actionDialog === 'revert'
+                ? t('history.revertDescription', { oid: commit.shortOid })
+                : t('history.cherryPickDescription', { oid: commit.shortOid })
+            }
+            footer={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={history.busy}
+                  onClick={() => setActionDialog(null)}
+                >
+                  {t('dialog.cancel')}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={history.busy}
+                  onClick={() => {
+                    const req = {
+                      commitOid: commit.oid,
+                      noCommit,
+                      mainline: commit.parentOids.length > 1 ? mainline : null,
+                    };
+                    const promise =
+                      actionDialog === 'revert'
+                        ? history.runRevert(req)
+                        : history.runCherryPick(req);
+                    void promise
+                      .then(() => setActionDialog(null))
+                      .catch(() => {
+                        /* error displayed via history.errorKey */
+                      });
+                  }}
+                >
+                  {history.busy
+                    ? t('dialog.working')
+                    : actionDialog === 'revert'
+                      ? t('history.revertConfirm')
+                      : t('history.cherryPickConfirm')}
+                </Button>
+              </>
+            }
+          >
+            <div className="flex flex-col gap-3 text-sm">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={noCommit}
+                  onChange={(event) => setNoCommit(event.target.checked)}
+                />
+                {t('history.noCommit')}
+              </label>
+              {commit.parentOids.length > 1 ? (
+                <label className="flex flex-col gap-1">
+                  <span>{t('history.mainlineLabel')}</span>
+                  <Select
+                    value={String(mainline)}
+                    onChange={(event) => setMainline(Number(event.target.value))}
+                  >
+                    {commit.parentOids.map((parentOid, idx) => (
+                      <option key={parentOid} value={idx + 1}>
+                        {t('history.mainlineOption', {
+                          index: idx + 1,
+                          oid: parentOid.slice(0, 7),
+                        })}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              ) : null}
+              {history.errorKey ? (
+                <p role="alert" className="text-xs text-danger">
+                  {t(history.errorKey)}
+                </p>
+              ) : null}
+            </div>
+          </Dialog>
+
+          <Dialog
+            open={actionDialog === 'reset'}
+            onOpenChange={(open) => {
+              if (!open && !history.busy) {
+                setActionDialog(null);
+              }
+            }}
+            title={t('history.resetTitle')}
+            description={t('history.resetDescription', { oid: commit.shortOid })}
+            footer={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={history.busy}
+                  onClick={() => setActionDialog(null)}
+                >
+                  {t('dialog.cancel')}
+                </Button>
+                <Button
+                  type="button"
+                  variant={resetMode === 'hard' ? 'danger' : 'default'}
+                  disabled={history.busy}
+                  onClick={() => {
+                    void history
+                      .runReset({ target: commit.oid, mode: resetMode })
+                      .then(() => setActionDialog(null))
+                      .catch(() => {
+                        /* error displayed via history.errorKey */
+                      });
+                  }}
+                >
+                  {history.busy ? t('dialog.working') : t('history.resetConfirm')}
+                </Button>
+              </>
+            }
+          >
+            <div className="flex flex-col gap-3 text-sm">
+              <label className="flex flex-col gap-1">
+                <span>{t('history.resetModeLabel')}</span>
+                <Select
+                  value={resetMode}
+                  onChange={(event) => setResetMode(event.target.value as ResetModeDto)}
+                >
+                  <option value="soft">{t('history.resetSoft')}</option>
+                  <option value="mixed">{t('history.resetMixed')}</option>
+                  <option value="hard">{t('history.resetHard')}</option>
+                </Select>
+              </label>
+              {resetMode === 'hard' ? (
+                <p
+                  role="alert"
+                  className="rounded-md bg-diff-deletion-bg px-2.5 py-1.5 text-xs text-diff-deletion-foreground"
+                >
+                  {t('history.resetHardWarning')}
+                </p>
+              ) : null}
+              {history.errorKey ? (
+                <p role="alert" className="text-xs text-danger">
+                  {t(history.errorKey)}
+                </p>
+              ) : null}
+            </div>
+          </Dialog>
+        </>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { LogIn, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { GitMerge, GitPullRequestArrow, LogIn, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,8 +8,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import type { RefKindDto, RepositoryRefDto_Serialize } from '@/lib/bindings';
+import type { MergeStrategyDto, RefKindDto, RepositoryRefDto_Serialize } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
@@ -38,6 +39,14 @@ interface RefsSidebarProps {
   onSelectCommit: (oid: string) => void;
   /** Optional callback to fetch a specific remote. */
   onFetchRemote?: (remoteName: string) => void;
+  /** Optional callback to merge a branch/ref into HEAD. */
+  onMergeRef?: (
+    target: string,
+    strategy: MergeStrategyDto,
+    message: string | null,
+  ) => Promise<unknown>;
+  /** Optional callback to rebase HEAD onto a branch/ref. */
+  onRebaseOnto?: (onto: string) => Promise<unknown>;
 }
 
 const groupOrder: readonly RefKindDto[] = ['localBranch', 'remoteBranch', 'tag', 'other'];
@@ -146,6 +155,8 @@ export function RefsSidebar({
   selectedCommitOid,
   onSelectCommit,
   onFetchRemote,
+  onMergeRef,
+  onRebaseOnto,
 }: RefsSidebarProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -155,6 +166,13 @@ export function RefsSidebar({
   const [branchDialog, setBranchDialog] = useState<BranchDialogState | null>(null);
   const [tagDialog, setTagDialog] = useState<TagDialogState | null>(null);
   const [stashDialog, setStashDialog] = useState<StashDialogState | null>(null);
+  const [mergeDialog, setMergeDialog] = useState<{
+    target: string;
+    strategy: MergeStrategyDto;
+    message: string;
+  } | null>(null);
+  const [rebaseTarget, setRebaseTarget] = useState<string | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
   const actionMutation = useMutation({
@@ -364,6 +382,44 @@ export function RefsSidebar({
                               </Badge>
                             ) : null}
                           </button>
+                          {ref.kind === 'localBranch' || ref.kind === 'remoteBranch' ? (
+                            <>
+                              {!ref.isHead && onMergeRef ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 shrink-0"
+                                  disabled={actionMutation.isPending || historyBusy}
+                                  aria-label={t('history.mergeAction', { name: ref.name })}
+                                  title={t('history.mergeAction', { name: ref.name })}
+                                  onClick={() =>
+                                    setMergeDialog({
+                                      target: ref.name,
+                                      strategy: 'default',
+                                      message: '',
+                                    })
+                                  }
+                                >
+                                  <GitMerge aria-hidden className="size-3.5" />
+                                </Button>
+                              ) : null}
+                              {!ref.isHead && onRebaseOnto ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 shrink-0"
+                                  disabled={actionMutation.isPending || historyBusy}
+                                  aria-label={t('history.rebaseAction', { name: ref.name })}
+                                  title={t('history.rebaseAction', { name: ref.name })}
+                                  onClick={() => setRebaseTarget(ref.name)}
+                                >
+                                  <GitPullRequestArrow aria-hidden className="size-3.5" />
+                                </Button>
+                              ) : null}
+                            </>
+                          ) : null}
                           {ref.kind === 'localBranch' ? (
                             <>
                               {!ref.isHead ? (
@@ -816,6 +872,108 @@ export function RefsSidebar({
           } else {
             runAction({ kind: 'stashDrop', index: confirm.index });
           }
+        }}
+      />
+
+      <Dialog
+        open={mergeDialog !== null}
+        onOpenChange={(open) => {
+          if (!open && !historyBusy) {
+            setMergeDialog(null);
+          }
+        }}
+        title={t('history.mergeTitle')}
+        description={t('history.mergeDescription', { target: mergeDialog?.target ?? '' })}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={historyBusy}
+              onClick={() => setMergeDialog(null)}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={historyBusy || !mergeDialog || !onMergeRef}
+              onClick={() => {
+                if (!mergeDialog || !onMergeRef) {
+                  return;
+                }
+                setHistoryBusy(true);
+                void onMergeRef(
+                  mergeDialog.target,
+                  mergeDialog.strategy,
+                  mergeDialog.message.trim() ? mergeDialog.message.trim() : null,
+                ).finally(() => {
+                  setHistoryBusy(false);
+                  setMergeDialog(null);
+                });
+              }}
+            >
+              {historyBusy ? t('dialog.working') : t('history.mergeConfirm')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span>{t('history.mergeStrategyLabel')}</span>
+            <Select
+              value={mergeDialog?.strategy ?? 'default'}
+              onChange={(event) => {
+                if (mergeDialog) {
+                  setMergeDialog({
+                    ...mergeDialog,
+                    strategy: event.target.value as MergeStrategyDto,
+                  });
+                }
+              }}
+            >
+              <option value="default">{t('history.strategyDefault')}</option>
+              <option value="noFastForward">{t('history.strategyNoFastForward')}</option>
+              <option value="fastForwardOnly">{t('history.strategyFastForwardOnly')}</option>
+              <option value="squash">{t('history.strategySquash')}</option>
+            </Select>
+          </label>
+          {mergeDialog?.strategy !== 'squash' ? (
+            <label className="flex flex-col gap-1">
+              <span>{t('history.mergeMessageLabel')}</span>
+              <Input
+                value={mergeDialog?.message ?? ''}
+                placeholder={t('history.mergeMessagePlaceholder')}
+                onChange={(event) => {
+                  if (mergeDialog) {
+                    setMergeDialog({ ...mergeDialog, message: event.target.value });
+                  }
+                }}
+              />
+            </label>
+          ) : null}
+        </div>
+      </Dialog>
+
+      <ConfirmDialog
+        open={rebaseTarget !== null}
+        title={t('history.rebaseTitle')}
+        description={t('history.rebaseDescription', { onto: rebaseTarget ?? '' })}
+        confirmLabel={t('history.rebaseConfirm')}
+        pending={historyBusy}
+        onCancel={() => {
+          if (!historyBusy) {
+            setRebaseTarget(null);
+          }
+        }}
+        onConfirm={() => {
+          if (!rebaseTarget || !onRebaseOnto) {
+            return;
+          }
+          setHistoryBusy(true);
+          void onRebaseOnto(rebaseTarget).finally(() => {
+            setHistoryBusy(false);
+            setRebaseTarget(null);
+          });
         }}
       />
     </aside>

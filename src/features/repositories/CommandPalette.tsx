@@ -33,6 +33,14 @@ interface CommandPaletteProps {
   onPull?: () => void;
   /** Optional push command handler. */
   onPush?: () => void;
+  /** Optional reflog dialog opener. */
+  onOpenReflog?: () => void;
+  /** Optional continue in-progress operation handler. */
+  onContinueOperation?: () => void;
+  /** Optional abort in-progress operation handler. */
+  onAbortOperation?: () => void;
+  /** Optional skip commit in active operation handler. */
+  onSkipOperation?: () => void;
 }
 
 interface PaletteCommand {
@@ -76,6 +84,10 @@ export function CommandPalette({
   onFetch,
   onPull,
   onPush,
+  onOpenReflog,
+  onContinueOperation,
+  onAbortOperation,
+  onSkipOperation,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const preferences = usePreferencesContext();
@@ -108,6 +120,36 @@ export function CommandPalette({
       ...(onFetch ? [{ id: 'fetch', label: t('palette.commands.fetch'), run: onFetch }] : []),
       ...(onPull ? [{ id: 'pull', label: t('palette.commands.pull'), run: onPull }] : []),
       ...(onPush ? [{ id: 'push', label: t('palette.commands.push'), run: onPush }] : []),
+      ...(onOpenReflog
+        ? [{ id: 'reflog', label: t('palette.commands.reflog'), run: onOpenReflog }]
+        : []),
+      ...(onContinueOperation
+        ? [
+            {
+              id: 'continue-operation',
+              label: t('palette.commands.continueOperation'),
+              run: onContinueOperation,
+            },
+          ]
+        : []),
+      ...(onSkipOperation
+        ? [
+            {
+              id: 'skip-operation',
+              label: t('palette.commands.skipOperation'),
+              run: onSkipOperation,
+            },
+          ]
+        : []),
+      ...(onAbortOperation
+        ? [
+            {
+              id: 'abort-operation',
+              label: t('palette.commands.abortOperation'),
+              run: onAbortOperation,
+            },
+          ]
+        : []),
       {
         id: 'open',
         label: t('palette.commands.openRepository'),
@@ -131,12 +173,16 @@ export function CommandPalette({
     ],
     [
       density,
+      onAbortOperation,
+      onContinueOperation,
       onFetch,
+      onOpenReflog,
       onOpenRepository,
       onPull,
       onPush,
       onSelectChanges,
       onShowShortcuts,
+      onSkipOperation,
       preferences,
       t,
     ],

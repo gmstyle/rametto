@@ -9,6 +9,7 @@ mod engine;
 mod git2_engine;
 mod git_cli_engine;
 mod head;
+mod history;
 mod log;
 mod mutations;
 mod patch;
@@ -32,6 +33,14 @@ pub use engine::{
 pub use git_cli_engine::{GitCliEngine, MIN_GIT_CLI_VERSION};
 pub use git2_engine::Git2Engine;
 pub use head::{HeadInfo, HeadTarget};
+pub use history::{
+    CherryPickRequest, ConflictFile, ConflictHunk, ConflictKind, ConflictResolution,
+    ConflictStageContent, DEFAULT_MAX_CONFLICT_BYTES, DEFAULT_REFLOG_LIMIT, HistoryOperationResult,
+    HistoryOutcome, MAX_REFLOG_LIMIT, MergeRequest, MergeStrategy, RebaseRequest, ReflogEntry,
+    ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, classify_conflict_kind,
+    decode_bounded_stage_bytes, ensure_path_within_worktree, parse_conflict_hunks,
+    parse_reflog_contents, validate_revision_arg,
+};
 pub use log::{
     CommitSummary, DEFAULT_LOG_LIMIT, GraphGeometry, LogPage, LogQuery, LogRow, MAX_LOG_LIMIT,
 };

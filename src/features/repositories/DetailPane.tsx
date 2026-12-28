@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CommitDetail } from './CommitDetail';
 import type { Selection } from './selection';
+import type { HistoryOperationsController } from './use-history-operations';
 
 const WorkingTreeChanges = lazy(() =>
   import('./WorkingTreeChanges').then((module) => ({ default: module.WorkingTreeChanges })),
@@ -15,10 +16,12 @@ interface DetailPaneProps {
   selection: Selection;
   /** Selects another commit, for example a parent link. */
   onSelectCommit: (oid: string) => void;
+  /** Optional history operation controller for commit actions. */
+  history?: HistoryOperationsController;
 }
 
 /** Right-hand details for the selected commit or working-tree changes. */
-export function DetailPane({ repoId, selection, onSelectCommit }: DetailPaneProps) {
+export function DetailPane({ repoId, selection, onSelectCommit, history }: DetailPaneProps) {
   const { t } = useTranslation();
 
   if (selection === null) {
@@ -43,5 +46,12 @@ export function DetailPane({ repoId, selection, onSelectCommit }: DetailPaneProp
     );
   }
 
-  return <CommitDetail repoId={repoId} oid={selection.oid} onSelectCommit={onSelectCommit} />;
+  return (
+    <CommitDetail
+      repoId={repoId}
+      oid={selection.oid}
+      onSelectCommit={onSelectCommit}
+      history={history}
+    />
+  );
 }

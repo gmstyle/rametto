@@ -160,4 +160,86 @@ describe('CommitDetail', () => {
       ),
     );
   });
+
+  it('exposes cherry-pick, revert (with mainline selector), and reset dialogs', async () => {
+    const user = userEvent.setup();
+    const history = {
+      busy: false,
+      errorKey: null,
+      notice: null,
+      undoEntry: null,
+      runMerge: vi.fn(),
+      runRebase: vi.fn(),
+      runCherryPick: vi.fn().mockResolvedValue({}),
+      runRevert: vi.fn().mockResolvedValue({}),
+      runReset: vi.fn().mockResolvedValue({}),
+      runContinue: vi.fn(),
+      runAbort: vi.fn(),
+      runSkip: vi.fn(),
+      runUndo: vi.fn(),
+      dismissNotice: vi.fn(),
+      dismissUndo: vi.fn(),
+      clearError: vi.fn(),
+    };
+    const mergeOid = '9999999999999999999999999999999999999999';
+    commitDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit: makeCommit(mergeOid, {
+          shortOid: '9999999',
+          summary: 'Merge branch',
+          parentOids: [
+            '1111111111111111111111111111111111111111',
+            '2222222222222222222222222222222222222222',
+          ],
+        }),
+        baseOid: '1111111111111111111111111111111111111111',
+        files: [],
+      },
+    });
+
+    renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail repoId="repo-1" oid={mergeOid} onSelectCommit={vi.fn()} history={history} />
+      </aside>,
+    );
+
+    await screen.findByRole('heading', { name: 'Merge branch' });
+
+    await user.click(screen.getByRole('button', { name: 'Cherry-pick' }));
+    const cpDialog = screen.getByRole('dialog', { name: 'Cherry-pick commit' });
+    await user.click(within(cpDialog).getByRole('checkbox', { name: /without committing/i }));
+    await user.click(within(cpDialog).getByRole('button', { name: 'Cherry-pick' }));
+    await waitFor(() =>
+      expect(history.runCherryPick).toHaveBeenCalledWith({
+        commitOid: mergeOid,
+        noCommit: true,
+        mainline: 1,
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Revert' }));
+    const revDialog = screen.getByRole('dialog', { name: 'Revert commit' });
+    await user.selectOptions(within(revDialog).getByRole('combobox'), '2');
+    await user.click(within(revDialog).getByRole('button', { name: 'Revert' }));
+    await waitFor(() =>
+      expect(history.runRevert).toHaveBeenCalledWith({
+        commitOid: mergeOid,
+        noCommit: false,
+        mainline: 2,
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Reset here…' }));
+    const resetDialog = screen.getByRole('dialog', { name: 'Reset current branch' });
+    await user.selectOptions(within(resetDialog).getByRole('combobox'), 'hard');
+    expect(within(resetDialog).getByRole('alert')).toHaveTextContent(/permanently discards/i);
+    await user.click(within(resetDialog).getByRole('button', { name: 'Reset' }));
+    await waitFor(() =>
+      expect(history.runReset).toHaveBeenCalledWith({
+        target: mergeOid,
+        mode: 'hard',
+      }),
+    );
+  });
 });

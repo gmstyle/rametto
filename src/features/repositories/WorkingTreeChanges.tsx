@@ -16,6 +16,7 @@ import { BackendCommandError, commandErrorMessageKey, type CommandMessageKey } f
 import { cn } from '@/lib/utils';
 
 import { commitChanges, discardChanges, loadFullFileDiff, stagePatch } from './api';
+import { ConflictResolver } from './ConflictResolver';
 import { useRepositoryLog, useRepositoryStatus, useWorktreeDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { StatusSummary } from './StatusSummary';
@@ -465,12 +466,7 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
           {selectedItem ? (
             <div className="min-h-0 border-t border-border pt-3">
               {selectedItem.group === 'conflicted' ? (
-                <p
-                  role="note"
-                  className="rounded-md bg-diff-notice-bg px-3 py-2 text-xs text-diff-notice-foreground"
-                >
-                  {t('changes.conflictNotice')}
-                </p>
+                <ConflictResolver repoId={repoId} path={selectedItem.entry.path} />
               ) : (
                 <>
                   {diffQuery.isPending ? (

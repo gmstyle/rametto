@@ -369,17 +369,18 @@ See ADR [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md).
 
 ## 13. ADR index
 
-| ADR                                                            | Decision                                                         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [0001](./adr/0001-git-engine-and-router.md)                    | `git2` primary + Git CLI fallback behind capability-aware router |
-| [0002](./adr/0002-frontend-stack.md)                           | React 19, TypeScript, Vite, TanStack Query, Zustand, Tailwind v4 |
-| [0003](./adr/0003-libgit2-linking.md)                          | Vendored and statically linked libgit2                           |
-| [0004](./adr/0004-ui-primitives.md)                            | Radix Primitives (unified `radix-ui` package)                    |
-| [0005](./adr/0005-partial-staging-and-diff-dto.md)             | Diff DTO and partial staging strategy                            |
-| [0006](./adr/0006-repository-watching-and-change-events.md)    | Bounded watcher and scoped `repo://changed`                      |
-| [0007](./adr/0007-commit-graph-and-search.md)                  | Incremental graph lanes in core and full-history search job      |
-| [0008](./adr/0008-local-persistence-and-session.md)            | Versioned atomic JSON settings/session in app config dir         |
-| [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md) | Byte paths, encoding handling, large diff limits, edge cases     |
-| [0010](./adr/0010-tooling-i18n-and-testing.md)                 | pnpm, Node pin, i18next, lint/test tooling                       |
-| [0011](./adr/0011-linux-packaging-and-smoke-tests.md)          | Linux bundles smoke-tested early in CI                           |
-| [0012](./adr/0012-network-sync-and-authentication.md)          | Network sync via Git CLI, native auth, Channels and cancellation |
+| ADR                                                              | Decision                                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [0001](./adr/0001-git-engine-and-router.md)                      | `git2` primary + Git CLI fallback behind capability-aware router |
+| [0002](./adr/0002-frontend-stack.md)                             | React 19, TypeScript, Vite, TanStack Query, Zustand, Tailwind v4 |
+| [0003](./adr/0003-libgit2-linking.md)                            | Vendored and statically linked libgit2                           |
+| [0004](./adr/0004-ui-primitives.md)                              | Radix Primitives (unified `radix-ui` package)                    |
+| [0005](./adr/0005-partial-staging-and-diff-dto.md)               | Diff DTO and partial staging strategy                            |
+| [0006](./adr/0006-repository-watching-and-change-events.md)      | Bounded watcher and scoped `repo://changed`                      |
+| [0007](./adr/0007-commit-graph-and-search.md)                    | Incremental graph lanes in core and full-history search job      |
+| [0008](./adr/0008-local-persistence-and-session.md)              | Versioned atomic JSON settings/session in app config dir         |
+| [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md)   | Byte paths, encoding handling, large diff limits, edge cases     |
+| [0010](./adr/0010-tooling-i18n-and-testing.md)                   | pnpm, Node pin, i18next, lint/test tooling                       |
+| [0011](./adr/0011-linux-packaging-and-smoke-tests.md)            | Linux bundles smoke-tested early in CI                           |
+| [0012](./adr/0012-network-sync-and-authentication.md)            | Network sync via Git CLI, native auth, Channels and cancellation |
+| [0013](./adr/0013-history-operations-and-conflict-resolution.md) | History sequencing via Git CLI, reset/reflog/conflicts parity    |

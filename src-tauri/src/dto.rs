@@ -1,11 +1,14 @@
 use base64::Engine as _;
 use rametto_core::{
-    BranchTracking, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffHunk, DiffLine,
-    DiffLineKind, DiffSide, EngineError, FetchRequest, FileChangeKind, FileDiff, GraphGeometry,
-    HeadInfo, HeadTarget, LogPage, LogRow, PatchRequest, PullRequest, PullStrategy, PushRequest,
-    RawPath, RefInfo, RefKind, RemoteInfo, RepositoryOperation, RepositoryState, SearchPage,
-    SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport,
-    StatusSummary, SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
+    BranchTracking, ChangeKind, CherryPickRequest, CommitDiff, CommitRequest, CommitSummary,
+    ConflictFile, ConflictHunk, ConflictKind, ConflictResolution, ConflictStageContent, DiffHunk,
+    DiffLine, DiffLineKind, DiffSide, EngineError, FetchRequest, FileChangeKind, FileDiff,
+    GraphGeometry, HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogRow,
+    MergeRequest, MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath,
+    RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState,
+    ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
+    SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport, StatusSummary,
+    SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -1378,6 +1381,464 @@ fn short_oid(oid: &str) -> String {
     oid.chars().take(7).collect()
 }
 
+/// Strategy used when merging a target ref into `HEAD`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeStrategyDto {
+    /// Let Git fast-forward when possible or create a merge commit otherwise.
+    Default,
+    /// Always create a merge commit (`--no-ff`).
+    NoFastForward,
+    /// Refuse to merge unless `HEAD` can fast-forward (`--ff-only`).
+    FastForwardOnly,
+    /// Stage merged changes without committing (`--squash`).
+    Squash,
+}
+
+impl From<MergeStrategyDto> for MergeStrategy {
+    fn from(strategy: MergeStrategyDto) -> Self {
+        match strategy {
+            MergeStrategyDto::Default => Self::Default,
+            MergeStrategyDto::NoFastForward => Self::NoFastForward,
+            MergeStrategyDto::FastForwardOnly => Self::FastForwardOnly,
+            MergeStrategyDto::Squash => Self::Squash,
+        }
+    }
+}
+
+/// Request to merge a branch, tag or commit into the current branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequestDto {
+    /// Revision expression or branch name to merge.
+    pub target: String,
+    /// Merge strategy.
+    pub strategy: MergeStrategyDto,
+    /// Optional commit message for merge commits.
+    pub message: Option<String>,
+}
+
+impl From<MergeRequestDto> for MergeRequest {
+    fn from(request: MergeRequestDto) -> Self {
+        Self {
+            target: request.target,
+            strategy: MergeStrategy::from(request.strategy),
+            message: request.message,
+        }
+    }
+}
+
+/// Request to rebase the current branch onto another ref or commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseRequestDto {
+    /// Target revision to rebase onto.
+    pub onto: String,
+}
+
+impl From<RebaseRequestDto> for RebaseRequest {
+    fn from(request: RebaseRequestDto) -> Self {
+        Self { onto: request.onto }
+    }
+}
+
+/// Request to cherry-pick a commit onto `HEAD`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CherryPickRequestDto {
+    /// Commit object id or revision to apply.
+    pub commit_oid: String,
+    /// Apply changes without creating a commit.
+    pub no_commit: bool,
+    /// Optional 1-based parent number for merge commits (`-m`).
+    pub mainline: Option<u32>,
+}
+
+impl From<CherryPickRequestDto> for CherryPickRequest {
+    fn from(request: CherryPickRequestDto) -> Self {
+        Self {
+            commit_oid: request.commit_oid,
+            no_commit: request.no_commit,
+            mainline: request.mainline,
+        }
+    }
+}
+
+/// Request to revert a commit on top of `HEAD`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertRequestDto {
+    /// Commit object id or revision to revert.
+    pub commit_oid: String,
+    /// Apply inverse changes without creating a commit.
+    pub no_commit: bool,
+    /// Optional 1-based parent number for merge commits (`-m`).
+    pub mainline: Option<u32>,
+}
+
+impl From<RevertRequestDto> for RevertRequest {
+    fn from(request: RevertRequestDto) -> Self {
+        Self {
+            commit_oid: request.commit_oid,
+            no_commit: request.no_commit,
+            mainline: request.mainline,
+        }
+    }
+}
+
+/// Reset mode for `HEAD`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ResetModeDto {
+    /// Move `HEAD` only.
+    Soft,
+    /// Move `HEAD` and reset the index.
+    Mixed,
+    /// Move `HEAD`, reset the index, and discard working-tree changes.
+    Hard,
+}
+
+impl From<ResetModeDto> for ResetMode {
+    fn from(mode: ResetModeDto) -> Self {
+        match mode {
+            ResetModeDto::Soft => Self::Soft,
+            ResetModeDto::Mixed => Self::Mixed,
+            ResetModeDto::Hard => Self::Hard,
+        }
+    }
+}
+
+/// Request to reset `HEAD` to a target commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetRequestDto {
+    /// Target commit id or revision expression.
+    pub target: String,
+    /// Reset mode (`soft`, `mixed`, `hard`).
+    pub mode: ResetModeDto,
+}
+
+impl From<ResetRequestDto> for ResetRequest {
+    fn from(request: ResetRequestDto) -> Self {
+        Self {
+            target: request.target,
+            mode: ResetMode::from(request.mode),
+        }
+    }
+}
+
+/// Structured outcome of a history operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryOutcomeDto {
+    /// Operation finished cleanly.
+    Completed,
+    /// Operation advanced `HEAD` by fast-forward.
+    FastForward,
+    /// Already up to date.
+    AlreadyUpToDate,
+    /// Paused due to merge conflicts.
+    Conflicted,
+}
+
+impl From<HistoryOutcome> for HistoryOutcomeDto {
+    fn from(outcome: HistoryOutcome) -> Self {
+        match outcome {
+            HistoryOutcome::Completed => Self::Completed,
+            HistoryOutcome::FastForward => Self::FastForward,
+            HistoryOutcome::AlreadyUpToDate => Self::AlreadyUpToDate,
+            HistoryOutcome::Conflicted => Self::Conflicted,
+        }
+    }
+}
+
+/// Result returned by history-changing commands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryOperationResultDto {
+    /// Outcome classification.
+    pub outcome: HistoryOutcomeDto,
+    /// `HEAD` object id before the operation ran, when known.
+    pub previous_head_oid: Option<String>,
+    /// `HEAD` object id after the operation ran, when known.
+    pub head_oid: Option<String>,
+    /// Active operation marker remaining after the command, if any.
+    pub operation: Option<RepositoryOperationDto>,
+    /// Conflicted paths when `outcome` is `conflicted`.
+    pub conflicted_paths: Vec<RawPathDto>,
+    /// Safe English summary diagnostic.
+    pub message: String,
+}
+
+impl From<HistoryOperationResult> for HistoryOperationResultDto {
+    fn from(result: HistoryOperationResult) -> Self {
+        Self {
+            outcome: HistoryOutcomeDto::from(result.outcome),
+            previous_head_oid: result.previous_head_oid,
+            head_oid: result.head_oid,
+            operation: result.operation.map(RepositoryOperationDto::from),
+            conflicted_paths: result
+                .conflicted_paths
+                .iter()
+                .map(RawPathDto::from)
+                .collect(),
+            message: result.message,
+        }
+    }
+}
+
+/// One entry from the `HEAD` reflog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflogEntryDto {
+    /// Zero-based position in `logs/HEAD` (0 is newest).
+    pub index: u32,
+    /// Git reflog selector (`HEAD@{index}`).
+    pub selector: String,
+    /// Previous object id, or `None` for the initial entry.
+    pub old_oid: Option<String>,
+    /// New object id after this transition.
+    pub new_oid: String,
+    /// Short display prefix of `newOid`.
+    pub short_oid: String,
+    /// Committer name recorded in the reflog.
+    pub committer_name: String,
+    /// Committer email recorded in the reflog.
+    pub committer_email: String,
+    /// Unix timestamp in seconds.
+    pub timestamp: i64,
+    /// Reflog action message.
+    pub message: String,
+}
+
+impl From<ReflogEntry> for ReflogEntryDto {
+    fn from(entry: ReflogEntry) -> Self {
+        Self {
+            index: entry.index,
+            selector: entry.selector,
+            old_oid: entry.old_oid,
+            new_oid: entry.new_oid,
+            short_oid: entry.short_oid,
+            committer_name: entry.committer_name,
+            committer_email: entry.committer_email,
+            timestamp: entry.timestamp,
+            message: entry.message,
+        }
+    }
+}
+
+/// Classification of an index conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictKindDto {
+    /// Both sides modified the file.
+    BothModified,
+    /// Both sides added the file.
+    BothAdded,
+    /// Deleted by ours, modified by theirs.
+    DeletedByUs,
+    /// Modified by ours, deleted by theirs.
+    DeletedByThem,
+    /// Deleted by both sides.
+    BothDeleted,
+    /// Added by ours only.
+    AddedByUs,
+    /// Added by theirs only.
+    AddedByThem,
+    /// Any other stage combination.
+    Other,
+}
+
+impl From<ConflictKind> for ConflictKindDto {
+    fn from(kind: ConflictKind) -> Self {
+        match kind {
+            ConflictKind::BothModified => Self::BothModified,
+            ConflictKind::BothAdded => Self::BothAdded,
+            ConflictKind::DeletedByUs => Self::DeletedByUs,
+            ConflictKind::DeletedByThem => Self::DeletedByThem,
+            ConflictKind::BothDeleted => Self::BothDeleted,
+            ConflictKind::AddedByUs => Self::AddedByUs,
+            ConflictKind::AddedByThem => Self::AddedByThem,
+            ConflictKind::Other => Self::Other,
+        }
+    }
+}
+
+/// Content and metadata for one conflict stage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictStageContentDto {
+    /// Blob object id.
+    pub oid: String,
+    /// Git file mode.
+    pub mode: u32,
+    /// Decoded UTF-8 text content, or `None` for binary stages.
+    pub content: Option<String>,
+    /// Whether the stage appears to be binary.
+    pub is_binary: bool,
+    /// Whether invalid UTF-8 sequences were replaced lossily.
+    pub encoding_lossy: bool,
+    /// Whether the stage was truncated at the byte cap.
+    pub truncated: bool,
+    /// Total byte length of the blob.
+    pub byte_len: u64,
+}
+
+impl From<ConflictStageContent> for ConflictStageContentDto {
+    fn from(stage: ConflictStageContent) -> Self {
+        Self {
+            oid: stage.oid,
+            mode: stage.mode,
+            content: stage.content,
+            is_binary: stage.is_binary,
+            encoding_lossy: stage.encoding_lossy,
+            truncated: stage.truncated,
+            byte_len: stage.byte_len,
+        }
+    }
+}
+
+/// One parsed conflict-marker hunk in the working-tree file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictHunkDto {
+    /// Deterministic hunk identifier.
+    pub id: String,
+    /// 1-based start line number.
+    pub start_line: u32,
+    /// 1-based end line number.
+    pub end_line: u32,
+    /// Label following `<<<<<<<`.
+    pub ours_label: String,
+    /// Label following `>>>>>>>`.
+    pub theirs_label: String,
+    /// Lines from the `ours` section.
+    pub ours_lines: Vec<String>,
+    /// Optional lines from the `diff3` base section.
+    pub base_lines: Option<Vec<String>>,
+    /// Lines from the `theirs` section.
+    pub theirs_lines: Vec<String>,
+}
+
+impl From<ConflictHunk> for ConflictHunkDto {
+    fn from(hunk: ConflictHunk) -> Self {
+        Self {
+            id: hunk.id,
+            start_line: hunk.start_line,
+            end_line: hunk.end_line,
+            ours_label: hunk.ours_label,
+            theirs_label: hunk.theirs_label,
+            ours_lines: hunk.ours_lines,
+            base_lines: hunk.base_lines,
+            theirs_lines: hunk.theirs_lines,
+        }
+    }
+}
+
+/// Three-way inspection snapshot for a conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFileDto {
+    /// Raw repository-relative path.
+    pub path: RawPathDto,
+    /// Classified conflict kind.
+    pub kind: ConflictKindDto,
+    /// Common base stage (stage 1).
+    pub base: Option<ConflictStageContentDto>,
+    /// Local ours stage (stage 2).
+    pub ours: Option<ConflictStageContentDto>,
+    /// Incoming theirs stage (stage 3).
+    pub theirs: Option<ConflictStageContentDto>,
+    /// Working-tree file content when present and textual.
+    pub working_tree: Option<String>,
+    /// Whether the working-tree file exists.
+    pub working_tree_exists: bool,
+    /// Whether the working-tree file is binary.
+    pub working_tree_is_binary: bool,
+    /// Whether invalid UTF-8 bytes were replaced lossily.
+    pub working_tree_encoding_lossy: bool,
+    /// Whether the working-tree file was truncated.
+    pub working_tree_truncated: bool,
+    /// Total byte length of the working-tree file.
+    pub working_tree_byte_len: u64,
+    /// Whether conflict markers were found.
+    pub has_conflict_markers: bool,
+    /// Parsed conflict hunks in source order.
+    pub hunks: Vec<ConflictHunkDto>,
+}
+
+impl From<ConflictFile> for ConflictFileDto {
+    fn from(file: ConflictFile) -> Self {
+        Self {
+            path: RawPathDto::from(&file.path),
+            kind: ConflictKindDto::from(file.kind),
+            base: file.base.map(ConflictStageContentDto::from),
+            ours: file.ours.map(ConflictStageContentDto::from),
+            theirs: file.theirs.map(ConflictStageContentDto::from),
+            working_tree: file.working_tree,
+            working_tree_exists: file.working_tree_exists,
+            working_tree_is_binary: file.working_tree_is_binary,
+            working_tree_encoding_lossy: file.working_tree_encoding_lossy,
+            working_tree_truncated: file.working_tree_truncated,
+            working_tree_byte_len: file.working_tree_byte_len,
+            has_conflict_markers: file.has_conflict_markers,
+            hunks: file.hunks.into_iter().map(ConflictHunkDto::from).collect(),
+        }
+    }
+}
+
+/// Resolution strategy chosen for a conflicted file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictResolutionKindDto {
+    /// Keep `ours` (stage 2), or remove if absent.
+    Ours,
+    /// Keep `theirs` (stage 3), or remove if absent.
+    Theirs,
+    /// Write custom merged text content and stage.
+    CustomContent,
+    /// Mark current working-tree state (or absence) as resolved.
+    MarkResolved,
+}
+
+/// Request to resolve one conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveConflictRequestDto {
+    /// Raw path of the conflicted file.
+    pub path: RawPathDto,
+    /// Resolution strategy.
+    pub resolution: ConflictResolutionKindDto,
+    /// Merged text content used when `resolution` is `customContent`.
+    pub content: Option<String>,
+}
+
+impl ResolveConflictRequestDto {
+    /// Decodes and converts the request into the core domain model.
+    ///
+    /// # Errors
+    ///
+    /// Returns `invalid_path` when `path` is malformed or `invalid_operation`
+    /// when `customContent` is missing `content`.
+    pub fn into_core(self) -> Result<ResolveConflictRequest, CommandError> {
+        let path = self.path.decode()?;
+        let resolution = match self.resolution {
+            ConflictResolutionKindDto::Ours => ConflictResolution::Ours,
+            ConflictResolutionKindDto::Theirs => ConflictResolution::Theirs,
+            ConflictResolutionKindDto::CustomContent => {
+                let content = self.content.ok_or_else(|| {
+                    CommandError::from_engine(EngineError::InvalidOperation(
+                        "custom conflict resolution requires content".to_owned(),
+                    ))
+                })?;
+                ConflictResolution::CustomContent { content }
+            }
+            ConflictResolutionKindDto::MarkResolved => ConflictResolution::MarkResolved,
+        };
+        Ok(ResolveConflictRequest { path, resolution })
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -1555,5 +2016,40 @@ mod tests {
         assert_eq!(progress_json["jobId"], "job-1");
         assert_eq!(progress_json["phase"], "receiving");
         assert_eq!(progress_json["percent"], 50);
+    }
+
+    #[test]
+    fn history_and_conflict_dtos_convert_and_serialize() {
+        let result = HistoryOperationResultDto::from(HistoryOperationResult {
+            outcome: HistoryOutcome::Conflicted,
+            previous_head_oid: Some("111".to_owned()),
+            head_oid: Some("222".to_owned()),
+            operation: Some(RepositoryOperation::Merge),
+            conflicted_paths: vec![RawPath::from_bytes(b"a.txt")],
+            message: "CONFLICT".to_owned(),
+        });
+        let json = serde_json::to_value(&result).expect("serialize history result");
+        assert_eq!(json["outcome"], "conflicted");
+        assert_eq!(json["previousHeadOid"], "111");
+        assert_eq!(json["operation"], "merge");
+        assert_eq!(json["conflictedPaths"][0]["display"], "a.txt");
+
+        let req = ResolveConflictRequestDto {
+            path: RawPathDto::from(&RawPath::from_bytes(b"a.txt")),
+            resolution: ConflictResolutionKindDto::CustomContent,
+            content: None,
+        };
+        assert!(req.into_core().is_err());
+
+        let ok_req = ResolveConflictRequestDto {
+            path: RawPathDto::from(&RawPath::from_bytes(b"a.txt")),
+            resolution: ConflictResolutionKindDto::CustomContent,
+            content: Some("resolved\n".to_owned()),
+        };
+        let core = ok_req.into_core().expect("valid resolve request");
+        assert!(matches!(
+            core.resolution,
+            ConflictResolution::CustomContent { .. }
+        ));
     }
 }
