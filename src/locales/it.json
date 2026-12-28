@@ -11,10 +11,23 @@
     "switchToDark": "Passa al tema scuro"
   },
   "settings": {
+    "button": "Impostazioni",
+    "title": "Aspetto e preferenze",
     "theme": "Tema",
     "themeSystem": "Tema di sistema",
     "themeLight": "Tema chiaro",
     "themeDark": "Tema scuro",
+    "palette": "Palette colori",
+    "palettes": {
+      "cobalt": "Cobalt",
+      "teal": "Teal",
+      "ink": "Ink",
+      "copper": "Copper",
+      "forest": "Forest"
+    },
+    "density": "Densità",
+    "densityCompact": "Compatta",
+    "densityComfortable": "Comoda",
     "language": "Lingua dell'interfaccia",
     "languageSystem": "Lingua di sistema",
     "languageEn": "English",
@@ -95,6 +108,12 @@
     "newBranchShort": "Branch",
     "newTag": "Nuovo tag",
     "newTagShort": "Tag",
+    "localChanges": "Modifiche locali",
+    "allCommits": "Tutti i commit",
+    "pinned": "Pinnati",
+    "pinBranch": "Pinna branch",
+    "unpinBranch": "Rimuovi dai pinnati",
+    "actionsFor": "Azioni per {{name}}",
     "targetSelected": "Commit di destinazione {{oid}}",
     "targetHead": "Destinazione: HEAD corrente",
     "checkoutBranch": "Checkout {{name}}",
@@ -349,6 +368,7 @@
     "closeDialog": "Chiudi finestra di dialogo"
   },
   "sync": {
+    "title": "Sincronizzazione",
     "fetch": "Fetch",
     "pull": "Pull",
     "push": "Push",
@@ -532,5 +552,26 @@
       "addedByThem": "Aggiunto da loro",
       "other": "Conflitto"
     }
+  },
+  "workspace": {
+    "layoutBottom": "Inspector sotto il grafo",
+    "layoutRight": "Inspector a destra del grafo",
+    "resizeSidebar": "Ridimensiona barra laterale",
+    "resizeInspector": "Ridimensiona inspector commit",
+    "filterPlaceholder": "Filtra commit, autore o SHA…",
+    "diffPeek": "Diff Peek",
+    "diffPeekHint": "Space: Diff Peek",
+    "filesFlat": "Flat",
+    "filesTree": "Albero",
+    "filesCount": "{{count}} file",
+    "showBody": "Dettagli",
+    "hideBody": "Nascondi",
+    "copySha": "Copia SHA completo",
+    "shaCopied": "SHA copiato",
+    "moreActions": "Altre azioni",
+    "stepResolve": "1. Risolvi conflitti ({{count}})",
+    "stepResolved": "1. Conflitti risolti",
+    "stepContinue": "2. Continua {{operation}}",
+    "subjectRemaining": "{{count}} caratteri rimanenti"
   }
 }

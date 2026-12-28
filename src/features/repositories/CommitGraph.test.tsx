@@ -58,7 +58,6 @@ function GraphHarness() {
     <CommitGraph
       repoId="repo-1"
       selection={selection}
-      onSelectChanges={() => setSelection({ kind: 'changes' })}
       onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
     />
   );
@@ -101,7 +100,7 @@ describe('CommitGraph', () => {
     });
   });
 
-  it('renders graph lanes, ref badges joined to commits, HEAD and changes summary', async () => {
+  it('renders graph lanes, ref badges joined to commits and HEAD', async () => {
     renderWithQueryClient(<GraphHarness />);
 
     const graph = await screen.findByRole('region', { name: 'Commits' });
@@ -116,20 +115,17 @@ describe('CommitGraph', () => {
     expect(within(mergeRow!).getByText('Merge feature')).toBeInTheDocument();
     expect(within(mergeRow!).getByText('main')).toBeInTheDocument();
     expect(within(mergeRow!).getByLabelText('HEAD')).toBeInTheDocument();
-    expect(within(mergeRow!).getByRole('img', { name: 'Lane 1' })).toBeInTheDocument();
-    expect(mergeRow!.querySelectorAll('path').length).toBeGreaterThan(0);
+    expect(within(graph).getByRole('img', { name: 'Lane 1' })).toBeInTheDocument();
+    expect(within(mergeRow!).queryByRole('img', { name: 'Lane 1' })).not.toBeInTheDocument();
+    expect(graph.querySelectorAll('path').length).toBeGreaterThan(0);
 
     expect(within(leftRow!).getByText('Left parent')).toBeInTheDocument();
     expect(within(leftRow!).getByText('v1.0')).toBeInTheDocument();
     expect(within(leftRow!).queryByLabelText('HEAD')).not.toBeInTheDocument();
-    expect(within(leftRow!).getByRole('img', { name: 'Lane 2' })).toBeInTheDocument();
-
-    const changesButton = within(graph).getByRole('button', { name: /Working tree changes/ });
-    expect(changesButton).toHaveTextContent('2 staged · 1 unstaged · 3 untracked · 1 conflicted');
-    expect(changesButton).not.toHaveAttribute('aria-current');
+    expect(within(graph).getByRole('img', { name: 'Lane 2' })).toBeInTheDocument();
   });
 
-  it('selects commits and the pinned changes row', async () => {
+  it('selects commits independently from the graph rail', async () => {
     const user = userEvent.setup();
     renderWithQueryClient(<GraphHarness />);
 
@@ -139,11 +135,7 @@ describe('CommitGraph', () => {
     await user.click(options[1]!);
     await waitFor(() => expect(options[1]).toHaveAttribute('aria-selected', 'true'));
     expect(options[0]).toHaveAttribute('aria-selected', 'false');
-
-    const changesButton = within(graph).getByRole('button', { name: /Working tree changes/ });
-    await user.click(changesButton);
-    expect(changesButton).toHaveAttribute('aria-current', 'true');
-    expect(options[1]).toHaveAttribute('aria-selected', 'false');
+    expect(within(graph).getByRole('img', { name: 'Lane 2' })).toBeInTheDocument();
   });
 
   it('loads more commit pages with the cursor', async () => {

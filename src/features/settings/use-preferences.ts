@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type { ColorPaletteDto, DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
 import { detectLocale, i18n } from '@/lib/i18n';
 
 import { defaultPreferences, fetchAppSettings, persistAppSettings, type Preferences } from './api';
 import type { PreferencesController } from './preferences-context';
-import { applyDensity, applyTheme, resolveTheme, useSystemDark } from '../theme/use-theme';
+import {
+  applyDensity,
+  applyPalette,
+  applyTheme,
+  resolveTheme,
+  useSystemDark,
+} from '../theme/use-theme';
 
 /** Delay used to coalesce preference changes before writing to disk. */
 export const PREFERENCES_SAVE_DEBOUNCE_MS = 100;
@@ -54,6 +60,10 @@ export function usePreferences(): PreferencesController {
   }, [preferences.density]);
 
   useEffect(() => {
+    applyPalette(preferences.palette ?? 'cobalt');
+  }, [preferences.palette]);
+
+  useEffect(() => {
     document.documentElement.lang = locale;
     void i18n.changeLanguage(locale);
   }, [locale]);
@@ -84,6 +94,10 @@ export function usePreferences(): PreferencesController {
     (nextLocale: UiLocaleDto | null) => update({ locale: nextLocale }),
     [update],
   );
+  const setPalette = useCallback(
+    (palette: ColorPaletteDto | null) => update({ palette }),
+    [update],
+  );
   const toggleTheme = useCallback(() => {
     setPreferences((current) => {
       const nextTheme: ThemePreferenceDto =
@@ -103,6 +117,7 @@ export function usePreferences(): PreferencesController {
       setTheme,
       setDensity,
       setLocale,
+      setPalette,
     }),
     [
       preferences,
@@ -114,6 +129,7 @@ export function usePreferences(): PreferencesController {
       setTheme,
       setDensity,
       setLocale,
+      setPalette,
     ],
   );
 }

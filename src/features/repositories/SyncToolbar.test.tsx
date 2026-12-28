@@ -71,7 +71,7 @@ describe('SyncToolbar', () => {
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(sync.runFetch).toHaveBeenCalledWith({ remote: null, prune: false, tags: false });
 
-    await user.click(screen.getByRole('button', { name: 'Push' }));
+    await user.click(screen.getByRole('button', { name: /^Push\d*$/ }));
     expect(sync.runPush).toHaveBeenCalledWith({
       remote: null,
       branch: null,
@@ -80,7 +80,7 @@ describe('SyncToolbar', () => {
       tags: false,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    await user.click(screen.getByRole('button', { name: /^Pull\d*$/ }));
     const dialog = screen.getByRole('dialog', { name: 'Pull changes' });
     await user.selectOptions(within(dialog).getByLabelText('Integration strategy'), 'rebase');
     await user.click(within(dialog).getByRole('button', { name: 'Pull' }));

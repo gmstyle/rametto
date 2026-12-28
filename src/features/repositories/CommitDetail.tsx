@@ -1,11 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
-import { GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
+import { Check, Copy, GitCommitHorizontal, MoreHorizontal, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import { Select } from '@/components/ui/select';
 import type { FileChangeKindDto, FileDiffDto_Serialize, ResetModeDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
@@ -28,41 +28,81 @@ interface CommitDetailProps {
   history?: HistoryOperationsController;
 }
 
-const statusLabelKeys = {
-  added: 'fileStatus.added',
-  modified: 'fileStatus.modified',
-  deleted: 'fileStatus.deleted',
-  renamed: 'fileStatus.renamed',
-  copied: 'fileStatus.copied',
-  typeChange: 'fileStatus.typeChange',
-  other: 'fileStatus.other',
-} as const satisfies Record<FileChangeKindDto, string>;
-
-function statusClass(status: FileChangeKindDto): string {
+function statusLetter(status: FileChangeKindDto): string {
   switch (status) {
     case 'added':
-      return 'bg-diff-addition-bg text-diff-addition-foreground';
+      return 'A';
     case 'deleted':
-      return 'bg-diff-deletion-bg text-diff-deletion-foreground';
-    case 'modified':
+      return 'D';
     case 'renamed':
+      return 'R';
     case 'copied':
-      return 'bg-diff-notice-bg text-diff-notice-foreground';
+      return 'C';
+    case 'typeChange':
+      return 'T';
+    case 'modified':
+      return 'M';
     default:
-      return 'bg-surface-muted text-muted-foreground';
+      return '?';
   }
 }
 
-/** Commit metadata, changed files and selected file diff. */
+function statusLetterClass(status: FileChangeKindDto): string {
+  switch (status) {
+    case 'added':
+      return 'text-diff-addition-foreground';
+    case 'deleted':
+      return 'text-diff-deletion-foreground';
+    case 'modified':
+    case 'renamed':
+    case 'copied':
+      return 'text-warning';
+    default:
+      return 'text-muted-foreground';
+  }
+}
+
+function authorInitials(name: string): string {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .map((part) => part[0] ?? '')
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || '?'
+  );
+}
+
+function fileStats(file: FileDiffDto_Serialize): { added: number; deleted: number } {
+  let added = 0;
+  let deleted = 0;
+  for (const hunk of file.hunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === 'addition') {
+        added += 1;
+      } else if (line.kind === 'deletion') {
+        deleted += 1;
+      }
+    }
+  }
+  return { added, deleted };
+}
+
+/** Editorial commit inspector with Flat/Tree changed-file list, +/- stats and DiffViewer. */
 export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
   const [fileSelection, setFileSelection] = useState<{ oid: string; key: string } | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
+  const [filesMode, setFilesMode] = useState<'flat' | 'tree'>('tree');
+  const [bodyExpanded, setBodyExpanded] = useState(false);
+  const [copiedOid, setCopiedOid] = useState<string | null>(null);
   const [actionDialog, setActionDialog] = useState<'cherryPick' | 'revert' | 'reset' | null>(null);
   const [noCommit, setNoCommit] = useState(false);
   const [mainline, setMainline] = useState(1);
   const [resetMode, setResetMode] = useState<ResetModeDto>('mixed');
+
   const fullDiffMutation = useMutation({
     mutationFn: (target: FileDiffDto_Serialize) =>
       loadFullFileDiff(repoId, 'commit', oid, target.path),
@@ -75,6 +115,7 @@ export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDet
       });
     },
   });
+
   const errorKey = commandErrorMessageKey(query.error);
   const files = useMemo(() => query.data?.files ?? [], [query.data]);
   const selectedKey = fileSelection?.oid === oid ? fileSelection.key : null;
@@ -89,8 +130,24 @@ export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDet
     : null;
   const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
-    timeStyle: 'long',
+    timeStyle: 'short',
   });
+
+  const treeGroups = useMemo(() => {
+    const groups = new Map<string, { file: FileDiffDto_Serialize; label: string }[]>();
+    for (const file of files) {
+      const slash = file.path.display.lastIndexOf('/');
+      const dir = slash > 0 ? file.path.display.slice(0, slash) : '.';
+      const label = slash > 0 ? file.path.display.slice(slash + 1) : file.path.display;
+      const list = groups.get(dir);
+      if (list) {
+        list.push({ file, label });
+      } else {
+        groups.set(dir, [{ file, label }]);
+      }
+    }
+    return [...groups.entries()];
+  }, [files]);
 
   if (query.isPending) {
     return (
@@ -113,164 +170,298 @@ export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDet
     return null;
   }
   const { commit } = diff;
+  const messageLines = commit.message.split('\n');
+  const hasBody = messageLines.slice(1).join('\n').trim().length > 0;
+  const shaCopied = copiedOid === commit.oid;
+
+  const moreMenuItems: MenuEntry[] = history
+    ? [
+        {
+          kind: 'item',
+          key: 'revert',
+          label: t('history.revert'),
+          onSelect: () => {
+            setNoCommit(false);
+            setMainline(1);
+            history.clearError();
+            setActionDialog('revert');
+          },
+        },
+        {
+          kind: 'item',
+          key: 'reset',
+          label: t('history.resetHere'),
+          onSelect: () => {
+            setResetMode('mixed');
+            history.clearError();
+            setActionDialog('reset');
+          },
+        },
+        { kind: 'separator', key: 'sep' },
+        {
+          kind: 'item',
+          key: 'copy',
+          label: t('workspace.copySha'),
+          onSelect: () => {
+            void navigator.clipboard?.writeText(commit.oid);
+            setCopiedOid(commit.oid);
+            window.setTimeout(() => setCopiedOid(null), 1500);
+          },
+        },
+      ]
+    : [];
+
+  const renderFileButton = (file: FileDiffDto_Serialize, label: string, indented: boolean) => {
+    const selected = selectedFile?.path.bytesBase64 === file.path.bytesBase64;
+    const { added, deleted } = fileStats(file);
+    const total = Math.max(1, added + deleted);
+    const addPct = Math.round((added / total) * 100);
+    return (
+      <button
+        key={file.path.bytesBase64}
+        type="button"
+        aria-pressed={selected}
+        onClick={() => setFileSelection({ oid, key: file.path.bytesBase64 })}
+        className={cn(
+          'flex w-full items-center justify-between gap-2 border-b border-border/50 py-1.5 pr-2 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
+          indented ? 'pl-5' : 'pl-2.5',
+          selected && 'bg-accent text-accent-foreground',
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-label={t(`fileStatus.${file.status}`)}
+            className={cn('w-3 shrink-0 font-mono font-bold', statusLetterClass(file.status))}
+          >
+            {statusLetter(file.status)}
+          </span>
+          <span className="min-w-0 truncate font-mono">{label}</span>
+        </span>
+        {added > 0 || deleted > 0 ? (
+          <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+            {added > 0 ? <span className="font-mono text-success">+{added}</span> : null}
+            {deleted > 0 ? <span className="font-mono text-danger">-{deleted}</span> : null}
+            <span
+              aria-hidden
+              className="hidden h-1 w-6 overflow-hidden rounded-full bg-surface-muted xl:inline-flex"
+            >
+              <span className="bg-success" style={{ width: `${String(addPct)}%` }} />
+              <span className="bg-danger" style={{ width: `${String(100 - addPct)}%` }} />
+            </span>
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-[var(--panel-padding)]">
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {t('detail.commitTitle')}
-        </p>
-        <h2 className="text-base leading-snug font-semibold">{commit.summary}</h2>
-        {history ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              disabled={history.busy}
-              onClick={() => {
-                setNoCommit(false);
-                setMainline(1);
-                history.clearError();
-                setActionDialog('cherryPick');
-              }}
-            >
-              <GitCommitHorizontal aria-hidden className="size-3.5" />
-              {t('history.cherryPick')}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              disabled={history.busy}
-              onClick={() => {
-                setNoCommit(false);
-                setMainline(1);
-                history.clearError();
-                setActionDialog('revert');
-              }}
-            >
-              <Undo2 aria-hidden className="size-3.5" />
-              {t('history.revert')}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              disabled={history.busy}
-              onClick={() => {
-                setResetMode('mixed');
-                history.clearError();
-                setActionDialog('reset');
-              }}
-            >
-              <RotateCcw aria-hidden className="size-3.5" />
-              {t('history.resetHere')}
-            </Button>
-          </div>
-        ) : null}
-        <pre className="rounded-md bg-surface-muted p-3 font-sans text-sm break-words whitespace-pre-wrap">
-          {commit.message}
-        </pre>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          <dt className="text-muted-foreground">{t('detail.author')}</dt>
-          <dd className="min-w-0 break-words">
-            {commit.authorName}{' '}
-            <span className="text-muted-foreground">&lt;{commit.authorEmail}&gt;</span>
-          </dd>
-          <dt className="text-muted-foreground">{t('detail.authoredAt')}</dt>
-          <dd>
-            <time dateTime={new Date(commit.authoredAt * 1000).toISOString()}>
-              {dateFormatter.format(new Date(commit.authoredAt * 1000))}
-            </time>
-          </dd>
-          <dt className="text-muted-foreground">{t('detail.committedAt')}</dt>
-          <dd>
-            <time dateTime={new Date(commit.committedAt * 1000).toISOString()}>
-              {dateFormatter.format(new Date(commit.committedAt * 1000))}
-            </time>
-          </dd>
-          <dt className="text-muted-foreground">{t('detail.oid')}</dt>
-          <dd className="flex flex-wrap items-center gap-2">
-            <code className="font-mono break-all">{commit.oid}</code>
-          </dd>
-          <dt className="text-muted-foreground">{t('detail.parents')}</dt>
-          <dd>
-            {commit.parentOids.length === 0 ? (
-              <span className="text-muted-foreground">{t('detail.noParents')}</span>
-            ) : (
-              <span className="flex flex-wrap gap-1.5">
-                {commit.parentOids.map((parentOid) => (
-                  <button
-                    key={parentOid}
-                    type="button"
-                    aria-label={t('detail.parentButton', { oid: parentOid.slice(0, 7) })}
-                    onClick={() => onSelectCommit(parentOid)}
-                    className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-xs text-primary transition-colors hover:bg-accent"
-                  >
-                    {parentOid.slice(0, 7)}
-                  </button>
-                ))}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <header className="shrink-0 border-b border-border bg-background px-3 py-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h2 className="text-sm leading-snug font-semibold">{commit.summary}</h2>
+              {hasBody ? (
+                <button
+                  type="button"
+                  onClick={() => setBodyExpanded((open) => !open)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  {bodyExpanded ? t('workspace.hideBody') : t('workspace.showBody')}
+                </button>
+              ) : null}
+            </div>
+            {hasBody && bodyExpanded ? (
+              <pre className="mt-1.5 max-h-28 overflow-auto rounded-md border border-border bg-surface p-2 font-sans text-xs break-words whitespace-pre-wrap text-foreground select-text">
+                {commit.message}
+              </pre>
+            ) : null}
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 text-foreground">
+                <span
+                  aria-hidden
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-strong bg-accent text-[0.6875rem] font-semibold text-accent-foreground"
+                >
+                  {authorInitials(commit.authorName)}
+                </span>
+                <span className="font-medium">{commit.authorName}</span>
+                <span className="hidden text-muted-foreground sm:inline">
+                  &lt;{commit.authorEmail}&gt;
+                </span>
               </span>
-            )}
-          </dd>
-        </dl>
+              <time dateTime={new Date(commit.committedAt * 1000).toISOString()}>
+                · {dateFormatter.format(new Date(commit.committedAt * 1000))}
+              </time>
+              <button
+                type="button"
+                aria-label={t('workspace.copySha')}
+                title={commit.oid}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(commit.oid);
+                  setCopiedOid(commit.oid);
+                  window.setTimeout(() => setCopiedOid(null), 1500);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs text-primary transition-colors hover:bg-accent"
+              >
+                {shaCopied ? (
+                  <Check aria-hidden className="size-3" />
+                ) : (
+                  <Copy aria-hidden className="size-3" />
+                )}
+                <span>{commit.shortOid}</span>
+              </button>
+              <span className="inline-flex flex-wrap items-center gap-1">
+                <span>{t('detail.parents')}:</span>
+                {commit.parentOids.length === 0 ? (
+                  <span>{t('detail.noParents')}</span>
+                ) : (
+                  commit.parentOids.map((parentOid) => (
+                    <button
+                      key={parentOid}
+                      type="button"
+                      aria-label={t('detail.parentButton', { oid: parentOid.slice(0, 7) })}
+                      onClick={() => onSelectCommit(parentOid)}
+                      className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs text-primary transition-colors hover:bg-accent"
+                    >
+                      {parentOid.slice(0, 7)}
+                    </button>
+                  ))
+                )}
+              </span>
+            </div>
+          </div>
+
+          {history ? (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={history.busy}
+                onClick={() => {
+                  setNoCommit(false);
+                  setMainline(1);
+                  history.clearError();
+                  setActionDialog('cherryPick');
+                }}
+              >
+                <GitCommitHorizontal aria-hidden className="size-3.5" />
+                {t('history.cherryPick')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="hidden h-7 px-2 text-xs sm:inline-flex"
+                disabled={history.busy}
+                onClick={() => {
+                  setNoCommit(false);
+                  setMainline(1);
+                  history.clearError();
+                  setActionDialog('revert');
+                }}
+              >
+                <Undo2 aria-hidden className="size-3.5" />
+                {t('history.revert')}
+              </Button>
+              <ActionMenu
+                trigger={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-7"
+                    aria-label={t('workspace.moreActions')}
+                    title={t('workspace.moreActions')}
+                  >
+                    <MoreHorizontal aria-hidden className="size-3.5" />
+                  </Button>
+                }
+                items={moreMenuItems}
+              />
+            </div>
+          ) : null}
+        </div>
       </header>
 
       {files.length === 0 ? (
-        <p className="rounded-md border border-border bg-surface-muted px-3 py-2 text-sm text-muted-foreground">
-          {t('detail.filesEmpty')}
-        </p>
+        <p className="p-4 text-sm text-muted-foreground">{t('detail.filesEmpty')}</p>
       ) : (
-        <div className="flex min-h-0 flex-col gap-3">
-          <h3 className="text-sm font-semibold">{t('detail.files')}</h3>
-          <ul className="max-h-52 overflow-auto rounded-md border border-border">
-            {files.map((file) => {
-              const selected = selectedFile?.path.bytesBase64 === file.path.bytesBase64;
-              return (
-                <li key={file.path.bytesBase64} className="border-b border-border last:border-b-0">
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setFileSelection({ oid, key: file.path.bytesBase64 })}
-                    className={cn(
-                      'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent focus-visible:bg-accent',
-                      selected && 'bg-accent',
-                    )}
-                  >
-                    <Badge className={statusClass(file.status)}>
-                      {t(statusLabelKeys[file.status])}
-                    </Badge>
-                    <span className="min-w-0 truncate font-mono">{file.path.display}</span>
-                    {file.oldPath && file.oldPath.display !== file.path.display ? (
-                      <span className="min-w-0 truncate font-mono text-muted-foreground">
-                        ← {file.oldPath.display}
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {selectedFile ? (
-            <Suspense
-              fallback={
-                <p role="status" className="text-sm text-muted-foreground">
-                  {t('diff.loading')}
-                </p>
-              }
-            >
-              <DiffViewer
-                file={selectedFile}
-                onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
-                loadingFullDiff={fullDiffMutation.isPending}
-                fullDiffError={fullDiffError}
-              />
-            </Suspense>
-          ) : null}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
+            <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-background px-2.5 text-xs text-muted-foreground">
+              <span className="font-semibold">
+                {t('workspace.filesCount', { count: files.length })}
+              </span>
+              <div
+                className="inline-flex h-5 items-center overflow-hidden rounded border border-border bg-surface"
+                role="group"
+              >
+                <button
+                  type="button"
+                  aria-pressed={filesMode === 'flat'}
+                  onClick={() => setFilesMode('flat')}
+                  className={cn(
+                    'h-full border-r border-border px-1.5 text-[0.6875rem] transition-colors',
+                    filesMode === 'flat'
+                      ? 'bg-accent font-medium text-accent-foreground'
+                      : 'hover:bg-surface-muted',
+                  )}
+                >
+                  {t('workspace.filesFlat')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filesMode === 'tree'}
+                  onClick={() => setFilesMode('tree')}
+                  className={cn(
+                    'h-full px-1.5 text-[0.6875rem] transition-colors',
+                    filesMode === 'tree'
+                      ? 'bg-accent font-medium text-accent-foreground'
+                      : 'hover:bg-surface-muted',
+                  )}
+                >
+                  {t('workspace.filesTree')}
+                </button>
+              </div>
+            </div>
+            <div className="r-scroll min-h-0 flex-1 overflow-auto">
+              {filesMode === 'flat'
+                ? files.map((file) => renderFileButton(file, file.path.display, false))
+                : treeGroups.map(([dir, entries]) => (
+                    <div key={dir}>
+                      {dir !== '.' ? (
+                        <div className="truncate bg-surface-muted/60 px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-muted-foreground">
+                          {dir}/
+                        </div>
+                      ) : null}
+                      {entries.map((entry) =>
+                        renderFileButton(entry.file, entry.label, dir !== '.'),
+                      )}
+                    </div>
+                  ))}
+            </div>
+          </div>
+
+          <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-2">
+            {selectedFile ? (
+              <Suspense
+                fallback={
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {t('diff.loading')}
+                  </p>
+                }
+              >
+                <DiffViewer
+                  file={selectedFile}
+                  onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
+                  loadingFullDiff={fullDiffMutation.isPending}
+                  fullDiffError={fullDiffError}
+                />
+              </Suspense>
+            ) : null}
+          </div>
         </div>
       )}
 

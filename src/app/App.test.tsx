@@ -313,7 +313,7 @@ describe('App shell', () => {
     );
     loadAppSettings.mockResolvedValue({
       status: 'ok',
-      data: { locale: null, theme: null, density: null },
+      data: { locale: null, theme: null, density: null, palette: null },
     });
     saveAppSettings.mockImplementation((settings) =>
       Promise.resolve({
@@ -322,6 +322,7 @@ describe('App shell', () => {
           locale: settings.locale ?? null,
           theme: settings.theme ?? null,
           density: settings.density ?? null,
+          palette: settings.palette ?? null,
         },
       }),
     );
@@ -404,9 +405,7 @@ describe('App shell', () => {
     const graph = await screen.findByRole('region', { name: 'Commits' });
     expect(await within(graph).findByText('Initial commit')).toBeInTheDocument();
     expect(within(graph).getByLabelText('Lane 1')).toBeInTheDocument();
-    expect(within(graph).getByRole('button', { name: /Working tree changes/ })).toHaveTextContent(
-      '1 staged · 2 unstaged · 3 untracked · 0 conflicted',
-    );
+    expect(within(refs).getByRole('button', { name: /Local Changes/ })).toBeInTheDocument();
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(
@@ -438,7 +437,8 @@ describe('App shell', () => {
       expect(repositoryRefs).toHaveBeenCalledTimes(1);
     });
 
-    await user.click(within(graph).getByRole('button', { name: /Working tree changes/ }));
+    const refs = screen.getByRole('complementary', { name: 'References' });
+    await user.click(within(refs).getByRole('button', { name: /Local Changes/ }));
     await waitFor(() => expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'staged'));
     expect(commitDiff).toHaveBeenCalledTimes(1);
 
@@ -557,7 +557,7 @@ describe('App shell', () => {
     const user = userEvent.setup();
     loadAppSettings.mockResolvedValue({
       status: 'ok',
-      data: { locale: 'it', theme: 'dark', density: 'compact' },
+      data: { locale: 'it', theme: 'dark', density: 'compact', palette: 'cobalt' },
     });
     render(<App />);
 
@@ -570,16 +570,21 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Passa al tema chiaro' })).toBeInTheDocument();
     expect(saveAppSettings).not.toHaveBeenCalled();
 
-    await user.selectOptions(screen.getByLabelText("Lingua dell'interfaccia"), 'en');
+    await user.click(screen.getByRole('button', { name: 'Impostazioni' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.selectOptions(within(dialog).getByLabelText("Lingua dell'interfaccia"), 'en');
     expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('en');
     expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Theme'), '');
+    await user.selectOptions(within(dialog).getByLabelText('Theme'), '');
     expect(document.documentElement).not.toHaveClass('dark');
     expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Use comfortable density' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Teal' }));
+    expect(document.documentElement.dataset.palette).toBe('teal');
+
+    await user.selectOptions(within(dialog).getByLabelText('Density'), 'comfortable');
     expect(document.documentElement.dataset.density).toBe('comfortable');
 
     await waitFor(() =>
@@ -587,6 +592,7 @@ describe('App shell', () => {
         locale: 'en',
         theme: null,
         density: 'comfortable',
+        palette: 'teal',
       }),
     );
   });
@@ -600,7 +606,9 @@ describe('App shell', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'No repository open' });
 
-    await user.click(screen.getByRole('button', { name: 'Use compact density' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.selectOptions(within(dialog).getByLabelText('Density'), 'compact');
 
     await waitFor(() =>
       expect(screen.getByText('Unable to save preferences.')).toBeInTheDocument(),
@@ -685,13 +693,11 @@ describe('App shell', () => {
   });
 
   it('shows the theme action in a tooltip on focus', async () => {
-    const user = userEvent.setup();
     render(<App />);
     await screen.findByText('1.9.2');
 
-    await user.tab();
-
     const toggle = screen.getByRole('button', { name: 'Switch to dark theme' });
+    toggle.focus();
     expect(toggle).toHaveFocus();
     await waitFor(
       () => {

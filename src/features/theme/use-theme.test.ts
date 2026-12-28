@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyDensity, applyTheme, resolveTheme } from './use-theme';
+import { applyDensity, applyPalette, applyTheme, resolveTheme } from './use-theme';
 
 describe('theme helpers', () => {
   it('resolves explicit preferences and falls back to the system theme', () => {
@@ -23,5 +23,10 @@ describe('theme helpers', () => {
     expect(document.documentElement.dataset.density).toBe('compact');
     applyDensity('comfortable');
     expect(document.documentElement.dataset.density).toBe('comfortable');
+
+    applyPalette('teal');
+    expect(document.documentElement.dataset.palette).toBe('teal');
+    applyPalette('cobalt');
+    expect(document.documentElement.dataset.palette).toBe('cobalt');
   });
 });

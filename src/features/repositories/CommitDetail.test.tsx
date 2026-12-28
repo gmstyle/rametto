@@ -92,12 +92,16 @@ describe('CommitDetail', () => {
 
     expect(await screen.findByRole('heading', { name: 'Add feature' })).toBeInTheDocument();
     const detail = screen.getByRole('complementary');
+    expect(detail.textContent).not.toContain('Detailed body line');
+    await user.click(within(detail).getByRole('button', { name: 'Details' }));
     expect(detail.textContent).toContain('Detailed body line');
     expect(within(detail).getByText('Grace Hopper')).toBeInTheDocument();
     expect(within(detail).getByText('<grace@example.test>')).toBeInTheDocument();
-    expect(within(detail).getByText(commit.oid)).toBeInTheDocument();
-    expect(within(detail).getAllByText('Modified').length).toBeGreaterThan(0);
-    expect(within(detail).getByText('Added')).toBeInTheDocument();
+    const copyShaButton = within(detail).getByRole('button', { name: 'Copy full SHA' });
+    expect(copyShaButton).toHaveAttribute('title', commit.oid);
+    expect(copyShaButton).toHaveTextContent(commit.shortOid);
+    expect(within(detail).getAllByLabelText('Modified').length).toBeGreaterThan(0);
+    expect(within(detail).getByLabelText('Added')).toBeInTheDocument();
 
     const notesButton = within(detail).getByRole('button', { name: /notes\.txt/ });
     const readmeButton = within(detail).getByRole('button', { name: /README\.notes/ });
@@ -230,7 +234,8 @@ describe('CommitDetail', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Reset here…' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset here…' }));
     const resetDialog = screen.getByRole('dialog', { name: 'Reset current branch' });
     await user.selectOptions(within(resetDialog).getByRole('combobox'), 'hard');
     expect(within(resetDialog).getByRole('alert')).toHaveTextContent(/permanently discards/i);

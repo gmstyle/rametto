@@ -6,6 +6,18 @@ export type Theme = 'light' | 'dark';
 /** Supported density values. */
 export type Density = 'comfortable' | 'compact';
 
+/** Supported neutral/accent color palettes. */
+export type ColorPalette = 'cobalt' | 'teal' | 'ink' | 'copper' | 'forest';
+
+/** Metadata for color palette pickers. */
+export const COLOR_PALETTES: readonly { id: ColorPalette; swatch: string }[] = [
+  { id: 'cobalt', swatch: '#6e9bff' },
+  { id: 'teal', swatch: '#45c4b8' },
+  { id: 'ink', swatch: '#9ca3af' },
+  { id: 'copper', swatch: '#e09f5a' },
+  { id: 'forest', swatch: '#7ad4a7' },
+];
+
 function systemPrefersDark(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
@@ -30,6 +42,11 @@ export function applyTheme(theme: Theme): void {
 /** Applies the density attribute consumed by the spacing tokens. */
 export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density;
+}
+
+/** Applies the selected color palette token set to the document root. */
+export function applyPalette(palette: ColorPalette): void {
+  document.documentElement.dataset.palette = palette;
 }
 
 function subscribeToSystemDark(onChange: () => void): () => void {

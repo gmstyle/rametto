@@ -47,9 +47,9 @@ export function ReflogDialog({
         onOpenChange={onOpenChange}
         title={t('reflog.title')}
         description={t('reflog.description')}
-        className="w-[min(46rem,calc(100vw-2rem))]"
+        className="top-0 right-0 left-auto h-screen max-h-screen w-[min(28rem,92vw)] translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0 border-l border-border-strong"
       >
-        <div className="flex max-h-[65vh] flex-col gap-2 overflow-auto">
+        <div className="r-scroll flex h-full flex-col gap-2 overflow-auto pr-1">
           {query.isPending ? (
             <p role="status" className="text-sm text-muted-foreground">
               {t('reflog.loading')}

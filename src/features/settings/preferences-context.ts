@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-import type { DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type { ColorPaletteDto, DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
 
 import { defaultPreferences, type Preferences } from './api';
 import type { Theme } from '../theme/use-theme';
@@ -15,6 +15,7 @@ export interface PreferencesController {
   setTheme: (theme: ThemePreferenceDto | null) => void;
   setDensity: (density: DensityDto | null) => void;
   setLocale: (locale: UiLocaleDto | null) => void;
+  setPalette: (palette: ColorPaletteDto | null) => void;
 }
 
 const defaultController: PreferencesController = {
@@ -27,6 +28,7 @@ const defaultController: PreferencesController = {
   setTheme: () => undefined,
   setDensity: () => undefined,
   setLocale: () => undefined,
+  setPalette: () => undefined,
 };
 
 export const PreferencesContext = createContext<PreferencesController>(defaultController);

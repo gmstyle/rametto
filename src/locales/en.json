@@ -11,10 +11,23 @@
     "switchToDark": "Switch to dark theme"
   },
   "settings": {
+    "button": "Settings",
+    "title": "Appearance & preferences",
     "theme": "Theme",
     "themeSystem": "System theme",
     "themeLight": "Light theme",
     "themeDark": "Dark theme",
+    "palette": "Color palette",
+    "palettes": {
+      "cobalt": "Cobalt",
+      "teal": "Teal",
+      "ink": "Ink",
+      "copper": "Copper",
+      "forest": "Forest"
+    },
+    "density": "Density",
+    "densityCompact": "Compact",
+    "densityComfortable": "Comfortable",
     "language": "Interface language",
     "languageSystem": "System language",
     "languageEn": "English",
@@ -95,6 +108,12 @@
     "newBranchShort": "Branch",
     "newTag": "New tag",
     "newTagShort": "Tag",
+    "localChanges": "Local Changes",
+    "allCommits": "All Commits",
+    "pinned": "Pinned",
+    "pinBranch": "Pin branch",
+    "unpinBranch": "Unpin branch",
+    "actionsFor": "Actions for {{name}}",
     "targetSelected": "Target commit {{oid}}",
     "targetHead": "Target: current HEAD",
     "checkoutBranch": "Checkout {{name}}",
@@ -349,6 +368,7 @@
     "closeDialog": "Close dialog"
   },
   "sync": {
+    "title": "Synchronization",
     "fetch": "Fetch",
     "pull": "Pull",
     "push": "Push",
@@ -532,5 +552,26 @@
       "addedByThem": "Added by them",
       "other": "Conflict"
     }
+  },
+  "workspace": {
+    "layoutBottom": "Inspector below graph",
+    "layoutRight": "Inspector right of graph",
+    "resizeSidebar": "Resize sidebar",
+    "resizeInspector": "Resize commit inspector",
+    "filterPlaceholder": "Filter commits, author or SHA…",
+    "diffPeek": "Diff Peek",
+    "diffPeekHint": "Space: Diff Peek",
+    "filesFlat": "Flat",
+    "filesTree": "Tree",
+    "filesCount": "{{count}} files",
+    "showBody": "Details",
+    "hideBody": "Hide",
+    "copySha": "Copy full SHA",
+    "shaCopied": "SHA copied",
+    "moreActions": "More actions",
+    "stepResolve": "1. Resolve conflicts ({{count}})",
+    "stepResolved": "1. Conflicts resolved",
+    "stepContinue": "2. Continue {{operation}}",
+    "subjectRemaining": "{{count}} characters remaining"
   }
 }

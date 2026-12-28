@@ -1,9 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { FolderOpen, GitBranch, Moon, Rows3, Rows4, Sun, X } from 'lucide-react';
+import { FolderOpen, Moon, Plus, Settings, Sun, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { RamettoLogo } from '@/components/RamettoLogo';
 import { Button } from '@/components/ui/button';
+import { Popover } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { EngineStatus } from '@/features/engine-status/EngineStatus';
@@ -25,7 +27,8 @@ import { useOpenRepository } from '@/features/repositories/use-open-repository';
 import { useRepoChangedEvents } from '@/features/repositories/use-repo-changed-events';
 import { PreferencesProvider } from '@/features/settings/preferences';
 import { usePreferences } from '@/features/settings/use-preferences';
-import type { RepositoryDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import { COLOR_PALETTES } from '@/features/theme/use-theme';
+import type { DensityDto, RepositoryDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
 import type { CommandMessageKey } from '@/lib/errors';
 
 import { createQueryClient } from './query-client';
@@ -52,8 +55,7 @@ function AppShell() {
   const isDark = preferences.resolvedTheme === 'dark';
   const themeActionLabel = isDark ? t('theme.switchToLight') : t('theme.switchToDark');
   const density = preferences.preferences.density ?? 'comfortable';
-  const densityActionLabel =
-    density === 'compact' ? t('settings.useComfortableDensity') : t('settings.useCompactDensity');
+  const activePalette = preferences.preferences.palette ?? 'cobalt';
   const pickerOpenErrorKey: CommandMessageKey | null = opener.dialogError
     ? 'picker.openFailed'
     : (opener.errorKey ?? null);
@@ -179,15 +181,10 @@ function AppShell() {
 
   return (
     <PreferencesProvider value={preferences}>
-      <div className="flex min-h-full flex-col bg-background text-foreground">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <span
-              aria-hidden
-              className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground"
-            >
-              <GitBranch className="size-4" />
-            </span>
+      <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border bg-surface px-3">
+          <div className="flex shrink-0 items-center gap-2">
+            <RamettoLogo className="size-6" />
             <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
           </div>
 
@@ -195,7 +192,7 @@ function AppShell() {
             <div
               role="tablist"
               aria-label={t('tabs.label')}
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              className="r-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
             >
               {tabs.map((tab, index) => {
                 const active = tab.repoId === activeRepoId;
@@ -203,10 +200,10 @@ function AppShell() {
                   <div
                     key={tab.repoId}
                     role="presentation"
-                    className={`flex shrink-0 items-center rounded-md border ${
+                    className={`flex h-7 shrink-0 items-center rounded-md border transition-colors ${
                       active
-                        ? 'border-border-strong bg-surface-muted text-foreground'
-                        : 'border-transparent text-muted-foreground'
+                        ? 'border-border-strong bg-accent text-accent-foreground'
+                        : 'border-transparent text-muted-foreground hover:bg-surface-muted hover:text-foreground'
                     }`}
                   >
                     <button
@@ -218,96 +215,137 @@ function AppShell() {
                       title={tab.root.display}
                       onClick={() => activateTab(tab.repoId)}
                       onKeyDown={(event) => handleTabKeyDown(event, index)}
-                      className="max-w-40 truncate px-2.5 py-1.5 text-xs font-medium transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                      className="flex max-w-44 items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     >
-                      {tab.name}
+                      <span
+                        aria-hidden
+                        className={`size-1.5 shrink-0 rounded-full ${
+                          active ? 'bg-primary' : 'bg-muted-foreground/50'
+                        }`}
+                      />
+                      <span className="truncate">{tab.name}</span>
                     </button>
                     <button
                       type="button"
                       aria-label={t('tabs.closeTab', { name: tab.name })}
                       onClick={() => handleCloseTab(tab.repoId)}
-                      className="mr-1 grid size-5 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                      className="mr-1 grid size-4 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     >
                       <X aria-hidden className="size-3" />
                     </button>
                   </div>
                 );
               })}
+              <Tooltip content={t('picker.openButton')}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  aria-label={t('picker.openButton')}
+                  disabled={opener.isPending}
+                  onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
+                >
+                  <Plus aria-hidden className="size-4" />
+                </Button>
+              </Tooltip>
             </div>
           ) : (
             <div className="min-w-0 flex-1" />
           )}
 
           <div className="flex shrink-0 items-center gap-1">
-            <Tooltip content={themeActionLabel}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={themeActionLabel}
-                onClick={preferences.toggleTheme}
-              >
-                {isDark ? (
-                  <Sun aria-hidden className="size-4" />
-                ) : (
-                  <Moon aria-hidden className="size-4" />
-                )}
-              </Button>
-            </Tooltip>
-            <Tooltip content={densityActionLabel}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={densityActionLabel}
-                onClick={() =>
-                  preferences.setDensity(density === 'compact' ? 'comfortable' : 'compact')
-                }
-              >
-                {density === 'compact' ? (
-                  <Rows4 aria-hidden className="size-4" />
-                ) : (
-                  <Rows3 aria-hidden className="size-4" />
-                )}
-              </Button>
-            </Tooltip>
-            <Select
-              aria-label={t('settings.theme')}
-              value={preferences.preferences.theme ?? ''}
-              onChange={(event) => {
-                const value = event.target.value;
-                preferences.setTheme(value === '' ? null : (value as ThemePreferenceDto));
-              }}
+            <Popover
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={t('settings.button')}
+                  title={t('settings.button')}
+                >
+                  <Settings aria-hidden className="size-4" />
+                </Button>
+              }
+              className="w-68"
             >
-              <option value="">{t('settings.themeSystem')}</option>
-              <option value="light">{t('settings.themeLight')}</option>
-              <option value="dark">{t('settings.themeDark')}</option>
-            </Select>
-            <Select
-              aria-label={t('settings.language')}
-              value={preferences.preferences.locale ?? ''}
-              onChange={(event) => {
-                const value = event.target.value;
-                preferences.setLocale(value === '' ? null : (value as UiLocaleDto));
-              }}
-            >
-              <option value="">{t('settings.languageSystem')}</option>
-              <option value="en">{t('settings.languageEn')}</option>
-              <option value="it">{t('settings.languageIt')}</option>
-            </Select>
-            {tabs.length > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="ml-1"
-                disabled={opener.isPending}
-                onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
-              >
-                <FolderOpen aria-hidden className="size-4" />
-                {t('picker.openButton')}
-              </Button>
-            ) : null}
+              <div className="flex flex-col gap-3 text-xs">
+                <p className="font-semibold text-muted-foreground">{t('settings.title')}</p>
+                <label className="flex flex-col gap-1">
+                  <span>{t('settings.theme')}</span>
+                  <Select
+                    aria-label={t('settings.theme')}
+                    value={preferences.preferences.theme ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      preferences.setTheme(value === '' ? null : (value as ThemePreferenceDto));
+                    }}
+                  >
+                    <option value="">{t('settings.themeSystem')}</option>
+                    <option value="light">{t('settings.themeLight')}</option>
+                    <option value="dark">{t('settings.themeDark')}</option>
+                  </Select>
+                </label>
+
+                <div className="flex flex-col gap-1.5">
+                  <span>{t('settings.palette')}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {COLOR_PALETTES.map((palette) => {
+                      const selected = activePalette === palette.id;
+                      return (
+                        <button
+                          key={palette.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => preferences.setPalette(palette.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
+                            selected
+                              ? 'border-primary bg-accent font-medium text-accent-foreground'
+                              : 'border-border bg-surface text-foreground hover:bg-surface-muted'
+                          }`}
+                        >
+                          <span
+                            aria-hidden
+                            className="size-2.5 rounded-full"
+                            style={{ backgroundColor: palette.swatch }}
+                          />
+                          <span>{t(`settings.palettes.${palette.id}`)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span>{t('settings.density')}</span>
+                  <Select
+                    aria-label={t('settings.density')}
+                    value={density}
+                    onChange={(event) => preferences.setDensity(event.target.value as DensityDto)}
+                  >
+                    <option value="compact">{t('settings.densityCompact')}</option>
+                    <option value="comfortable">{t('settings.densityComfortable')}</option>
+                  </Select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span>{t('settings.language')}</span>
+                  <Select
+                    aria-label={t('settings.language')}
+                    value={preferences.preferences.locale ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      preferences.setLocale(value === '' ? null : (value as UiLocaleDto));
+                    }}
+                  >
+                    <option value="">{t('settings.languageSystem')}</option>
+                    <option value="en">{t('settings.languageEn')}</option>
+                    <option value="it">{t('settings.languageIt')}</option>
+                  </Select>
+                </label>
+              </div>
+            </Popover>
           </div>
         </header>
 
@@ -362,8 +400,52 @@ function AppShell() {
           ) : null}
         </main>
 
-        <footer className="flex min-h-9 shrink-0 items-center gap-3 border-t border-border bg-surface px-4 py-1.5">
+        <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-surface px-3 text-xs">
           <FooterStatus repository={activeRepository} />
+          <div
+            className="hidden items-center gap-1 sm:flex"
+            role="group"
+            aria-label={t('settings.palette')}
+          >
+            {COLOR_PALETTES.map((palette) => {
+              const selected = activePalette === palette.id;
+              return (
+                <button
+                  key={palette.id}
+                  type="button"
+                  aria-label={t(`settings.palettes.${palette.id}`)}
+                  aria-pressed={selected}
+                  title={t(`settings.palettes.${palette.id}`)}
+                  onClick={() => preferences.setPalette(palette.id)}
+                  className={`grid size-4 place-items-center rounded-full border transition-transform hover:scale-110 ${
+                    selected ? 'border-primary ring-1 ring-primary/40' : 'border-border'
+                  }`}
+                >
+                  <span
+                    aria-hidden
+                    className="size-2.5 rounded-full"
+                    style={{ backgroundColor: palette.swatch }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+          <Tooltip content={themeActionLabel}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-5 shrink-0"
+              aria-label={themeActionLabel}
+              onClick={preferences.toggleTheme}
+            >
+              {isDark ? (
+                <Sun aria-hidden className="size-3.5" />
+              ) : (
+                <Moon aria-hidden className="size-3.5" />
+              )}
+            </Button>
+          </Tooltip>
           <EngineStatus />
         </footer>
       </div>

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, RefreshCw, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, MoreHorizontal, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,10 @@ interface SyncToolbarProps {
   state: RepositoryStateDto_Serialize | undefined;
   /** Workspace sync job controller. */
   sync: SyncOperationsController;
+  /** Renders only the compact segmented buttons without the feedback strip. */
+  inline?: boolean;
+  /** Renders only active progress, notice, or error banners. */
+  feedbackOnly?: boolean;
 }
 
 const phaseLabelKeys = {
@@ -32,7 +36,13 @@ const phaseLabelKeys = {
 } as const satisfies Record<SyncPhaseDto, string>;
 
 /** Fetch, Pull and Push actions with options dialogs, progress and cancellation. */
-export function SyncToolbar({ repoId, state, sync }: SyncToolbarProps) {
+export function SyncToolbar({
+  repoId,
+  state,
+  sync,
+  inline = false,
+  feedbackOnly = false,
+}: SyncToolbarProps) {
   const { t } = useTranslation();
   const remotesQuery = useRepositoryRemotes(repoId);
   const remotes = remotesQuery.data ?? [];
@@ -79,69 +89,88 @@ export function SyncToolbar({ repoId, state, sync }: SyncToolbarProps) {
     });
   };
 
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || remotes.length === 0}
-          onClick={() => void sync.runFetch({ remote: null, prune: false, tags: false })}
-        >
-          <RefreshCw
-            aria-hidden
-            className={
-              busy && sync.activeJob?.kind === 'fetch' ? 'size-3.5 animate-spin' : 'size-3.5'
-            }
-          />
-          {t('sync.fetch')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || remotes.length === 0}
-          onClick={() => {
-            setPullRemote(tracking?.remote ?? '');
-            setPullOpen(true);
-          }}
-        >
-          <ArrowDownToLine aria-hidden className="size-3.5" />
-          {t('sync.pull')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || remotes.length === 0}
-          onClick={handleQuickPush}
-        >
-          <ArrowUpFromLine aria-hidden className="size-3.5" />
-          {t('sync.push')}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy || remotes.length === 0}
-          onClick={() => {
-            setPushRemote(defaultRemote);
-            setSetUpstream(!tracking);
-            setForceWithLease(false);
-            setPushTags(false);
-            setPushOpen(true);
-          }}
-        >
-          {t('sync.pushOptions')}
-        </Button>
-      </div>
+  const hasFeedback = Boolean(sync.activeJob || sync.notice || sync.error);
+  if (feedbackOnly && !hasFeedback) {
+    return null;
+  }
 
-      {sync.activeJob ? (
+  return (
+    <div className={inline ? 'flex items-center' : 'flex flex-col gap-1.5'}>
+      {!feedbackOnly ? (
+        <div
+          className="inline-flex h-7 items-center overflow-hidden rounded-md border border-border bg-surface"
+          role="group"
+          aria-label={t('sync.title')}
+        >
+          <button
+            type="button"
+            disabled={busy || remotes.length === 0}
+            onClick={() => void sync.runFetch({ remote: null, prune: false, tags: false })}
+            className="inline-flex h-full items-center gap-1 border-r border-border px-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted disabled:pointer-events-none disabled:opacity-45"
+          >
+            <RefreshCw
+              aria-hidden
+              className={
+                busy && sync.activeJob?.kind === 'fetch' ? 'size-3 animate-spin' : 'size-3'
+              }
+            />
+            <span>{t('sync.fetch')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy || remotes.length === 0}
+            onClick={() => {
+              setPullRemote(tracking?.remote ?? '');
+              setPullOpen(true);
+            }}
+            className="inline-flex h-full items-center gap-1 border-r border-border px-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted disabled:pointer-events-none disabled:opacity-45"
+          >
+            <ArrowDownToLine aria-hidden className="size-3" />
+            <span>{t('sync.pull')}</span>
+            {tracking && tracking.behind > 0 ? (
+              <span className="font-mono font-semibold text-warning tabular-nums">
+                {tracking.behind}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            disabled={busy || remotes.length === 0}
+            onClick={handleQuickPush}
+            className="inline-flex h-full items-center gap-1 border-r border-border px-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted disabled:pointer-events-none disabled:opacity-45"
+          >
+            <ArrowUpFromLine aria-hidden className="size-3" />
+            <span>{t('sync.push')}</span>
+            {tracking && tracking.ahead > 0 ? (
+              <span className="font-mono font-semibold text-success tabular-nums">
+                {tracking.ahead}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            aria-label={t('sync.pushOptions')}
+            title={t('sync.pushOptions')}
+            disabled={busy || remotes.length === 0}
+            onClick={() => {
+              setPushRemote(defaultRemote);
+              setSetUpstream(!tracking);
+              setForceWithLease(false);
+              setPushTags(false);
+              setPushOpen(true);
+            }}
+            className="inline-flex h-full items-center px-1.5 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-45"
+          >
+            <MoreHorizontal aria-hidden className="size-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {!inline && sync.activeJob ? (
         <div
           role="status"
           aria-live="polite"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-1.5 text-xs"
+          className="flex flex-wrap items-center gap-2 border-t border-border bg-surface-muted px-3 py-1 text-xs"
         >
           <span className="font-medium">
             {t(phaseLabelKeys[sync.activeJob.progress?.phase ?? 'starting'])}
@@ -175,10 +204,10 @@ export function SyncToolbar({ repoId, state, sync }: SyncToolbarProps) {
         </div>
       ) : null}
 
-      {sync.notice ? (
+      {!inline && sync.notice ? (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 rounded-md bg-accent px-2.5 py-1.5 text-xs text-accent-foreground"
+          className="flex items-center justify-between gap-2 border-t border-border bg-accent px-3 py-1 text-xs text-accent-foreground"
         >
           <span>
             {t(`sync.${sync.notice.kind}Complete`, {
@@ -198,10 +227,10 @@ export function SyncToolbar({ repoId, state, sync }: SyncToolbarProps) {
         </div>
       ) : null}
 
-      {sync.error ? (
+      {!inline && sync.error ? (
         <div
           role="alert"
-          className="flex flex-col gap-1.5 rounded-md border border-danger/40 bg-surface-muted px-2.5 py-2 text-xs text-danger"
+          className="flex flex-col gap-1.5 border-t border-danger/30 bg-diff-deletion-bg px-3 py-1.5 text-xs text-diff-deletion-foreground"
         >
           <div className="flex items-center justify-between gap-2">
             <span>{t(errorKey ?? 'sync.error')}</span>

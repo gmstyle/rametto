@@ -143,11 +143,11 @@ describe('RepositoryWorkspace', () => {
       'Select a commit or the working tree changes to inspect them.',
     );
 
-    await user.click(screen.getByRole('button', { name: /Working tree changes/ }));
+    const refs = screen.getByRole('complementary', { name: 'References' });
+    await user.click(within(refs).getByRole('button', { name: /Local Changes/ }));
 
-    const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(await within(details).findByText('Working tree clean')).toBeInTheDocument();
-    expect(within(details).getByText('No changes in the working tree.')).toBeInTheDocument();
+    expect(await screen.findByText('Working tree clean')).toBeInTheDocument();
+    expect(screen.getAllByText('No changes in the working tree.').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: 'Close repository' }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -185,12 +185,6 @@ describe('RepositoryWorkspace', () => {
     expect(await within(graph).findByText('Main commit')).toBeInTheDocument();
     expect(commitDiff).toHaveBeenCalledWith('repo-1', mainCommit.oid);
 
-    await user.click(within(graph).getByRole('button', { name: /Working tree changes/ }));
-    const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(
-      await within(details).findAllByText('Git could not complete the request.'),
-    ).not.toHaveLength(0);
-
     await user.click(within(graph).getByRole('button', { name: 'Load more commits' }));
 
     await waitFor(() => expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', 'cursor-1', 50));
@@ -198,6 +192,10 @@ describe('RepositoryWorkspace', () => {
     expect(
       within(graph).queryByRole('button', { name: 'Load more commits' }),
     ).not.toBeInTheDocument();
+
+    const refs = screen.getByRole('complementary', { name: 'References' });
+    await user.click(within(refs).getByRole('button', { name: /Local Changes/ }));
+    expect(await screen.findAllByText('Git could not complete the request.')).not.toHaveLength(0);
   });
 
   it('selects a commit from the refs sidebar and shows its detail', async () => {

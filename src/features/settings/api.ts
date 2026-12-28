@@ -2,6 +2,7 @@ import {
   commands,
   type AppSettingsDto_Deserialize,
   type AppSettingsDto_Serialize,
+  type ColorPaletteDto,
   type DensityDto,
   type ThemePreferenceDto,
   type UiLocaleDto,
@@ -13,6 +14,7 @@ export interface Preferences {
   locale: UiLocaleDto | null;
   theme: ThemePreferenceDto | null;
   density: DensityDto | null;
+  palette: ColorPaletteDto | null;
 }
 
 /** Defaults used before settings are loaded or when loading fails. */
@@ -20,6 +22,7 @@ export const defaultPreferences: Preferences = {
   locale: null,
   theme: null,
   density: null,
+  palette: null,
 };
 
 /** Loads persisted UI preferences. */
@@ -37,6 +40,7 @@ export async function persistAppSettings(preferences: Preferences): Promise<Pref
     locale: preferences.locale,
     theme: preferences.theme,
     density: preferences.density,
+    palette: preferences.palette,
   };
   const result = await commands.saveAppSettings(payload);
   if (result.status === 'error') {
@@ -50,5 +54,6 @@ function toPreferences(settings: AppSettingsDto_Serialize): Preferences {
     locale: settings.locale,
     theme: settings.theme,
     density: settings.density,
+    palette: settings.palette ?? null,
   };
 }

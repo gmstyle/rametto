@@ -1302,6 +1302,49 @@ impl DensityDto {
     }
 }
 
+/// Color palette preference for neutral surfaces and accents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorPaletteDto {
+    /// Neutral slate surfaces with calm cobalt accent.
+    Cobalt,
+    /// Neutral graphite surfaces with teal accent.
+    Teal,
+    /// Minimal monochrome carbon surfaces.
+    Ink,
+    /// Warm charcoal surfaces with copper accent.
+    Copper,
+    /// Original botanical forest surfaces.
+    Forest,
+}
+
+impl ColorPaletteDto {
+    /// Canonical persisted identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cobalt => "cobalt",
+            Self::Teal => "teal",
+            Self::Ink => "ink",
+            Self::Copper => "copper",
+            Self::Forest => "forest",
+        }
+    }
+
+    /// Parses a persisted identifier.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "cobalt" => Some(Self::Cobalt),
+            "teal" => Some(Self::Teal),
+            "ink" => Some(Self::Ink),
+            "copper" => Some(Self::Copper),
+            "forest" => Some(Self::Forest),
+            _ => None,
+        }
+    }
+}
+
 /// Non-secret UI preferences exposed over IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1312,6 +1355,9 @@ pub struct AppSettingsDto {
     pub theme: Option<ThemePreferenceDto>,
     /// Explicit density, or `None` for comfortable.
     pub density: Option<DensityDto>,
+    /// Explicit color palette, or `None` for the default (`cobalt`).
+    #[serde(default)]
+    pub palette: Option<ColorPaletteDto>,
 }
 
 /// One remembered repository tab.
@@ -1920,13 +1966,20 @@ mod tests {
             locale: Some(UiLocaleDto::It),
             theme: Some(ThemePreferenceDto::Dark),
             density: Some(DensityDto::Compact),
+            palette: Some(ColorPaletteDto::Cobalt),
         };
         let json = serde_json::to_value(&settings).expect("serialize");
         assert_eq!(json["locale"], "it");
         assert_eq!(json["theme"], "dark");
         assert_eq!(json["density"], "compact");
+        assert_eq!(json["palette"], "cobalt");
         assert_eq!(UiLocaleDto::parse("it"), Some(UiLocaleDto::It));
         assert_eq!(ThemePreferenceDto::parse("system"), None);
+        assert_eq!(
+            ColorPaletteDto::parse("copper"),
+            Some(ColorPaletteDto::Copper)
+        );
+        assert_eq!(ColorPaletteDto::parse("unknown"), None);
     }
 
     #[test]

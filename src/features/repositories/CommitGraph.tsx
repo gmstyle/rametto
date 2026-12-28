@@ -1,10 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { FileText } from 'lucide-react';
-import { useMemo, useEffect, useRef } from 'react';
+import { Columns2, Rows2, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import type {
   GraphGeometryDto,
   LogRowDto,
@@ -14,12 +16,7 @@ import type {
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import {
-  useRepositoryLog,
-  useRepositoryRefs,
-  useRepositoryState,
-  useRepositoryStatus,
-} from './queries';
+import { useRepositoryLog, useRepositoryRefs, useRepositoryState } from './queries';
 import type { Selection } from './selection';
 import { usePreferencesContext } from '../settings/preferences-context';
 
@@ -28,14 +25,22 @@ interface CommitGraphProps {
   repoId: string;
   /** Active selection in the workspace. */
   selection: Selection;
-  /** Selects the pinned working-tree changes row. */
-  onSelectChanges: () => void;
   /** Selects a commit row. */
   onSelectCommit: (oid: string) => void;
+  /** Current commit inspector layout orientation. */
+  layout?: 'bottom' | 'right';
+  /** Switches between bottom and right inspector layouts. */
+  onLayoutChange?: (layout: 'bottom' | 'right') => void;
+  /** Optional quick Diff Peek trigger for a commit. */
+  onPeekCommit?: (oid: string) => void;
+  /** Optional commit context-menu actions. */
+  onCherryPick?: (oid: string) => void;
+  onRevert?: (oid: string) => void;
+  onResetCommit?: (oid: string) => void;
 }
 
-const GRAPH_LANE_WIDTH = 18;
-const GRAPH_PADDING = 6;
+const GRAPH_LANE_WIDTH = 16;
+const GRAPH_PADDING = 10;
 const GRAPH_LANE_COUNT = 6;
 
 function laneColor(lane: number): string {
@@ -59,18 +64,21 @@ function laneX(lane: number): number {
   return GRAPH_PADDING + lane * GRAPH_LANE_WIDTH + GRAPH_LANE_WIDTH / 2;
 }
 
-function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight: number }) {
+function GraphLaneSvg({
+  graph,
+  rowHeight,
+  width,
+  selected,
+}: {
+  graph: GraphGeometryDto;
+  rowHeight: number;
+  width: number;
+  selected: boolean;
+}) {
   const { t } = useTranslation();
-  const laneCount = Math.max(
-    graph.laneCount,
-    graph.lane + 1,
-    ...graph.lanesBefore.map((lane) => lane + 1),
-    1,
-  );
-  const width = GRAPH_PADDING * 2 + laneCount * GRAPH_LANE_WIDTH;
   const centerY = rowHeight / 2;
   const nodeX = laneX(graph.lane);
-  const lines: { key: string; d: string; color: string }[] = [];
+  const lines: { key: string; d: string; color: string; emphasis: boolean }[] = [];
 
   for (const lane of graph.lanesBefore) {
     const x = laneX(lane);
@@ -80,18 +88,21 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
         key: `through:${String(lane)}`,
         d: `M ${String(x)} 0 L ${String(x)} ${String(rowHeight)}`,
         color: laneColor(lane),
+        emphasis: false,
       });
     } else if (lane === graph.lane) {
       lines.push({
         key: `enter:${String(lane)}`,
         d: `M ${String(x)} 0 L ${String(x)} ${String(centerY)}`,
         color: laneColor(lane),
+        emphasis: selected,
       });
     } else {
       lines.push({
         key: `close-top:${String(lane)}`,
         d: `M ${String(x)} 0 C ${String(x)} ${String(centerY / 2)}, ${String(nodeX)} ${String(centerY / 2)}, ${String(nodeX)} ${String(centerY)}`,
         color: laneColor(lane),
+        emphasis: false,
       });
     }
   }
@@ -104,12 +115,14 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
         key: `parent:${String(index)}`,
         d: `M ${String(nodeX)} ${String(centerY)} L ${String(targetX)} ${String(rowHeight)}`,
         color,
+        emphasis: selected,
       });
     } else {
       lines.push({
         key: `parent:${String(index)}`,
         d: `M ${String(nodeX)} ${String(centerY)} C ${String(nodeX)} ${String(centerY + rowHeight / 4)}, ${String(targetX)} ${String(rowHeight - rowHeight / 4)}, ${String(targetX)} ${String(rowHeight)}`,
         color,
+        emphasis: selected,
       });
     }
   });
@@ -123,8 +136,11 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
       key: `open-bottom:${String(lane)}`,
       d: `M ${String(x)} ${String(centerY)} L ${String(x)} ${String(rowHeight)}`,
       color: laneColor(lane),
+      emphasis: false,
     });
   }
+
+  const nodeColor = laneColor(graph.lane);
 
   return (
     <svg
@@ -133,7 +149,7 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
       width={width}
       height={rowHeight}
       viewBox={`0 0 ${String(width)} ${String(rowHeight)}`}
-      className="shrink-0"
+      className="block shrink-0"
     >
       {lines.map((line) => (
         <path
@@ -141,42 +157,89 @@ function GraphLaneSvg({ graph, rowHeight }: { graph: GraphGeometryDto; rowHeight
           d={line.d}
           fill="none"
           stroke={line.color}
-          strokeWidth={2}
+          strokeWidth={line.emphasis ? 2.6 : 1.75}
+          strokeOpacity={line.emphasis ? 1 : 0.55}
           strokeLinecap="round"
         />
       ))}
-      <circle
-        cx={nodeX}
-        cy={centerY}
-        r={4.5}
-        fill="var(--surface)"
-        stroke={laneColor(graph.lane)}
-        strokeWidth={2.5}
-      />
+      {selected ? (
+        <>
+          <circle cx={nodeX} cy={centerY} r={7.5} fill={nodeColor} fillOpacity={0.2} />
+          <circle
+            cx={nodeX}
+            cy={centerY}
+            r={4.4}
+            fill={nodeColor}
+            stroke="var(--surface-gutter)"
+            strokeWidth={1.5}
+          />
+        </>
+      ) : (
+        <circle
+          cx={nodeX}
+          cy={centerY}
+          r={3.7}
+          fill="var(--surface-gutter)"
+          stroke={nodeColor}
+          strokeWidth={2}
+        />
+      )}
     </svg>
   );
 }
 
-/** Virtualized commit graph with a pinned working-tree changes row. */
+/** Virtualized Fork-style commit graph with strict graph/selection separation. */
 export default function CommitGraph({
   repoId,
   selection,
-  onSelectChanges,
   onSelectCommit,
+  layout = 'bottom',
+  onLayoutChange,
+  onPeekCommit,
+  onCherryPick,
+  onRevert,
+  onResetCommit,
 }: CommitGraphProps) {
   const { t, i18n } = useTranslation();
   const { preferences } = usePreferencesContext();
-  const rowHeight = preferences.density === 'compact' ? 40 : 60;
+  const [filter, setFilter] = useState('');
+  const rowHeight = preferences.density === 'compact' ? 30 : 36;
   const logQuery = useRepositoryLog(repoId);
   const refsQuery = useRepositoryRefs(repoId);
   const stateQuery = useRepositoryState(repoId);
-  const statusQuery = useRepositoryStatus(repoId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const logErrorKey = commandErrorMessageKey(logQuery.error);
-  const commits = useMemo(
+  const allCommits = useMemo(
     () => logQuery.data?.pages.flatMap((page) => page.commits) ?? [],
     [logQuery.data],
   );
+  const commits = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    if (!needle) {
+      return allCommits;
+    }
+    return allCommits.filter(
+      (row) =>
+        row.commit.summary.toLowerCase().includes(needle) ||
+        row.commit.authorName.toLowerCase().includes(needle) ||
+        row.commit.shortOid.toLowerCase().includes(needle) ||
+        row.commit.oid.toLowerCase().includes(needle),
+    );
+  }, [allCommits, filter]);
+  const graphWidth = useMemo(() => {
+    let maxLanes = 1;
+    for (const row of allCommits) {
+      const localMax = Math.max(
+        row.graph.laneCount,
+        row.graph.lane + 1,
+        ...row.graph.lanesBefore.map((lane) => lane + 1),
+      );
+      if (localMax > maxLanes) {
+        maxLanes = localMax;
+      }
+    }
+    return GRAPH_PADDING * 2 + maxLanes * GRAPH_LANE_WIDTH;
+  }, [allCommits]);
   const refsByCommit = useMemo(() => {
     const map = new Map<string, RepositoryRefDto_Serialize[]>();
     for (const ref of refsQuery.data ?? []) {
@@ -192,10 +255,9 @@ export default function CommitGraph({
     }
     return map;
   }, [refsQuery.data]);
-  const summary = statusQuery.data?.summary;
   const headOid = stateQuery.data?.head.oid ?? null;
   const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'medium',
+    dateStyle: 'short',
     timeStyle: 'short',
   });
 
@@ -205,8 +267,8 @@ export default function CommitGraph({
     count: commits.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeight,
-    overscan: 6,
-    initialRect: { width: 600, height: 600 },
+    overscan: 8,
+    initialRect: { width: 640, height: 480 },
     observeElementRect: (instance, callback) => {
       const element = instance.scrollElement;
       if (!element) {
@@ -215,8 +277,8 @@ export default function CommitGraph({
       const report = () => {
         const rect = element.getBoundingClientRect();
         callback({
-          width: Math.round(rect.width) || 600,
-          height: Math.round(rect.height) || 600,
+          width: Math.round(rect.width) || 640,
+          height: Math.round(rect.height) || 480,
         });
       };
       report();
@@ -238,41 +300,71 @@ export default function CommitGraph({
   return (
     <section
       aria-labelledby="commit-graph-title"
-      className="flex min-h-0 min-w-0 flex-col bg-surface"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      <h2 id="commit-graph-title" className="sr-only">
-        {t('commits.title')}
-      </h2>
-
-      <button
-        type="button"
-        aria-current={selection?.kind === 'changes' ? 'true' : undefined}
-        onClick={onSelectChanges}
-        className={cn(
-          'flex shrink-0 items-center gap-3 border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent',
-          selection?.kind === 'changes' && 'bg-accent',
-        )}
-      >
-        <span
-          aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"
-        >
-          <FileText className="size-3.5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">{t('graph.changes')}</span>
-          {summary ? (
-            <span className="block truncate text-xs text-muted-foreground">
-              {t('graph.changesSummary', {
-                staged: summary.staged,
-                unstaged: summary.unstaged,
-                untracked: summary.untracked,
-                conflicted: summary.conflicted,
-              })}
-            </span>
+      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 id="commit-graph-title" className="font-semibold text-muted-foreground">
+            {t('commits.title')}
+          </h2>
+          <span className="hidden text-muted-foreground/80 xl:inline">
+            · {t('workspace.diffPeekHint')}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label={t('workspace.filterPlaceholder')}
+              placeholder={t('workspace.filterPlaceholder')}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              className="h-6 w-44 pl-7 text-xs"
+            />
+          </div>
+          {onLayoutChange ? (
+            <div
+              className="inline-flex h-6 items-center overflow-hidden rounded-md border border-border bg-surface"
+              role="group"
+            >
+              <button
+                type="button"
+                aria-label={t('workspace.layoutBottom')}
+                aria-pressed={layout === 'bottom'}
+                title={t('workspace.layoutBottom')}
+                onClick={() => onLayoutChange('bottom')}
+                className={cn(
+                  'grid h-full w-6 place-items-center border-r border-border transition-colors',
+                  layout === 'bottom'
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+                )}
+              >
+                <Rows2 aria-hidden className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={t('workspace.layoutRight')}
+                aria-pressed={layout === 'right'}
+                title={t('workspace.layoutRight')}
+                onClick={() => onLayoutChange('right')}
+                className={cn(
+                  'grid h-full w-6 place-items-center transition-colors',
+                  layout === 'right'
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+                )}
+              >
+                <Columns2 aria-hidden className="size-3.5" />
+              </button>
+            </div>
           ) : null}
-        </span>
-      </button>
+        </div>
+      </div>
 
       {logQuery.isPending ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -286,14 +378,14 @@ export default function CommitGraph({
         </p>
       ) : null}
 
-      {logQuery.isSuccess && commits.length === 0 ? (
+      {logQuery.isSuccess && allCommits.length === 0 ? (
         <p className="p-4 text-sm text-muted-foreground">{t('commits.empty')}</p>
       ) : null}
 
-      {commits.length > 0 ? (
+      {allCommits.length > 0 ? (
         <div
           ref={scrollRef}
-          className="min-h-0 flex-1 overflow-auto"
+          className="r-scroll min-h-0 flex-1 overflow-auto"
           aria-label={t('graph.listLabel')}
         >
           <div
@@ -302,11 +394,71 @@ export default function CommitGraph({
             className="relative w-full"
             style={{ height: rowVirtualizer.getTotalSize() }}
           >
+            {/* Dedicated calm graph gutter background strictly separated from selection cards. */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 border-r border-border bg-surface-gutter"
+              style={{ width: graphWidth }}
+            />
             {virtualRows.map((virtualRow) => {
               const row = commits[virtualRow.index];
               if (!row) {
                 return null;
               }
+              const isSelected = selection?.kind === 'commit' && selection.oid === row.commit.oid;
+              const contextItems: MenuEntry[] = [
+                ...(onCherryPick
+                  ? [
+                      {
+                        kind: 'item' as const,
+                        key: 'cp',
+                        label: `${t('history.cherryPick')} ${row.commit.shortOid}`,
+                        onSelect: () => onCherryPick(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                ...(onRevert
+                  ? [
+                      {
+                        kind: 'item' as const,
+                        key: 'rev',
+                        label: `${t('history.revert')} ${row.commit.shortOid}`,
+                        onSelect: () => onRevert(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                ...(onPeekCommit
+                  ? [
+                      {
+                        kind: 'item' as const,
+                        key: 'peek',
+                        label: t('workspace.diffPeek'),
+                        onSelect: () => onPeekCommit(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                ...(onResetCommit
+                  ? [
+                      { kind: 'separator' as const, key: 'sep1' },
+                      {
+                        kind: 'item' as const,
+                        key: 'reset',
+                        label: t('history.resetHere'),
+                        onSelect: () => onResetCommit(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                { kind: 'separator', key: 'sep2' },
+                {
+                  kind: 'item',
+                  key: 'copy',
+                  label: `${t('workspace.copySha')} (${row.commit.shortOid})`,
+                  onSelect: () => {
+                    void navigator.clipboard?.writeText(row.commit.oid);
+                  },
+                },
+              ];
+
               return (
                 <div
                   key={row.commit.oid}
@@ -319,15 +471,23 @@ export default function CommitGraph({
                     transform: `translateY(${String(virtualRow.start)}px)`,
                   }}
                 >
-                  <CommitGraphRow
-                    row={row}
-                    refs={refsByCommit.get(row.commit.oid) ?? []}
-                    isHeadCommit={headOid === row.commit.oid}
-                    selected={selection?.kind === 'commit' && selection.oid === row.commit.oid}
-                    rowHeight={rowHeight}
-                    formattedDate={dateFormatter.format(new Date(row.commit.committedAt * 1000))}
-                    onSelect={() => onSelectCommit(row.commit.oid)}
-                  />
+                  <RowContextMenu items={contextItems}>
+                    <div>
+                      <CommitGraphRow
+                        row={row}
+                        refs={refsByCommit.get(row.commit.oid) ?? []}
+                        isHeadCommit={headOid === row.commit.oid}
+                        selected={isSelected}
+                        rowHeight={rowHeight}
+                        graphWidth={graphWidth}
+                        compactMeta={layout === 'right'}
+                        formattedDate={dateFormatter.format(
+                          new Date(row.commit.committedAt * 1000),
+                        )}
+                        onSelect={() => onSelectCommit(row.commit.oid)}
+                      />
+                    </div>
+                  </RowContextMenu>
                 </div>
               );
             })}
@@ -336,11 +496,12 @@ export default function CommitGraph({
       ) : null}
 
       {logQuery.hasNextPage ? (
-        <div className="shrink-0 border-t border-border p-2">
+        <div className="shrink-0 border-t border-border bg-background px-3 py-1.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className="h-6 px-2 text-xs"
             disabled={logQuery.isFetchingNextPage}
             onClick={() => void logQuery.fetchNextPage()}
           >
@@ -358,6 +519,8 @@ function CommitGraphRow({
   isHeadCommit,
   selected,
   rowHeight,
+  graphWidth,
+  compactMeta,
   formattedDate,
   onSelect,
 }: {
@@ -366,30 +529,43 @@ function CommitGraphRow({
   isHeadCommit: boolean;
   selected: boolean;
   rowHeight: number;
+  graphWidth: number;
+  compactMeta: boolean;
   formattedDate: string;
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
-      role="option"
-      aria-selected={selected}
-      aria-current={selected ? 'true' : undefined}
-      onClick={onSelect}
-      style={{ height: rowHeight }}
-      className={cn(
-        'flex w-full items-center gap-2 border-b border-border/70 px-2 text-left transition-colors hover:bg-accent focus-visible:bg-accent',
-        selected && 'bg-accent',
-      )}
-    >
-      <GraphLaneSvg graph={row.graph} rowHeight={rowHeight} />
-      <code className="w-16 shrink-0 truncate font-mono text-xs text-muted-foreground">
-        {row.commit.shortOid}
-      </code>
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm font-medium">{row.commit.summary}</span>
+    <div style={{ height: rowHeight }} className="flex w-full items-center">
+      {/* Graph rail sits untouched on its calm gutter surface. */}
+      <div
+        className="relative z-10 flex shrink-0 items-center"
+        style={{ width: graphWidth, height: rowHeight }}
+      >
+        <GraphLaneSvg
+          graph={row.graph}
+          rowHeight={rowHeight}
+          width={graphWidth}
+          selected={selected}
+        />
+      </div>
+
+      {/* Rounded selection card NEVER enters the graph rail. */}
+      <button
+        type="button"
+        role="option"
+        aria-selected={selected}
+        aria-current={selected ? 'true' : undefined}
+        onClick={onSelect}
+        style={{ height: Math.max(rowHeight - 4, 24) }}
+        className={cn(
+          'mx-1.5 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border-l-2 border-transparent px-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary',
+          selected
+            ? 'border-l-primary bg-accent font-medium text-accent-foreground ring-1 ring-primary/25 ring-inset'
+            : 'hover:bg-surface-muted',
+        )}
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {isHeadCommit ? (
             <Badge variant="outline" aria-label={t('refs.head')}>
               {t('refs.head')}
@@ -400,14 +576,28 @@ function CommitGraphRow({
               {ref.name}
             </Badge>
           ))}
+          <span className="truncate">{row.commit.summary}</span>
         </span>
-        <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-          <span>{t('commits.byAuthor', { author: row.commit.authorName })}</span>
-          <time dateTime={new Date(row.commit.committedAt * 1000).toISOString()}>
-            {formattedDate}
-          </time>
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-2 text-xs',
+            selected ? 'text-accent-foreground/80' : 'text-muted-foreground',
+          )}
+        >
+          {compactMeta ? null : (
+            <>
+              <span className="hidden w-24 truncate md:inline">{row.commit.authorName}</span>
+              <time
+                dateTime={new Date(row.commit.committedAt * 1000).toISOString()}
+                className="hidden w-28 truncate text-right lg:inline"
+              >
+                {formattedDate}
+              </time>
+            </>
+          )}
+          <code className="w-14 shrink-0 text-right font-mono">{row.commit.shortOid}</code>
         </span>
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }

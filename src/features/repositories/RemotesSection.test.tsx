@@ -44,7 +44,8 @@ describe('RemotesSection', () => {
     expect(await screen.findByText('origin')).toBeInTheDocument();
     expect(screen.getByText('https://example.com/repo.git')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Fetch origin' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for origin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Fetch origin' }));
     expect(onFetchRemote).toHaveBeenCalledWith('origin');
 
     await user.click(screen.getByRole('button', { name: 'Add remote' }));
@@ -59,7 +60,8 @@ describe('RemotesSection', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Edit URL for origin' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for origin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit URL for origin' }));
     const urlDialog = screen.getByRole('dialog', { name: 'Edit remote URL' });
     const urlInput = within(urlDialog).getByLabelText('URL or path');
     await user.clear(urlInput);
@@ -74,7 +76,8 @@ describe('RemotesSection', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Rename origin' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for origin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename origin' }));
     const renameDialog = screen.getByRole('dialog', { name: 'Rename remote' });
     const nameInput = within(renameDialog).getByLabelText('Remote name');
     await user.clear(nameInput);
@@ -87,7 +90,8 @@ describe('RemotesSection', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Remove origin' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for origin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove origin' }));
     const confirmDialog = screen.getByRole('dialog', { name: 'Remove remote?' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Remove remote' }));
     await waitFor(() => expect(removeRemote).toHaveBeenCalledWith('repo-1', 'origin'));

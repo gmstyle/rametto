@@ -97,7 +97,7 @@ function buildItems(entries: StatusEntryDto_Serialize[]): WorktreeItem[] {
   return items;
 }
 
-const groupOrder: readonly WorktreeGroup[] = ['staged', 'unstaged', 'conflicted'];
+const groupOrder: readonly WorktreeGroup[] = ['conflicted', 'unstaged', 'staged'];
 const groupLabelKeys = {
   staged: 'changes.groupStaged',
   unstaged: 'changes.groupUnstaged',
@@ -121,7 +121,7 @@ function kindClass(kind: WorktreeKind): string {
   }
 }
 
-/** Grouped working-tree status with commit form, staging actions and diff preview. */
+/** Fork-style two-column Local Changes view with anchored Commit Composer and ConflictResolver. */
 export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -147,6 +147,8 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
   const diffErrorKey = commandErrorMessageKey(diffQuery.error);
   const headCommit = logQuery.data?.pages[0]?.commits[0]?.commit;
   const effectiveMessage = commitMessage ?? (amend ? (headCommit?.message ?? '') : '');
+  const subjectLine = effectiveMessage.split('\n')[0] ?? '';
+  const subjectRemaining = 50 - subjectLine.length;
 
   const stageMutation = useMutation({
     mutationFn: (request: Parameters<typeof stagePatch>[1]) => stagePatch(repoId, request),
@@ -281,248 +283,270 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
   const canCommit = effectiveMessage.trim().length > 0 && !commitMutation.isPending;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-[var(--panel-padding)]">
-      <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {t('changes.title')}
-      </p>
-      <StatusSummary repoId={repoId} />
-
-      <section
-        aria-label={t('commit.title')}
-        className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted/40 p-3"
-      >
-        <h3 className="text-sm font-semibold">{t('commit.title')}</h3>
-        <Textarea
-          aria-label={t('commit.messageLabel')}
-          placeholder={
-            amend && headCommit
-              ? t('commit.amendPlaceholder', { summary: headCommit.summary })
-              : t('commit.messagePlaceholder')
-          }
-          value={effectiveMessage}
-          onChange={(event) => setCommitMessage(event.target.value)}
-          rows={4}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={amend}
-              onChange={(event) => {
-                setAmend(event.target.checked);
-                setCommitMessage(null);
-              }}
-            />
-            {t('commit.amend')}
-          </label>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canCommit}
-            onClick={() => commitMutation.mutate({ message: effectiveMessage, amend })}
-          >
-            {commitMutation.isPending
-              ? t('commit.working')
-              : amend
-                ? t('commit.amendButton')
-                : t('commit.commitButton')}
-          </Button>
-        </div>
-        {visibleCommitError ? (
-          <p role="alert" className="text-xs text-danger">
-            {t(visibleCommitError)}
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Left column: scrollable status groups + anchored Commit Composer */}
+      <div className="flex w-80 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
+        <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-background px-3 py-2">
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {t('changes.title')}
           </p>
-        ) : null}
-        {hookOutput ? (
-          <pre
-            aria-label={t('commit.hookOutputLabel')}
-            className="max-h-40 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground"
-          >
-            {hookOutput}
-          </pre>
-        ) : null}
-      </section>
+          <StatusSummary repoId={repoId} />
+        </div>
 
-      {statusQuery.isPending ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('changes.loading')}
-        </p>
-      ) : null}
+        <div className="r-scroll min-h-0 flex-1 overflow-auto p-2">
+          {statusQuery.isPending ? (
+            <p role="status" className="p-2 text-xs text-muted-foreground">
+              {t('changes.loading')}
+            </p>
+          ) : null}
 
-      {statusQuery.isError ? (
-        <p role="alert" className="text-sm text-danger">
-          {t(statusErrorKey ?? 'changes.error')}
-        </p>
-      ) : null}
+          {statusQuery.isError ? (
+            <p role="alert" className="p-2 text-xs text-danger">
+              {t(statusErrorKey ?? 'changes.error')}
+            </p>
+          ) : null}
 
-      {visibleStageError ? (
-        <p role="alert" className="text-sm text-danger">
-          {t(visibleStageError)}
-        </p>
-      ) : null}
+          {visibleStageError ? (
+            <p
+              role="alert"
+              className="mb-2 rounded-md bg-diff-deletion-bg p-2 text-xs text-diff-deletion-foreground"
+            >
+              {t(visibleStageError)}
+            </p>
+          ) : null}
 
-      {statusQuery.isSuccess && items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('changes.clean')}</p>
-      ) : null}
+          {statusQuery.isSuccess && items.length === 0 ? (
+            <p className="p-2 text-xs text-muted-foreground">{t('changes.clean')}</p>
+          ) : null}
 
-      {items.length > 0 ? (
-        <>
-          <div className="flex flex-col gap-3">
-            {groupOrder.map((group) => {
-              const groupItems = grouped.get(group) ?? [];
-              if (groupItems.length === 0) {
-                return null;
-              }
-              const headingId = `worktree-group-${group}`;
-              return (
-                <section key={group} aria-labelledby={headingId}>
-                  <h3
-                    id={headingId}
-                    className="flex items-center justify-between text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-                  >
-                    <span>{t(groupLabelKeys[group])}</span>
-                    <span className="tabular-nums">{groupItems.length}</span>
-                  </h3>
-                  <ul className="mt-1.5 space-y-0.5">
-                    {groupItems.map((item) => {
-                      const selected = selectedItem?.key === item.key;
-                      return (
-                        <li key={item.key} className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => setSelectedKey(item.key)}
-                            className={cn(
-                              'flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-accent focus-visible:bg-accent',
-                              selected && 'bg-accent',
-                            )}
-                          >
-                            <Badge className={kindClass(item.kind)}>
-                              {t(changeLabelKeys[item.kind])}
-                            </Badge>
-                            <span className="min-w-0 truncate font-mono">{item.pathDisplay}</span>
-                            {item.originalPathDisplay &&
-                            item.originalPathDisplay !== item.pathDisplay ? (
-                              <span className="min-w-0 truncate font-mono text-muted-foreground">
-                                ← {item.originalPathDisplay}
-                              </span>
-                            ) : null}
-                          </button>
-                          {item.group === 'staged' ? (
-                            <Button
+          {items.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {groupOrder.map((group) => {
+                const groupItems = grouped.get(group) ?? [];
+                if (groupItems.length === 0) {
+                  return null;
+                }
+                const headingId = `worktree-group-${group}`;
+                return (
+                  <section key={group} aria-labelledby={headingId}>
+                    <h3
+                      id={headingId}
+                      className="flex items-center justify-between px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                    >
+                      <span>{t(groupLabelKeys[group])}</span>
+                      <span className="font-mono tabular-nums">{groupItems.length}</span>
+                    </h3>
+                    <ul className="mt-1 space-y-0.5">
+                      {groupItems.map((item) => {
+                        const selected = selectedItem?.key === item.key;
+                        return (
+                          <li key={item.key} className="group flex items-center gap-1 rounded-md">
+                            <button
                               type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-6 px-1.5 text-[0.6875rem]"
-                              disabled={
-                                stageMutation.isPending || tokenFor('staged', item) === null
-                              }
-                              aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
-                              onClick={() => runWholeFile('staged', item)}
+                              aria-pressed={selected}
+                              onClick={() => setSelectedKey(item.key)}
+                              className={cn(
+                                'flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
+                                selected && 'bg-accent text-accent-foreground',
+                              )}
                             >
-                              {t('staging.unstage')}
-                            </Button>
-                          ) : null}
-                          {item.group === 'unstaged' ? (
-                            <>
+                              <Badge className={kindClass(item.kind)}>
+                                {t(changeLabelKeys[item.kind])}
+                              </Badge>
+                              <span className="min-w-0 truncate font-mono">{item.pathDisplay}</span>
+                              {item.originalPathDisplay &&
+                              item.originalPathDisplay !== item.pathDisplay ? (
+                                <span className="min-w-0 truncate font-mono text-muted-foreground">
+                                  ← {item.originalPathDisplay}
+                                </span>
+                              ) : null}
+                            </button>
+                            {item.group === 'staged' ? (
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-6 px-1.5 text-[0.6875rem]"
+                                className="h-6 px-1.5 text-[0.6875rem] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                                 disabled={
-                                  stageMutation.isPending || tokenFor('unstaged', item) === null
+                                  stageMutation.isPending || tokenFor('staged', item) === null
                                 }
-                                aria-label={t('staging.stageFile', { path: item.pathDisplay })}
-                                onClick={() => runWholeFile('unstaged', item)}
+                                aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
+                                onClick={() => runWholeFile('staged', item)}
                               >
-                                {t('staging.stage')}
+                                {t('staging.unstage')}
                               </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 px-1.5 text-[0.6875rem]"
-                                disabled={stageMutation.isPending}
-                                aria-label={t('staging.discardFile', { path: item.pathDisplay })}
-                                onClick={() => {
-                                  discardMutation.reset();
-                                  setDiscardTarget(item);
-                                }}
-                              >
-                                {t('staging.discard')}
-                              </Button>
-                            </>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              );
-            })}
-          </div>
-
-          {selectedItem ? (
-            <div className="min-h-0 border-t border-border pt-3">
-              {selectedItem.group === 'conflicted' ? (
-                <ConflictResolver repoId={repoId} path={selectedItem.entry.path} />
-              ) : (
-                <>
-                  {diffQuery.isPending ? (
-                    <p role="status" className="text-sm text-muted-foreground">
-                      {t('changes.diffLoading')}
-                    </p>
-                  ) : null}
-                  {diffQuery.isError ? (
-                    <p role="alert" className="text-sm text-danger">
-                      {t(diffErrorKey ?? 'changes.diffError')}
-                    </p>
-                  ) : null}
-                  {diffQuery.isSuccess && effectiveSelectedFile && selectedFile ? (
-                    <Suspense
-                      fallback={
-                        <p role="status" className="text-sm text-muted-foreground">
-                          {t('diff.loading')}
-                        </p>
-                      }
-                    >
-                      <DiffViewer
-                        file={effectiveSelectedFile}
-                        actions={
-                          selectedSide && canPartialPatch
-                            ? {
-                                mode: selectedSide === 'staged' ? 'unstage' : 'stage',
-                                disabled: stageMutation.isPending,
-                                onHunk: applyHunk,
-                                onLine: (hunkId, line) => applyLine(hunkId, line.id),
-                              }
-                            : undefined
-                        }
-                        onLoadFullDiff={
-                          selectedSide
-                            ? () =>
-                                fullDiffMutation.mutate({ side: selectedSide, file: selectedFile })
-                            : undefined
-                        }
-                        loadingFullDiff={fullDiffMutation.isPending}
-                        fullDiffError={
-                          fullDiffMutation.isError
-                            ? t(fullDiffErrorKey ?? 'diff.loadFullError')
-                            : null
-                        }
-                      />
-                    </Suspense>
-                  ) : null}
-                  {diffQuery.isSuccess && !selectedFile ? (
-                    <p className="text-sm text-muted-foreground">{t('changes.fileNotFound')}</p>
-                  ) : null}
-                </>
-              )}
+                            ) : null}
+                            {item.group === 'unstaged' ? (
+                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 px-1.5 text-[0.6875rem]"
+                                  disabled={
+                                    stageMutation.isPending || tokenFor('unstaged', item) === null
+                                  }
+                                  aria-label={t('staging.stageFile', { path: item.pathDisplay })}
+                                  onClick={() => runWholeFile('unstaged', item)}
+                                >
+                                  {t('staging.stage')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-1.5 text-[0.6875rem] text-danger"
+                                  disabled={stageMutation.isPending}
+                                  aria-label={t('staging.discardFile', { path: item.pathDisplay })}
+                                  onClick={() => {
+                                    discardMutation.reset();
+                                    setDiscardTarget(item);
+                                  }}
+                                >
+                                  {t('staging.discard')}
+                                </Button>
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
             </div>
           ) : null}
-        </>
-      ) : null}
+        </div>
+
+        {/* Anchored Commit Composer */}
+        <section
+          aria-label={t('commit.title')}
+          className="flex shrink-0 flex-col gap-2 border-t border-border bg-background p-2.5"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold">{t('commit.title')}</h3>
+            <span
+              aria-label={t('workspace.subjectRemaining', { count: subjectRemaining })}
+              className={cn(
+                'font-mono text-xs tabular-nums',
+                subjectRemaining < 0 ? 'text-danger' : 'text-muted-foreground',
+              )}
+            >
+              {subjectRemaining}
+            </span>
+          </div>
+          <Textarea
+            aria-label={t('commit.messageLabel')}
+            placeholder={
+              amend && headCommit
+                ? t('commit.amendPlaceholder', { summary: headCommit.summary })
+                : t('commit.messagePlaceholder')
+            }
+            value={effectiveMessage}
+            onChange={(event) => setCommitMessage(event.target.value)}
+            rows={3}
+            className="resize-none text-xs"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={amend}
+                onChange={(event) => {
+                  setAmend(event.target.checked);
+                  setCommitMessage(null);
+                }}
+              />
+              {t('commit.amend')}
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={!canCommit}
+              onClick={() => commitMutation.mutate({ message: effectiveMessage, amend })}
+            >
+              {commitMutation.isPending
+                ? t('commit.working')
+                : amend
+                  ? t('commit.amendButton')
+                  : t('commit.commitButton')}
+            </Button>
+          </div>
+          {visibleCommitError ? (
+            <p role="alert" className="text-xs text-danger">
+              {t(visibleCommitError)}
+            </p>
+          ) : null}
+          {hookOutput ? (
+            <pre
+              aria-label={t('commit.hookOutputLabel')}
+              className="max-h-32 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground"
+            >
+              {hookOutput}
+            </pre>
+          ) : null}
+        </section>
+      </div>
+
+      {/* Right column: full-height DiffViewer or 3-way ConflictResolver */}
+      <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-3">
+        {selectedItem ? (
+          selectedItem.group === 'conflicted' ? (
+            <ConflictResolver repoId={repoId} path={selectedItem.entry.path} />
+          ) : (
+            <>
+              {diffQuery.isPending ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t('changes.diffLoading')}
+                </p>
+              ) : null}
+              {diffQuery.isError ? (
+                <p role="alert" className="text-sm text-danger">
+                  {t(diffErrorKey ?? 'changes.diffError')}
+                </p>
+              ) : null}
+              {diffQuery.isSuccess && effectiveSelectedFile && selectedFile ? (
+                <Suspense
+                  fallback={
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {t('diff.loading')}
+                    </p>
+                  }
+                >
+                  <DiffViewer
+                    file={effectiveSelectedFile}
+                    actions={
+                      selectedSide && canPartialPatch
+                        ? {
+                            mode: selectedSide === 'staged' ? 'unstage' : 'stage',
+                            disabled: stageMutation.isPending,
+                            onHunk: applyHunk,
+                            onLine: (hunkId, line) => applyLine(hunkId, line.id),
+                          }
+                        : undefined
+                    }
+                    onLoadFullDiff={
+                      selectedSide
+                        ? () => fullDiffMutation.mutate({ side: selectedSide, file: selectedFile })
+                        : undefined
+                    }
+                    loadingFullDiff={fullDiffMutation.isPending}
+                    fullDiffError={
+                      fullDiffMutation.isError ? t(fullDiffErrorKey ?? 'diff.loadFullError') : null
+                    }
+                  />
+                </Suspense>
+              ) : null}
+              {diffQuery.isSuccess && !selectedFile ? (
+                <p className="text-sm text-muted-foreground">{t('changes.fileNotFound')}</p>
+              ) : null}
+            </>
+          )
+        ) : statusQuery.isSuccess ? (
+          <p className="text-sm text-muted-foreground">{t('changes.clean')}</p>
+        ) : null}
+      </div>
 
       <ConfirmDialog
         open={discardTarget !== null}

@@ -47,7 +47,7 @@ describe('OperationBanner', () => {
     );
 
     expect(screen.getByText('Merge in progress')).toBeInTheDocument();
-    expect(screen.getByText('2 conflicts remaining')).toBeInTheDocument();
+    expect(screen.getByText('1. Resolve conflicts (2)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
 

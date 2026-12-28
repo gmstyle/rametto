@@ -262,8 +262,8 @@ describe('WorkingTreeChanges', () => {
     });
     renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
 
-    expect(await screen.findByText('No changes in the working tree.')).toBeInTheDocument();
-    expect(screen.getByText('Working tree clean')).toBeInTheDocument();
+    expect(await screen.findByText('Working tree clean')).toBeInTheDocument();
+    expect(screen.getAllByText('No changes in the working tree.').length).toBeGreaterThan(0);
   });
 
   it('localizes status and diff errors', async () => {

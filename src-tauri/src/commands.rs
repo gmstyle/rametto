@@ -11,17 +11,17 @@ use tauri_specta::Event as _;
 
 use crate::{
     dto::{
-        AddRemoteDto, AppSettingsDto, BackendDto, CherryPickRequestDto, CommitDiffDto,
-        CommitLogPageDto, CommitRequestDto, CommitSummaryDto, ConflictFileDto, CreateBranchDto,
-        CreateTagDto, DensityDto, DiffSideDto, EngineAvailabilityDto, EngineStatusDto,
-        FetchRequestDto, FileDiffDto, HistoryOperationResultDto, MergeRequestDto, PatchRequestDto,
-        PullRequestDto, PushRequestDto, RawPathDto, RebaseRequestDto, RecentRepositoryDto,
-        ReflogEntryDto, RemoteDto, RenameBranchDto, RenameRemoteDto, RepoChangeOrigin,
-        RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto, RepositoryStateDto,
-        RepositoryStatusDto, ResetRequestDto, ResolveConflictRequestDto, RevertRequestDto,
-        SearchPageDto, SessionDto, SessionTabDto, SetRemoteUrlDto, SetUpstreamDto, StashEntryDto,
-        StashPushDto, SyncPhaseDto, SyncProgressDto, SyncSummaryDto, ThemePreferenceDto,
-        UiLocaleDto, WorktreeDiffDto,
+        AddRemoteDto, AppSettingsDto, BackendDto, CherryPickRequestDto, ColorPaletteDto,
+        CommitDiffDto, CommitLogPageDto, CommitRequestDto, CommitSummaryDto, ConflictFileDto,
+        CreateBranchDto, CreateTagDto, DensityDto, DiffSideDto, EngineAvailabilityDto,
+        EngineStatusDto, FetchRequestDto, FileDiffDto, HistoryOperationResultDto, MergeRequestDto,
+        PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto, RebaseRequestDto,
+        RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto, RenameRemoteDto,
+        RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto,
+        RepositoryStateDto, RepositoryStatusDto, ResetRequestDto, ResolveConflictRequestDto,
+        RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto, SetRemoteUrlDto,
+        SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto, SyncProgressDto, SyncSummaryDto,
+        ThemePreferenceDto, UiLocaleDto, WorktreeDiffDto,
     },
     error::CommandError,
     persistence::{RecentRepository, SESSION_SCHEMA_VERSION, Session, SessionTab, Settings},
@@ -1144,8 +1144,9 @@ pub async fn save_app_settings(
     let locale = settings.locale.map(|value| value.as_str().to_owned());
     let theme = settings.theme.map(|value| value.as_str().to_owned());
     let density = settings.density.map(|value| value.as_str().to_owned());
+    let palette = settings.palette.map(|value| value.as_str().to_owned());
     let updated = state
-        .save_preferences_persisted(locale, theme, density)
+        .save_preferences_persisted(locale, theme, density, palette)
         .await;
     Ok(app_settings_dto(&updated))
 }
@@ -1416,6 +1417,7 @@ fn app_settings_dto(settings: &Settings) -> AppSettingsDto {
             .as_deref()
             .and_then(ThemePreferenceDto::parse),
         density: settings.density.as_deref().and_then(DensityDto::parse),
+        palette: settings.palette.as_deref().and_then(ColorPaletteDto::parse),
     }
 }
 
@@ -1591,12 +1593,14 @@ mod tests {
             locale: Some("it".to_owned()),
             theme: Some("sepia".to_owned()),
             density: Some("compact".to_owned()),
+            palette: Some("copper".to_owned()),
             ..Settings::default()
         };
         let dto = app_settings_dto(&settings);
         assert_eq!(dto.locale, Some(UiLocaleDto::It));
         assert_eq!(dto.theme, None);
         assert_eq!(dto.density, Some(DensityDto::Compact));
+        assert_eq!(dto.palette, Some(ColorPaletteDto::Copper));
     }
 
     #[test]

@@ -404,9 +404,12 @@ impl AppState {
         locale: Option<String>,
         theme: Option<String>,
         density: Option<String>,
+        palette: Option<String>,
     ) -> (Settings, Option<SettingsSnapshot>) {
         let mut inner = self.write_inner();
-        inner.settings.set_preferences(locale, theme, density);
+        inner
+            .settings
+            .set_preferences(locale, theme, density, palette);
         let snapshot = inner.settings_writable.then(|| SettingsSnapshot {
             path: self.settings_path.clone(),
             settings: inner.settings.clone(),
@@ -452,9 +455,10 @@ impl AppState {
         locale: Option<String>,
         theme: Option<String>,
         density: Option<String>,
+        palette: Option<String>,
     ) -> Settings {
         let _guard = self.settings_write_gate.lock().await;
-        let (settings, snapshot) = self.update_preferences(locale, theme, density);
+        let (settings, snapshot) = self.update_preferences(locale, theme, density, palette);
         if let Some(snapshot) = snapshot {
             self.write_settings_snapshot(snapshot).await;
         }
@@ -651,8 +655,12 @@ mod tests {
 
         let (state, diagnostic) = AppState::load(settings_file.clone());
         assert!(diagnostic.is_some());
-        let (settings, settings_snapshot) =
-            state.update_preferences(Some("it".to_owned()), Some("dark".to_owned()), None);
+        let (settings, settings_snapshot) = state.update_preferences(
+            Some("it".to_owned()),
+            Some("dark".to_owned()),
+            None,
+            Some("teal".to_owned()),
+        );
         assert_eq!(settings.locale.as_deref(), Some("it"));
         assert!(settings_snapshot.is_none());
         let (session, session_snapshot) = state.update_session(Session {

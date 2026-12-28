@@ -207,7 +207,8 @@ describe('RefsSidebar local write flows', () => {
       expect(screen.queryByRole('dialog', { name: 'Create branch' })).not.toBeInTheDocument(),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Rename feature' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename feature' }));
     dialog = screen.getByRole('dialog', { name: 'Rename branch' });
     const nameInput = within(dialog).getByLabelText('Branch name');
     expect(nameInput).toHaveValue('feature');
@@ -221,10 +222,12 @@ describe('RefsSidebar local write flows', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Checkout feature' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Checkout feature' }));
     await waitFor(() => expect(checkoutBranch).toHaveBeenCalledWith('repo-1', 'feature'));
 
-    await user.click(screen.getByRole('button', { name: 'Delete branch feature' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete branch feature' }));
     dialog = screen.getByRole('dialog', { name: 'Delete branch?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete branch' }));
     await waitFor(() => expect(deleteBranch).toHaveBeenCalledWith('repo-1', 'feature'));
@@ -242,7 +245,8 @@ describe('RefsSidebar local write flows', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Delete tag v1.0' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for v1.0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete tag v1.0' }));
     dialog = screen.getByRole('dialog', { name: 'Delete tag?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete tag' }));
     await waitFor(() => expect(deleteTag).toHaveBeenCalledWith('repo-1', 'v1.0'));
@@ -259,12 +263,15 @@ describe('RefsSidebar local write flows', () => {
     );
 
     expect(await screen.findByText('WIP on main')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Apply stash 0' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for WIP on main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apply stash 0' }));
     await waitFor(() => expect(stashApply).toHaveBeenCalledWith('repo-1', 0));
-    await user.click(screen.getByRole('button', { name: 'Pop stash 0' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for WIP on main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Pop stash 0' }));
     await waitFor(() => expect(stashPop).toHaveBeenCalledWith('repo-1', 0));
 
-    await user.click(screen.getByRole('button', { name: 'Drop stash 0' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for WIP on main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Drop stash 0' }));
     let dialog = screen.getByRole('dialog', { name: 'Drop stash?' });
     await user.click(within(dialog).getByRole('button', { name: 'Drop stash' }));
     await waitFor(() => expect(stashDrop).toHaveBeenCalledWith('repo-1', 0));
@@ -291,8 +298,9 @@ describe('RefsSidebar local write flows', () => {
     renderWithQueryClient(
       <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
     );
-    await screen.findByRole('button', { name: 'Delete branch feature' });
-    await user.click(screen.getByRole('button', { name: 'Delete branch feature' }));
+    await screen.findByRole('button', { name: 'Actions for feature' });
+    await user.click(screen.getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete branch feature' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete branch?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete branch' }));
     expect(
@@ -315,14 +323,16 @@ describe('RefsSidebar local write flows', () => {
       />,
     );
 
-    const mergeButton = await screen.findByRole('button', { name: 'Merge feature' });
-    await user.click(mergeButton);
+    const actionsButton = await screen.findByRole('button', { name: 'Actions for feature' });
+    await user.click(actionsButton);
+    await user.click(await screen.findByRole('menuitem', { name: 'Merge feature' }));
     const mergeDialog = screen.getByRole('dialog', { name: 'Merge into current branch' });
     await user.selectOptions(within(mergeDialog).getByRole('combobox'), 'noFastForward');
     await user.click(within(mergeDialog).getByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(onMergeRef).toHaveBeenCalledWith('feature', 'noFastForward', null));
 
-    await user.click(screen.getByRole('button', { name: 'Rebase onto feature' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rebase onto feature' }));
     const rebaseDialog = screen.getByRole('dialog', { name: 'Rebase current branch?' });
     await user.click(within(rebaseDialog).getByRole('button', { name: 'Rebase' }));
     await waitFor(() => expect(onRebaseOnto).toHaveBeenCalledWith('feature'));

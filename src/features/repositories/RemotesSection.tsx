@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import type { RemoteDto_Serialize } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
@@ -117,92 +118,95 @@ export function RemotesSection({ repoId, onFetchRemote }: RemotesSectionProps) {
       ) : null}
 
       {remotesQuery.isSuccess && remotes.length > 0 ? (
-        <ul className="mt-1.5 space-y-1">
-          {remotes.map((remote) => (
-            <li
-              key={remote.name}
-              className="rounded-md border border-border/70 px-2 py-1.5 text-xs"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="truncate font-semibold">{remote.name}</span>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  {onFetchRemote ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-6"
-                      aria-label={t('remotes.fetchRemote', { name: remote.name })}
-                      title={t('remotes.fetchRemote', { name: remote.name })}
-                      onClick={() => onFetchRemote(remote.name)}
-                    >
-                      <RefreshCw aria-hidden className="size-3" />
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    aria-label={t('remotes.editUrl', { name: remote.name })}
-                    title={t('remotes.editUrl', { name: remote.name })}
-                    onClick={() => {
-                      mutation.reset();
-                      setDialog({
-                        mode: 'url',
-                        name: remote.name,
-                        url: remote.fetchUrl,
-                        push: false,
-                      });
-                    }}
-                  >
-                    <Pencil aria-hidden className="size-3" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    aria-label={t('remotes.removeRemote', { name: remote.name })}
-                    title={t('remotes.removeRemote', { name: remote.name })}
-                    onClick={() => {
-                      mutation.reset();
-                      setRemoveTarget(remote);
-                    }}
-                  >
-                    <Trash2 aria-hidden className="size-3" />
-                  </Button>
-                </div>
-              </div>
-              <p
-                className="mt-0.5 truncate font-mono text-[0.6875rem] text-muted-foreground"
-                title={remote.fetchUrl}
-              >
-                {remote.fetchUrl}
-              </p>
-              {remote.pushUrl ? (
-                <p
-                  className="truncate font-mono text-[0.6875rem] text-muted-foreground"
-                  title={remote.pushUrl}
-                >
-                  {t('remotes.pushUrlPrefix')} {remote.pushUrl}
-                </p>
-              ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="mt-1 h-5 px-1 text-[0.6875rem] text-muted-foreground"
-                aria-label={t('remotes.renameRemote', { name: remote.name })}
-                onClick={() => {
+        <ul className="mt-1 space-y-0.5">
+          {remotes.map((remote) => {
+            const remoteMenu: MenuEntry[] = [
+              ...(onFetchRemote
+                ? [
+                    {
+                      kind: 'item' as const,
+                      key: 'fetch',
+                      label: t('remotes.fetchRemote', { name: remote.name }),
+                      onSelect: () => onFetchRemote(remote.name),
+                    },
+                  ]
+                : []),
+              {
+                kind: 'item',
+                key: 'url',
+                label: t('remotes.editUrl', { name: remote.name }),
+                onSelect: () => {
+                  mutation.reset();
+                  setDialog({
+                    mode: 'url',
+                    name: remote.name,
+                    url: remote.fetchUrl,
+                    push: false,
+                  });
+                },
+              },
+              {
+                kind: 'item',
+                key: 'rename',
+                label: t('remotes.renameRemote', { name: remote.name }),
+                onSelect: () => {
                   mutation.reset();
                   setDialog({ mode: 'rename', oldName: remote.name, name: remote.name });
-                }}
-              >
-                {t('remotes.renameShort')}
-              </Button>
-            </li>
-          ))}
+                },
+              },
+              { kind: 'separator', key: 'sep' },
+              {
+                kind: 'item',
+                key: 'remove',
+                label: t('remotes.removeRemote', { name: remote.name }),
+                destructive: true,
+                onSelect: () => {
+                  mutation.reset();
+                  setRemoveTarget(remote);
+                },
+              },
+            ];
+            return (
+              <li key={remote.name}>
+                <RowContextMenu items={remoteMenu}>
+                  <div className="group flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-surface-muted">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{remote.name}</p>
+                      <p
+                        className="truncate font-mono text-[0.6875rem] text-muted-foreground"
+                        title={remote.fetchUrl}
+                      >
+                        {remote.fetchUrl}
+                      </p>
+                      {remote.pushUrl ? (
+                        <p
+                          className="truncate font-mono text-[0.6875rem] text-muted-foreground"
+                          title={remote.pushUrl}
+                        >
+                          {t('remotes.pushUrlPrefix')} {remote.pushUrl}
+                        </p>
+                      ) : null}
+                    </div>
+                    <ActionMenu
+                      trigger={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                          aria-label={t('refs.actionsFor', { name: remote.name })}
+                          title={t('refs.actionsFor', { name: remote.name })}
+                        >
+                          <MoreHorizontal aria-hidden className="size-3.5" />
+                        </Button>
+                      }
+                      items={remoteMenu}
+                    />
+                  </div>
+                </RowContextMenu>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 
