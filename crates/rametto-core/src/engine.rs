@@ -2,9 +2,10 @@ use std::fmt;
 use std::path::Path;
 
 use crate::{
-    CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide, Git2Engine, GitCliEngine,
-    HeadInfo, LogPage, LogQuery, RawPath, RefInfo, RepositoryInfo, RepositoryState, StashEntry,
-    StashPushRequest, StatusReport, WorktreeDiff,
+    CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide, FetchRequest, Git2Engine,
+    GitCliEngine, HeadInfo, LogPage, LogQuery, PullRequest, PushRequest, RawPath, RefInfo,
+    RemoteInfo, RepositoryInfo, RepositoryState, StashEntry, StashPushRequest, StatusReport,
+    SyncProgress, SyncSummary, WorktreeDiff,
 };
 
 /// Identifies a Git engine backend.
@@ -146,6 +147,33 @@ pub enum EngineError {
     /// The stash stack is empty or there is nothing to stash.
     #[error("nothing to stash")]
     StashEmpty,
+    /// Remote authentication failed.
+    #[error("authentication failed: {0}")]
+    AuthenticationFailed(String),
+    /// A network or transport failure occurred while contacting a remote.
+    #[error("network error: {0}")]
+    NetworkError(String),
+    /// Push or pull was rejected because history diverged (non-fast-forward).
+    #[error("non-fast-forward update rejected: {0}")]
+    NonFastForward(String),
+    /// The requested remote does not exist.
+    #[error("remote not found: {0}")]
+    RemoteNotFound(String),
+    /// A remote with this name already exists.
+    #[error("remote already exists: {0}")]
+    RemoteExists(String),
+    /// The supplied remote name is not valid.
+    #[error("invalid remote name: {0}")]
+    InvalidRemoteName(String),
+    /// The supplied remote URL is not valid.
+    #[error("invalid remote url: {0}")]
+    InvalidRemoteUrl(String),
+    /// The current branch has no configured upstream tracking branch.
+    #[error("no upstream branch configured: {0}")]
+    NoUpstream(String),
+    /// The operation was cancelled by the user.
+    #[error("operation cancelled")]
+    Cancelled,
     /// An operating-system operation failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -377,6 +405,106 @@ pub trait GitEngine: Send + Sync {
     ///
     /// Returns an engine error when the stash cannot be dropped.
     fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError>;
+    /// Lists configured Git remotes sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when remotes cannot be read.
+    fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError>;
+    /// Adds a new remote with the given name and URL.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidRemoteName`],
+    /// [`EngineError::InvalidRemoteUrl`], [`EngineError::RemoteExists`] or an
+    /// engine error on failure.
+    fn add_remote(&self, repository: &Path, name: &str, url: &str) -> Result<(), EngineError>;
+    /// Renames an existing remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidRemoteName`],
+    /// [`EngineError::RemoteNotFound`], [`EngineError::RemoteExists`] or an
+    /// engine error on failure.
+    fn rename_remote(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError>;
+    /// Removes an existing remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::RemoteNotFound`] or an engine error on failure.
+    fn remove_remote(&self, repository: &Path, name: &str) -> Result<(), EngineError>;
+    /// Updates the fetch or push URL of an existing remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::RemoteNotFound`],
+    /// [`EngineError::InvalidRemoteUrl`] or an engine error on failure.
+    fn set_remote_url(
+        &self,
+        repository: &Path,
+        name: &str,
+        url: &str,
+        push: bool,
+    ) -> Result<(), EngineError>;
+    /// Sets or clears the upstream tracking branch for a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`],
+    /// [`EngineError::ReferenceNotFound`] or an engine error on failure.
+    fn set_upstream(
+        &self,
+        repository: &Path,
+        branch: &str,
+        upstream: Option<&str>,
+    ) -> Result<(), EngineError>;
+    /// Fetches objects and references from one or all remotes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without network
+    /// support, [`EngineError::Cancelled`] when cancelled, or a classified
+    /// sync error.
+    fn fetch(
+        &self,
+        repository: &Path,
+        request: &FetchRequest,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError>;
+    /// Pulls changes into the current branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without network
+    /// support, [`EngineError::Cancelled`] when cancelled, or a classified
+    /// sync error.
+    fn pull(
+        &self,
+        repository: &Path,
+        request: &PullRequest,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError>;
+    /// Pushes a local branch (and optionally tags) to a remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Unsupported`] on backends without network
+    /// support, [`EngineError::Cancelled`] when cancelled, or a classified
+    /// sync error.
+    fn push(
+        &self,
+        repository: &Path,
+        request: &PushRequest,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError>;
 }
 
 /// Availability of the built-in engines for the current runtime.

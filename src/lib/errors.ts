@@ -25,6 +25,15 @@ const errorMessageKeys = {
   reference_exists: 'errors.referenceExists',
   checkout_conflict: 'errors.checkoutConflict',
   stash_empty: 'errors.stashEmpty',
+  authentication_failed: 'errors.authenticationFailed',
+  network_error: 'errors.networkError',
+  non_fast_forward: 'errors.nonFastForward',
+  remote_not_found: 'errors.remoteNotFound',
+  remote_exists: 'errors.remoteExists',
+  invalid_remote_name: 'errors.invalidRemoteName',
+  invalid_remote_url: 'errors.invalidRemoteUrl',
+  no_upstream: 'errors.noUpstream',
+  cancelled: 'errors.cancelled',
 } as const satisfies Record<CommandErrorCode, string>;
 
 /** Localized catalog key for a known backend error code. */
@@ -38,7 +47,9 @@ export type CommandMessageKey =
   | 'staging.error'
   | 'commit.error'
   | 'refs.actionError'
-  | 'stashes.error';
+  | 'stashes.error'
+  | 'remotes.error'
+  | 'sync.error';
 
 /** Error thrown by frontend adapters when a Tauri command returns a typed error. */
 export class BackendCommandError extends Error {

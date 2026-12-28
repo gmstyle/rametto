@@ -14,12 +14,14 @@ use crate::log::assign_lane;
 use crate::path::os_string_from_bytes;
 use crate::refs::{validate_branch_name, validate_tag_name};
 use crate::repository::detect_operation;
+use crate::sync::{validate_remote_name, validate_remote_url};
 use crate::util::{resolve_common_git_dir, short_oid, validate_oid, worktree_state_token};
 use crate::{
-    BackendKind, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffLimits, DiffSide,
-    EngineAvailability, EngineCapabilities, EngineError, FileChangeKind, FileDiff, GitEngine,
-    HeadInfo, HeadTarget, LogPage, LogQuery, LogRow, RawPath, RefInfo, RefKind, RepositoryInfo,
-    RepositoryState, StashEntry, StashPushRequest, StatusEntry, StatusReport, WorktreeDiff,
+    BackendKind, BranchTracking, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffLimits,
+    DiffSide, EngineAvailability, EngineCapabilities, EngineError, FetchRequest, FileChangeKind,
+    FileDiff, GitEngine, HeadInfo, HeadTarget, LogPage, LogQuery, LogRow, PullRequest, PushRequest,
+    RawPath, RefInfo, RefKind, RemoteInfo, RepositoryInfo, RepositoryState, StashEntry,
+    StashPushRequest, StatusEntry, StatusReport, SyncProgress, SyncSummary, WorktreeDiff,
 };
 
 /// Primary in-process Git backend backed by libgit2.
@@ -96,9 +98,11 @@ impl GitEngine for Git2Engine {
     fn repository_state(&self, repository: &Path) -> Result<RepositoryState, EngineError> {
         let repo = Repository::open(repository).map_err(map_open_error)?;
         let head = head_info_from_repo(&repo)?;
+        let tracking = compute_branch_tracking(&repo, &head);
         Ok(RepositoryState {
             head,
             operation: detect_operation(repo.path()),
+            tracking,
         })
     }
 
@@ -939,6 +943,214 @@ impl GitEngine for Git2Engine {
         repo.stash_drop(index as usize).map_err(map_git2)?;
         Ok(())
     }
+
+    fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let names = repo.remotes().map_err(map_git2)?;
+        let mut remotes = Vec::new();
+        for name in names.iter().flatten() {
+            let remote = repo.find_remote(name).map_err(map_git2)?;
+            let fetch_url = remote.url().unwrap_or_default().to_owned();
+            let push_url = remote
+                .pushurl()
+                .ok()
+                .flatten()
+                .filter(|url| *url != fetch_url.as_str())
+                .map(str::to_owned);
+            remotes.push(RemoteInfo {
+                name: name.to_owned(),
+                fetch_url,
+                push_url,
+            });
+        }
+        remotes.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(remotes)
+    }
+
+    fn add_remote(&self, repository: &Path, name: &str, url: &str) -> Result<(), EngineError> {
+        validate_remote_name(name)?;
+        validate_remote_url(url)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_remote(name).is_ok() {
+            return Err(EngineError::RemoteExists(name.to_owned()));
+        }
+        let _ = repo.remote(name, url).map_err(|error| {
+            if error.code() == ErrorCode::Exists {
+                EngineError::RemoteExists(name.to_owned())
+            } else {
+                map_git2(error)
+            }
+        })?;
+        Ok(())
+    }
+
+    fn rename_remote(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        validate_remote_name(old_name)?;
+        validate_remote_name(new_name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_remote(old_name).is_err() {
+            return Err(EngineError::RemoteNotFound(old_name.to_owned()));
+        }
+        if old_name == new_name {
+            return Ok(());
+        }
+        if repo.find_remote(new_name).is_ok() {
+            return Err(EngineError::RemoteExists(new_name.to_owned()));
+        }
+        let _ = repo
+            .remote_rename(old_name, new_name)
+            .map_err(|error| match error.code() {
+                ErrorCode::NotFound => EngineError::RemoteNotFound(old_name.to_owned()),
+                ErrorCode::Exists => EngineError::RemoteExists(new_name.to_owned()),
+                _ => map_git2(error),
+            })?;
+        Ok(())
+    }
+
+    fn remove_remote(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        validate_remote_name(name)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_remote(name).is_err() {
+            return Err(EngineError::RemoteNotFound(name.to_owned()));
+        }
+        repo.remote_delete(name).map_err(|error| {
+            if error.code() == ErrorCode::NotFound {
+                EngineError::RemoteNotFound(name.to_owned())
+            } else {
+                map_git2(error)
+            }
+        })?;
+        Ok(())
+    }
+
+    fn set_remote_url(
+        &self,
+        repository: &Path,
+        name: &str,
+        url: &str,
+        push: bool,
+    ) -> Result<(), EngineError> {
+        validate_remote_name(name)?;
+        validate_remote_url(url)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if repo.find_remote(name).is_err() {
+            return Err(EngineError::RemoteNotFound(name.to_owned()));
+        }
+        let result = if push {
+            repo.remote_set_pushurl(name, Some(url))
+        } else {
+            repo.remote_set_url(name, url)
+        };
+        result.map_err(|error| {
+            if error.code() == ErrorCode::NotFound {
+                EngineError::RemoteNotFound(name.to_owned())
+            } else {
+                map_git2(error)
+            }
+        })?;
+        Ok(())
+    }
+
+    fn set_upstream(
+        &self,
+        repository: &Path,
+        branch: &str,
+        upstream: Option<&str>,
+    ) -> Result<(), EngineError> {
+        validate_branch_name(branch)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let mut local = repo
+            .find_branch(branch, BranchType::Local)
+            .map_err(|error| map_branch_error(error, branch))?;
+        if let Some(target) = upstream {
+            let trimmed = target.trim();
+            if trimmed.is_empty() {
+                return Err(EngineError::InvalidReferenceName(target.to_owned()));
+            }
+            let exists = repo.find_branch(trimmed, BranchType::Remote).is_ok()
+                || repo.find_branch(trimmed, BranchType::Local).is_ok();
+            if !exists {
+                return Err(EngineError::ReferenceNotFound(trimmed.to_owned()));
+            }
+            local.set_upstream(Some(trimmed)).map_err(map_git2)?;
+        } else {
+            local.set_upstream(None).map_err(map_git2)?;
+        }
+        Ok(())
+    }
+
+    fn fetch(
+        &self,
+        _repository: &Path,
+        _request: &FetchRequest,
+        _cancel: &AtomicBool,
+        _on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        Err(EngineError::Unsupported(
+            "network synchronization requires the Git CLI backend".to_owned(),
+        ))
+    }
+
+    fn pull(
+        &self,
+        _repository: &Path,
+        _request: &PullRequest,
+        _cancel: &AtomicBool,
+        _on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        Err(EngineError::Unsupported(
+            "network synchronization requires the Git CLI backend".to_owned(),
+        ))
+    }
+
+    fn push(
+        &self,
+        _repository: &Path,
+        _request: &PushRequest,
+        _cancel: &AtomicBool,
+        _on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        Err(EngineError::Unsupported(
+            "network synchronization requires the Git CLI backend".to_owned(),
+        ))
+    }
+}
+
+fn compute_branch_tracking(repo: &Repository, head: &HeadInfo) -> Option<BranchTracking> {
+    let HeadTarget::Branch { name } = &head.target else {
+        return None;
+    };
+    let local_oid_str = head.oid.as_deref()?;
+    let local_oid = Oid::from_str(local_oid_str).ok()?;
+    let local_branch = repo.find_branch(name, BranchType::Local).ok()?;
+    let upstream_branch = local_branch.upstream().ok()?;
+    let upstream_name = upstream_branch.name().ok()?.to_owned();
+    let upstream_oid = upstream_branch.get().peel_to_commit().ok()?.id();
+    let (ahead, behind) = repo.graph_ahead_behind(local_oid, upstream_oid).ok()?;
+    let full_ref = format!("refs/heads/{name}");
+    let remote = repo
+        .branch_upstream_remote(&full_ref)
+        .ok()
+        .and_then(|buf| buf.as_str().ok().map(str::to_owned))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            upstream_name
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        });
+    Some(BranchTracking {
+        upstream: upstream_name,
+        remote,
+        ahead: u32::try_from(ahead).unwrap_or(u32::MAX),
+        behind: u32::try_from(behind).unwrap_or(u32::MAX),
+    })
 }
 
 fn update_head_to_commit(repo: &Repository, oid: Oid, reflog: &str) -> Result<(), EngineError> {

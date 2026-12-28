@@ -26,6 +26,7 @@ import {
   stashPush,
 } from './api';
 import { useRepositoryRefs, useRepositoryStashes } from './queries';
+import { RemotesSection } from './RemotesSection';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 
 interface RefsSidebarProps {
@@ -35,6 +36,8 @@ interface RefsSidebarProps {
   selectedCommitOid: string | null;
   /** Selects the commit a reference resolves to. */
   onSelectCommit: (oid: string) => void;
+  /** Optional callback to fetch a specific remote. */
+  onFetchRemote?: (remoteName: string) => void;
 }
 
 const groupOrder: readonly RefKindDto[] = ['localBranch', 'remoteBranch', 'tag', 'other'];
@@ -138,7 +141,12 @@ function executeRefAction(repoId: string, action: RefAction): Promise<unknown> {
 }
 
 /** Searchable references and stash pane with local branch, tag and stash actions. */
-export function RefsSidebar({ repoId, selectedCommitOid, onSelectCommit }: RefsSidebarProps) {
+export function RefsSidebar({
+  repoId,
+  selectedCommitOid,
+  onSelectCommit,
+  onFetchRemote,
+}: RefsSidebarProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
@@ -528,6 +536,8 @@ export function RefsSidebar({ repoId, selectedCommitOid, onSelectCommit }: RefsS
             </ul>
           ) : null}
         </section>
+
+        <RemotesSection repoId={repoId} onFetchRemote={onFetchRemote} />
       </div>
 
       <Dialog

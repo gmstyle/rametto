@@ -22,11 +22,17 @@ vi.mock('@/lib/bindings', () => ({
     stashApply: vi.fn(),
     stashPop: vi.fn(),
     stashDrop: vi.fn(),
+    repositoryRemotes: vi.fn(),
+    addRemote: vi.fn(),
+    renameRemote: vi.fn(),
+    removeRemote: vi.fn(),
+    setRemoteUrl: vi.fn(),
   },
 }));
 
 const repositoryRefs = vi.mocked(commands.repositoryRefs);
 const stashList = vi.mocked(commands.stashList);
+const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const createBranch = vi.mocked(commands.createBranch);
 const renameBranch = vi.mocked(commands.renameBranch);
 const deleteBranch = vi.mocked(commands.deleteBranch);
@@ -56,6 +62,7 @@ describe('RefsSidebar', () => {
     vi.clearAllMocks();
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
     deleteBranch.mockResolvedValue({ status: 'ok', data: null });
@@ -166,6 +173,7 @@ describe('RefsSidebar local write flows', () => {
     vi.clearAllMocks();
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
     deleteBranch.mockResolvedValue({ status: 'ok', data: null });

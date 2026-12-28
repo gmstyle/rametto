@@ -1,10 +1,11 @@
 use base64::Engine as _;
 use rametto_core::{
-    ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffHunk, DiffLine, DiffLineKind,
-    DiffSide, EngineError, FileChangeKind, FileDiff, GraphGeometry, HeadInfo, HeadTarget, LogPage,
-    LogRow, PatchRequest, RawPath, RefInfo, RefKind, RepositoryOperation, RepositoryState,
-    SearchPage, SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusEntry,
-    StatusReport, StatusSummary, WorktreeDiff,
+    BranchTracking, ChangeKind, CommitDiff, CommitRequest, CommitSummary, DiffHunk, DiffLine,
+    DiffLineKind, DiffSide, EngineError, FetchRequest, FileChangeKind, FileDiff, GraphGeometry,
+    HeadInfo, HeadTarget, LogPage, LogRow, PatchRequest, PullRequest, PullStrategy, PushRequest,
+    RawPath, RefInfo, RefKind, RemoteInfo, RepositoryOperation, RepositoryState, SearchPage,
+    SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport,
+    StatusSummary, SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -167,7 +168,32 @@ impl From<RepositoryOperation> for RepositoryOperationDto {
     }
 }
 
-/// Snapshot of repository `HEAD` and operation state.
+/// Upstream tracking state for the current branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchTrackingDto {
+    /// Upstream branch name, for example `origin/main`.
+    pub upstream: String,
+    /// Remote name owning the upstream branch.
+    pub remote: String,
+    /// Commits ahead of upstream.
+    pub ahead: u32,
+    /// Commits behind upstream.
+    pub behind: u32,
+}
+
+impl From<BranchTracking> for BranchTrackingDto {
+    fn from(tracking: BranchTracking) -> Self {
+        Self {
+            upstream: tracking.upstream,
+            remote: tracking.remote,
+            ahead: tracking.ahead,
+            behind: tracking.behind,
+        }
+    }
+}
+
+/// Snapshot of repository `HEAD`, upstream tracking and operation state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryStateDto {
@@ -175,6 +201,8 @@ pub struct RepositoryStateDto {
     pub head: HeadDto,
     /// In-progress operation, when present.
     pub operation: Option<RepositoryOperationDto>,
+    /// Upstream tracking state for the current branch, when configured.
+    pub tracking: Option<BranchTrackingDto>,
 }
 
 impl From<RepositoryState> for RepositoryStateDto {
@@ -182,6 +210,7 @@ impl From<RepositoryState> for RepositoryStateDto {
         Self {
             head: HeadDto::from(state.head),
             operation: state.operation.map(RepositoryOperationDto::from),
+            tracking: state.tracking.map(BranchTrackingDto::from),
         }
     }
 }
@@ -927,6 +956,256 @@ impl From<SearchPage> for SearchPageDto {
     }
 }
 
+/// Configured Git remote metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDto {
+    /// Remote short name.
+    pub name: String,
+    /// Configured fetch URL.
+    pub fetch_url: String,
+    /// Distinct push URL, when configured.
+    pub push_url: Option<String>,
+}
+
+impl From<RemoteInfo> for RemoteDto {
+    fn from(info: RemoteInfo) -> Self {
+        Self {
+            name: info.name,
+            fetch_url: info.fetch_url,
+            push_url: info.push_url,
+        }
+    }
+}
+
+/// Request to add a new Git remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRemoteDto {
+    /// Remote name.
+    pub name: String,
+    /// Remote URL or local path.
+    pub url: String,
+}
+
+/// Request to rename an existing remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameRemoteDto {
+    /// Existing remote name.
+    pub old_name: String,
+    /// New remote name.
+    pub new_name: String,
+}
+
+/// Request to update a remote fetch or push URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SetRemoteUrlDto {
+    /// Remote name.
+    pub name: String,
+    /// New URL or local path.
+    pub url: String,
+    /// Whether to update the push URL instead of the fetch URL.
+    pub push: bool,
+}
+
+/// Request to set or clear upstream tracking for a local branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SetUpstreamDto {
+    /// Local branch name.
+    pub branch: String,
+    /// Upstream branch name, or `None` to unset.
+    pub upstream: Option<String>,
+}
+
+/// Request to fetch from one or all remotes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchRequestDto {
+    /// Specific remote name, or `None` for all remotes.
+    pub remote: Option<String>,
+    /// Whether to prune deleted remote-tracking branches.
+    pub prune: bool,
+    /// Whether to fetch tags.
+    pub tags: bool,
+}
+
+impl From<FetchRequestDto> for FetchRequest {
+    fn from(request: FetchRequestDto) -> Self {
+        Self {
+            remote: request.remote,
+            prune: request.prune,
+            tags: request.tags,
+        }
+    }
+}
+
+/// Integration strategy for `pull`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PullStrategyDto {
+    /// Fast-forward only.
+    FastForwardOnly,
+    /// Merge upstream commits.
+    Merge,
+    /// Rebase local commits onto upstream.
+    Rebase,
+}
+
+impl From<PullStrategyDto> for PullStrategy {
+    fn from(strategy: PullStrategyDto) -> Self {
+        match strategy {
+            PullStrategyDto::FastForwardOnly => Self::FastForwardOnly,
+            PullStrategyDto::Merge => Self::Merge,
+            PullStrategyDto::Rebase => Self::Rebase,
+        }
+    }
+}
+
+/// Request to pull changes into the current branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDto {
+    /// Explicit remote name, or `None` for upstream.
+    pub remote: Option<String>,
+    /// Explicit remote branch name, or `None` for upstream.
+    pub branch: Option<String>,
+    /// Integration strategy.
+    pub strategy: PullStrategyDto,
+}
+
+impl From<PullRequestDto> for PullRequest {
+    fn from(request: PullRequestDto) -> Self {
+        Self {
+            remote: request.remote,
+            branch: request.branch,
+            strategy: PullStrategy::from(request.strategy),
+        }
+    }
+}
+
+/// Request to push a local branch to a remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PushRequestDto {
+    /// Explicit remote name, or `None` for upstream.
+    pub remote: Option<String>,
+    /// Explicit local branch name, or `None` for checked-out branch.
+    pub branch: Option<String>,
+    /// Whether to set upstream tracking.
+    pub set_upstream: bool,
+    /// Whether to pass `--force-with-lease`.
+    pub force_with_lease: bool,
+    /// Whether to push tags.
+    pub tags: bool,
+}
+
+impl From<PushRequestDto> for PushRequest {
+    fn from(request: PushRequestDto) -> Self {
+        Self {
+            remote: request.remote,
+            branch: request.branch,
+            set_upstream: request.set_upstream,
+            force_with_lease: request.force_with_lease,
+            tags: request.tags,
+        }
+    }
+}
+
+/// Coarse sync progress phase exposed over IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncPhaseDto {
+    /// Command is starting.
+    Starting,
+    /// Enumerating or counting objects.
+    Counting,
+    /// Compressing objects.
+    Compressing,
+    /// Receiving or unpacking objects.
+    Receiving,
+    /// Resolving deltas.
+    Resolving,
+    /// Writing objects to the remote.
+    Writing,
+    /// Updating refs.
+    UpdatingRefs,
+    /// Operation finished successfully.
+    Done,
+}
+
+impl From<SyncPhase> for SyncPhaseDto {
+    fn from(phase: SyncPhase) -> Self {
+        match phase {
+            SyncPhase::Starting => Self::Starting,
+            SyncPhase::Counting => Self::Counting,
+            SyncPhase::Compressing => Self::Compressing,
+            SyncPhase::Receiving => Self::Receiving,
+            SyncPhase::Resolving => Self::Resolving,
+            SyncPhase::Writing => Self::Writing,
+            SyncPhase::UpdatingRefs => Self::UpdatingRefs,
+            SyncPhase::Done => Self::Done,
+        }
+    }
+}
+
+/// Progress event streamed over a Tauri `Channel` during sync jobs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProgressDto {
+    /// Job identifier accepted by `cancel_job`.
+    pub job_id: String,
+    /// Active phase.
+    pub phase: SyncPhaseDto,
+    /// Redacted status message.
+    pub message: String,
+    /// Current item count when available.
+    pub current: Option<u32>,
+    /// Total item count when available.
+    pub total: Option<u32>,
+    /// Completion percentage (0..=100) when available.
+    pub percent: Option<u8>,
+}
+
+impl SyncProgressDto {
+    /// Builds a progress DTO bound to `job_id`.
+    #[must_use]
+    pub fn from_core(job_id: &str, progress: SyncProgress) -> Self {
+        Self {
+            job_id: job_id.to_owned(),
+            phase: SyncPhaseDto::from(progress.phase),
+            message: progress.message,
+            current: progress.current,
+            total: progress.total,
+            percent: progress.percent,
+        }
+    }
+}
+
+/// Summary returned when a fetch, pull or push finishes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncSummaryDto {
+    /// Remote targeted by the operation, when single-remote.
+    pub remote: Option<String>,
+    /// Number of updated refs (best effort).
+    pub updated_refs: u32,
+    /// Redacted summary message.
+    pub message: String,
+}
+
+impl From<SyncSummary> for SyncSummaryDto {
+    fn from(summary: SyncSummary) -> Self {
+        Self {
+            remote: summary.remote,
+            updated_refs: summary.updated_refs,
+            message: summary.message,
+        }
+    }
+}
+
 /// UI locale preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1229,5 +1508,52 @@ mod tests {
         let dto = LogRowDto::from(row);
         assert_eq!(dto.graph.lane_count, 3);
         assert_eq!(dto.graph.parent_lanes, vec![0, 2]);
+    }
+
+    #[test]
+    fn sync_dtos_serialize_camel_case_shape() {
+        let state = RepositoryStateDto::from(RepositoryState {
+            head: HeadInfo {
+                oid: Some("abc".to_owned()),
+                target: HeadTarget::Branch {
+                    name: "main".to_owned(),
+                },
+            },
+            operation: None,
+            tracking: Some(BranchTracking {
+                upstream: "origin/main".to_owned(),
+                remote: "origin".to_owned(),
+                ahead: 2,
+                behind: 1,
+            }),
+        });
+        let json = serde_json::to_value(&state).expect("serialize state");
+        assert_eq!(json["tracking"]["upstream"], "origin/main");
+        assert_eq!(json["tracking"]["ahead"], 2);
+        assert_eq!(json["tracking"]["behind"], 1);
+
+        let remote = RemoteDto::from(RemoteInfo {
+            name: "origin".to_owned(),
+            fetch_url: "https://example.com/r.git".to_owned(),
+            push_url: None,
+        });
+        let remote_json = serde_json::to_value(&remote).expect("serialize remote");
+        assert_eq!(remote_json["fetchUrl"], "https://example.com/r.git");
+        assert!(remote_json["pushUrl"].is_null());
+
+        let progress = SyncProgressDto::from_core(
+            "job-1",
+            SyncProgress {
+                phase: SyncPhase::Receiving,
+                message: "Receiving objects: 50% (1/2)".to_owned(),
+                current: Some(1),
+                total: Some(2),
+                percent: Some(50),
+            },
+        );
+        let progress_json = serde_json::to_value(&progress).expect("serialize progress");
+        assert_eq!(progress_json["jobId"], "job-1");
+        assert_eq!(progress_json["phase"], "receiving");
+        assert_eq!(progress_json["percent"], 50);
     }
 }

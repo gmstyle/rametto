@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
@@ -194,6 +194,11 @@ struct AppInner {
     next_repository_number: u64,
 }
 
+struct ActiveJob {
+    repo_id: String,
+    cancel: Arc<AtomicBool>,
+}
+
 /// Application state managed by Tauri.
 pub struct AppState {
     service: RepositoryService,
@@ -203,6 +208,8 @@ pub struct AppState {
     settings_write_gate: AsyncMutex<()>,
     session_write_gate: AsyncMutex<()>,
     watchers: Mutex<HashMap<String, RepositoryWatcher>>,
+    jobs: Mutex<HashMap<String, ActiveJob>>,
+    next_job_number: AtomicU64,
 }
 
 impl AppState {
@@ -258,6 +265,8 @@ impl AppState {
             settings_write_gate: AsyncMutex::new(()),
             session_write_gate: AsyncMutex::new(()),
             watchers: Mutex::new(HashMap::new()),
+            jobs: Mutex::new(HashMap::new()),
+            next_job_number: AtomicU64::new(0),
         }
     }
 
@@ -303,9 +312,67 @@ impl AppState {
         drop(previous);
     }
 
+    /// Registers a cancellable background job associated with `repo_id`.
+    #[must_use]
+    pub fn register_job(&self, repo_id: &str) -> (String, Arc<AtomicBool>) {
+        let number = self.next_job_number.fetch_add(1, Ordering::Relaxed) + 1;
+        let job_id = format!("job-{number}");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = jobs.insert(
+            job_id.clone(),
+            ActiveJob {
+                repo_id: repo_id.to_owned(),
+                cancel: cancel.clone(),
+            },
+        );
+        (job_id, cancel)
+    }
+
+    /// Signals cancellation for a running job. Returns `true` if the job was active.
+    #[must_use]
+    pub fn cancel_job(&self, job_id: &str) -> bool {
+        let jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(job) = jobs.get(job_id) {
+            job.cancel.store(true, Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Removes a completed job from the registry.
+    pub fn finish_job(&self, job_id: &str) {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = jobs.remove(job_id);
+    }
+
+    /// Signals cancellation for every active job belonging to `repo_id`.
+    pub fn cancel_jobs_for_repo(&self, repo_id: &str) {
+        let jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for job in jobs.values() {
+            if job.repo_id == repo_id {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Removes an open repository from the state and returns its watcher so
     /// the caller can stop it off the async runtime thread.
     pub fn close_repository(&self, repo_id: &str) -> (bool, Option<RepositoryWatcher>) {
+        self.cancel_jobs_for_repo(repo_id);
         let watcher = {
             let mut watchers = self
                 .watchers
@@ -602,5 +669,27 @@ mod tests {
         assert_eq!(state.settings().theme.as_deref(), Some("dark"));
         assert_eq!(std::fs::read(&settings_file).unwrap(), newer_settings);
         assert_eq!(std::fs::read(&session_file).unwrap(), newer_session);
+    }
+
+    #[test]
+    fn job_registry_registers_cancels_finishes_and_cleans_up_on_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = AppState::load(settings_path(dir.path()));
+        let (repository, _) =
+            state.register_repository(repository_info(dir.path().to_path_buf(), "repo"), 1);
+
+        let (job_id, cancel) = state.register_job(&repository.repo_id);
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert!(state.cancel_job(&job_id));
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!state.cancel_job("missing-job"));
+        state.finish_job(&job_id);
+        assert!(!state.cancel_job(&job_id));
+
+        let (_job_id_2, cancel_2) = state.register_job(&repository.repo_id);
+        let (removed, watcher) = state.close_repository(&repository.repo_id);
+        assert!(removed);
+        drop(watcher);
+        assert!(cancel_2.load(Ordering::Relaxed));
     }
 }

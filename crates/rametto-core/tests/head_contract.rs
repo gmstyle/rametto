@@ -172,6 +172,9 @@ fn engines_declare_head_info_capability() {
     for engine in engines() {
         let capabilities = engine.capabilities();
         assert!(capabilities.supports_head_info);
-        assert!(!capabilities.supports_network);
+        match engine.backend() {
+            BackendKind::Git2 => assert!(!capabilities.supports_network),
+            BackendKind::GitCli => assert!(capabilities.supports_network),
+        }
     }
 }

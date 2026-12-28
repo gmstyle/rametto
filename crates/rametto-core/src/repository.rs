@@ -44,13 +44,15 @@ impl RepositoryOperation {
     }
 }
 
-/// Snapshot of the repository `HEAD` and any in-progress operation.
+/// Snapshot of the repository `HEAD`, upstream tracking and any in-progress operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryState {
     /// Current `HEAD` information.
     pub head: HeadInfo,
     /// In-progress operation marker, when present.
     pub operation: Option<RepositoryOperation>,
+    /// Upstream tracking state for the current branch, when configured.
+    pub tracking: Option<crate::BranchTracking>,
 }
 
 /// Cursor for paginated commit walks.

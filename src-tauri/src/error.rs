@@ -56,6 +56,24 @@ pub enum CommandErrorCode {
     CheckoutConflict,
     /// There is nothing to stash.
     StashEmpty,
+    /// Remote authentication failed.
+    AuthenticationFailed,
+    /// Network or transport failure while contacting a remote.
+    NetworkError,
+    /// Push or pull was rejected because history diverged.
+    NonFastForward,
+    /// Requested remote does not exist.
+    RemoteNotFound,
+    /// A remote with this name already exists.
+    RemoteExists,
+    /// Supplied remote name is invalid.
+    InvalidRemoteName,
+    /// Supplied remote URL is invalid.
+    InvalidRemoteUrl,
+    /// Branch has no configured upstream tracking branch.
+    NoUpstream,
+    /// Operation was cancelled by the user.
+    Cancelled,
 }
 
 /// Structured error returned by Tauri commands.
@@ -118,6 +136,15 @@ impl CommandError {
             EngineError::ReferenceExists(_) => CommandErrorCode::ReferenceExists,
             EngineError::CheckoutConflict(_) => CommandErrorCode::CheckoutConflict,
             EngineError::StashEmpty => CommandErrorCode::StashEmpty,
+            EngineError::AuthenticationFailed(_) => CommandErrorCode::AuthenticationFailed,
+            EngineError::NetworkError(_) => CommandErrorCode::NetworkError,
+            EngineError::NonFastForward(_) => CommandErrorCode::NonFastForward,
+            EngineError::RemoteNotFound(_) => CommandErrorCode::RemoteNotFound,
+            EngineError::RemoteExists(_) => CommandErrorCode::RemoteExists,
+            EngineError::InvalidRemoteName(_) => CommandErrorCode::InvalidRemoteName,
+            EngineError::InvalidRemoteUrl(_) => CommandErrorCode::InvalidRemoteUrl,
+            EngineError::NoUpstream(_) => CommandErrorCode::NoUpstream,
+            EngineError::Cancelled => CommandErrorCode::Cancelled,
             EngineError::CliUnavailable(_) => CommandErrorCode::GitCliUnavailable,
             EngineError::CommandFailed { .. } => CommandErrorCode::GitCommandFailed,
             EngineError::Git2(_) => CommandErrorCode::GitError,
@@ -129,7 +156,10 @@ impl CommandError {
                 let _ = details.insert("oid".to_owned(), oid.clone());
                 Some(details)
             }
-            EngineError::HookFailed(output) => {
+            EngineError::HookFailed(output)
+            | EngineError::AuthenticationFailed(output)
+            | EngineError::NetworkError(output)
+            | EngineError::NonFastForward(output) => {
                 let trimmed = output.trim();
                 if trimmed.is_empty() {
                     None
@@ -246,6 +276,39 @@ mod tests {
                 CommandErrorCode::CheckoutConflict,
             ),
             (EngineError::StashEmpty, CommandErrorCode::StashEmpty),
+            (
+                EngineError::AuthenticationFailed("denied".to_owned()),
+                CommandErrorCode::AuthenticationFailed,
+            ),
+            (
+                EngineError::NetworkError("offline".to_owned()),
+                CommandErrorCode::NetworkError,
+            ),
+            (
+                EngineError::NonFastForward("rejected".to_owned()),
+                CommandErrorCode::NonFastForward,
+            ),
+            (
+                EngineError::RemoteNotFound("origin".to_owned()),
+                CommandErrorCode::RemoteNotFound,
+            ),
+            (
+                EngineError::RemoteExists("origin".to_owned()),
+                CommandErrorCode::RemoteExists,
+            ),
+            (
+                EngineError::InvalidRemoteName("bad".to_owned()),
+                CommandErrorCode::InvalidRemoteName,
+            ),
+            (
+                EngineError::InvalidRemoteUrl("bad".to_owned()),
+                CommandErrorCode::InvalidRemoteUrl,
+            ),
+            (
+                EngineError::NoUpstream("main".to_owned()),
+                CommandErrorCode::NoUpstream,
+            ),
+            (EngineError::Cancelled, CommandErrorCode::Cancelled),
             (
                 EngineError::CliUnavailable("missing git".to_owned()),
                 CommandErrorCode::GitCliUnavailable,

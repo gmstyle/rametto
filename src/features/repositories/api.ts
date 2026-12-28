@@ -1,5 +1,8 @@
+import { Channel } from '@tauri-apps/api/core';
+
 import {
   commands,
+  type AddRemoteDto,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
   type CommitRequestDto,
@@ -8,11 +11,16 @@ import {
   type CreateBranchDto_Deserialize,
   type CreateTagDto_Deserialize,
   type DiffSideDto,
+  type FetchRequestDto_Deserialize,
   type FileDiffDto_Serialize,
   type PatchRequestDto_Deserialize,
+  type PullRequestDto_Deserialize,
+  type PushRequestDto_Deserialize,
   type RawPathDto,
   type RecentRepositoryDto,
+  type RemoteDto_Serialize,
   type RenameBranchDto,
+  type RenameRemoteDto,
   type RepositoryDto,
   type RepositoryRefDto_Serialize,
   type RepositoryStateDto_Serialize,
@@ -20,8 +28,12 @@ import {
   type SearchPageDto_Serialize,
   type SessionDto_Deserialize,
   type SessionDto_Serialize,
+  type SetRemoteUrlDto,
+  type SetUpstreamDto_Deserialize,
   type StashEntryDto,
   type StashPushDto_Deserialize,
+  type SyncProgressDto_Serialize,
+  type SyncSummaryDto_Serialize,
   type WorktreeDiffDto_Serialize,
 } from '@/lib/bindings';
 import { BackendCommandError } from '@/lib/errors';
@@ -200,4 +212,75 @@ export function searchRepository(
   limit: number,
 ): Promise<SearchPageDto_Serialize> {
   return unwrapCommand(commands.searchRepository(repoId, query, offset, limit));
+}
+
+/** Fetches configured remotes for a repository. */
+export function fetchRepositoryRemotes(repoId: string): Promise<RemoteDto_Serialize[]> {
+  return unwrapCommand(commands.repositoryRemotes(repoId));
+}
+
+/** Adds a new Git remote. */
+export async function addRemote(repoId: string, request: AddRemoteDto): Promise<void> {
+  await unwrapCommand(commands.addRemote(repoId, request));
+}
+
+/** Renames an existing Git remote. */
+export async function renameRemote(repoId: string, request: RenameRemoteDto): Promise<void> {
+  await unwrapCommand(commands.renameRemote(repoId, request));
+}
+
+/** Removes an existing Git remote. */
+export async function removeRemote(repoId: string, name: string): Promise<void> {
+  await unwrapCommand(commands.removeRemote(repoId, name));
+}
+
+/** Updates a remote fetch or push URL. */
+export async function setRemoteUrl(repoId: string, request: SetRemoteUrlDto): Promise<void> {
+  await unwrapCommand(commands.setRemoteUrl(repoId, request));
+}
+
+/** Sets or clears upstream tracking for a local branch. */
+export async function setUpstream(
+  repoId: string,
+  request: SetUpstreamDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.setUpstream(repoId, request));
+}
+
+/** Fetches objects and refs from one or all remotes with streaming progress. */
+export function fetchRemote(
+  repoId: string,
+  request: FetchRequestDto_Deserialize,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<SyncSummaryDto_Serialize> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  channel.onmessage = (message) => onProgress?.(message);
+  return unwrapCommand(commands.fetchRemote(repoId, request, channel));
+}
+
+/** Pulls changes into the current branch with streaming progress. */
+export function pullBranch(
+  repoId: string,
+  request: PullRequestDto_Deserialize,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<SyncSummaryDto_Serialize> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  channel.onmessage = (message) => onProgress?.(message);
+  return unwrapCommand(commands.pullBranch(repoId, request, channel));
+}
+
+/** Pushes a local branch to a remote with streaming progress. */
+export function pushBranch(
+  repoId: string,
+  request: PushRequestDto_Deserialize,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<SyncSummaryDto_Serialize> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  channel.onmessage = (message) => onProgress?.(message);
+  return unwrapCommand(commands.pushBranch(repoId, request, channel));
+}
+
+/** Requests cooperative cancellation of a running sync job. */
+export function cancelJob(jobId: string): Promise<boolean> {
+  return unwrapCommand(commands.cancelJob(jobId));
 }

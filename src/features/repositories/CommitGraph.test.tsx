@@ -89,6 +89,7 @@ describe('CommitGraph', () => {
           unborn: false,
         },
         operation: null,
+        tracking: null,
       },
     });
     repositoryStatus.mockResolvedValue({

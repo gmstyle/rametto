@@ -382,3 +382,4 @@ See ADR [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md).
 | [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md) | Byte paths, encoding handling, large diff limits, edge cases     |
 | [0010](./adr/0010-tooling-i18n-and-testing.md)                 | pnpm, Node pin, i18next, lint/test tooling                       |
 | [0011](./adr/0011-linux-packaging-and-smoke-tests.md)          | Linux bundles smoke-tested early in CI                           |
+| [0012](./adr/0012-network-sync-and-authentication.md)          | Network sync via Git CLI, native auth, Channels and cancellation |

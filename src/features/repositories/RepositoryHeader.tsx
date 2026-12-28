@@ -6,6 +6,8 @@ import type { RepositoryDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
 import { useRepositoryState } from './queries';
+import { SyncToolbar } from './SyncToolbar';
+import type { SyncOperationsController } from './use-sync-operations';
 
 interface RepositoryHeaderProps {
   /** Opened repository identity. */
@@ -14,10 +16,17 @@ interface RepositoryHeaderProps {
   onClose: () => void;
   /** Opens the workspace command palette. */
   onOpenPalette?: () => void;
+  /** Optional sync job controller for Fetch/Pull/Push toolbar. */
+  sync?: SyncOperationsController;
 }
 
-/** Repository name, path, HEAD state and close action. */
-export function RepositoryHeader({ repository, onClose, onOpenPalette }: RepositoryHeaderProps) {
+/** Repository name, path, HEAD/tracking state, sync toolbar and close action. */
+export function RepositoryHeader({
+  repository,
+  onClose,
+  onOpenPalette,
+  sync,
+}: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
   const errorKey = commandErrorMessageKey(error);
@@ -79,6 +88,28 @@ export function RepositoryHeader({ repository, onClose, onOpenPalette }: Reposit
                 {data.head.shortOid}
               </code>
             ) : null}
+            {data.tracking ? (
+              <span
+                aria-label={t('repository.trackingLabel', {
+                  upstream: data.tracking.upstream,
+                  ahead: data.tracking.ahead,
+                  behind: data.tracking.behind,
+                })}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                <span className="font-mono">{data.tracking.upstream}</span>
+                {data.tracking.ahead > 0 ? (
+                  <span className="font-medium text-success tabular-nums">
+                    ↑{data.tracking.ahead}
+                  </span>
+                ) : null}
+                {data.tracking.behind > 0 ? (
+                  <span className="font-medium text-warning tabular-nums">
+                    ↓{data.tracking.behind}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
             {data.operation ? (
               <span
                 role="status"
@@ -90,6 +121,8 @@ export function RepositoryHeader({ repository, onClose, onOpenPalette }: Reposit
           </>
         ) : null}
       </div>
+
+      {sync ? <SyncToolbar repoId={repository.repoId} state={data} sync={sync} /> : null}
     </header>
   );
 }

@@ -23,6 +23,11 @@ vi.mock('@/lib/bindings', () => ({
     commitDiff: vi.fn(),
     worktreeDiff: vi.fn(),
     stashList: vi.fn(),
+    repositoryRemotes: vi.fn(),
+    fetchRemote: vi.fn(),
+    pullBranch: vi.fn(),
+    pushBranch: vi.fn(),
+    cancelJob: vi.fn(),
     searchRepository: vi.fn(),
   },
 }));
@@ -34,6 +39,7 @@ const repositoryLog = vi.mocked(commands.repositoryLog);
 const commitDiff = vi.mocked(commands.commitDiff);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
 const stashList = vi.mocked(commands.stashList);
+const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const searchRepository = vi.mocked(commands.searchRepository);
 
 const repository = makeRepository('repo-1', 'demo');
@@ -55,6 +61,7 @@ function mockMainState() {
         unborn: false,
       },
       operation: null,
+      tracking: null,
     },
   });
 }
@@ -85,6 +92,7 @@ describe('RepositoryWorkspace', () => {
       }),
     );
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
       data: { results: [], nextOffset: null },
@@ -105,6 +113,7 @@ describe('RepositoryWorkspace', () => {
           unborn: false,
         },
         operation: 'cherryPick',
+        tracking: null,
       },
     });
 
@@ -250,6 +259,7 @@ describe('RepositoryWorkspace keyboard flows', () => {
       Promise.resolve({ status: 'ok', data: { side, baseOid: null, files: [] } }),
     );
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
       data: {

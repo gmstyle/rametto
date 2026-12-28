@@ -36,6 +36,19 @@ export function FooterStatus({ repository }: FooterStatusProps) {
           <span className="truncate font-medium text-foreground">{branch}</span>
         </>
       ) : null}
+      {state?.tracking && (state.tracking.ahead > 0 || state.tracking.behind > 0) ? (
+        <span
+          aria-label={t('repository.trackingLabel', {
+            upstream: state.tracking.upstream,
+            ahead: state.tracking.ahead,
+            behind: state.tracking.behind,
+          })}
+          className="inline-flex shrink-0 items-center gap-1 tabular-nums"
+        >
+          {state.tracking.ahead > 0 ? <span>↑{state.tracking.ahead}</span> : null}
+          {state.tracking.behind > 0 ? <span>↓{state.tracking.behind}</span> : null}
+        </span>
+      ) : null}
       {state?.operation ? (
         <>
           <span aria-hidden>·</span>

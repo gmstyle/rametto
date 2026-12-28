@@ -18,6 +18,7 @@ describe('repository change event invalidation', () => {
       'status',
       'worktree-diff',
       'refs',
+      'remotes',
       'stash',
       'config',
     ]);

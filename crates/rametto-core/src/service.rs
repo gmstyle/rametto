@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
     CommitDiff, CommitRequest, CommitSummary, DEFAULT_LOG_LIMIT, DiffLimits, DiffSide, EngineError,
-    FileDiff, Git2Engine, GitCliEngine, GitEngine, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT,
-    PatchRequest, RawPath, RefInfo, RefKind, RepositoryInfo, RepositoryState, SearchPage,
-    SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusReport, WorktreeDiff,
-    build_patch,
+    FetchRequest, FileDiff, Git2Engine, GitCliEngine, GitEngine, LogCursor, LogPage, LogQuery,
+    MAX_LOG_LIMIT, PatchRequest, PullRequest, PushRequest, RawPath, RefInfo, RefKind, RemoteInfo,
+    RepositoryInfo, RepositoryState, SearchPage, SearchResult, SearchResultKind, StashEntry,
+    StashPushRequest, StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
 };
 
 /// Raised per-file diff limits used when the user explicitly loads a full diff.
@@ -350,6 +350,121 @@ impl GitRouter {
     /// Returns an engine error when the stash cannot be dropped.
     pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         self.execute(|engine| engine.stash_drop(repository, index))
+    }
+
+    /// Lists configured remotes using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when remotes cannot be read.
+    pub fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError> {
+        self.execute(|engine| engine.remotes(repository))
+    }
+
+    /// Adds a remote using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be added.
+    pub fn add_remote(&self, repository: &Path, name: &str, url: &str) -> Result<(), EngineError> {
+        self.execute(|engine| engine.add_remote(repository, name, url))
+    }
+
+    /// Renames a remote using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be renamed.
+    pub fn rename_remote(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.rename_remote(repository, old_name, new_name))
+    }
+
+    /// Removes a remote using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be removed.
+    pub fn remove_remote(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.execute(|engine| engine.remove_remote(repository, name))
+    }
+
+    /// Updates a remote URL using the primary backend with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the URL cannot be updated.
+    pub fn set_remote_url(
+        &self,
+        repository: &Path,
+        name: &str,
+        url: &str,
+        push: bool,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.set_remote_url(repository, name, url, push))
+    }
+
+    /// Sets or clears branch upstream tracking.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when upstream cannot be updated.
+    pub fn set_upstream(
+        &self,
+        repository: &Path,
+        branch: &str,
+        upstream: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.execute(|engine| engine.set_upstream(repository, branch, upstream))
+    }
+
+    /// Fetches objects and refs via the network-capable backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when fetch fails or is cancelled.
+    pub fn fetch(
+        &self,
+        repository: &Path,
+        request: &FetchRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.execute(|engine| engine.fetch(repository, request, cancel, on_progress))
+    }
+
+    /// Pulls changes into the current branch via the network-capable backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when pull fails or is cancelled.
+    pub fn pull(
+        &self,
+        repository: &Path,
+        request: &PullRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.execute(|engine| engine.pull(repository, request, cancel, on_progress))
+    }
+
+    /// Pushes changes to a remote via the network-capable backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when push fails or is cancelled.
+    pub fn push(
+        &self,
+        repository: &Path,
+        request: &PushRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.execute(|engine| engine.push(repository, request, cancel, on_progress))
     }
 }
 
@@ -751,6 +866,121 @@ impl RepositoryService {
     /// Returns an engine error when the stash cannot be dropped.
     pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         self.router.stash_drop(repository, index)
+    }
+
+    /// Lists configured Git remotes sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when remotes cannot be read.
+    pub fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError> {
+        self.router.remotes(repository)
+    }
+
+    /// Adds a new remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be added.
+    pub fn add_remote(&self, repository: &Path, name: &str, url: &str) -> Result<(), EngineError> {
+        self.router.add_remote(repository, name, url)
+    }
+
+    /// Renames an existing remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be renamed.
+    pub fn rename_remote(
+        &self,
+        repository: &Path,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), EngineError> {
+        self.router.rename_remote(repository, old_name, new_name)
+    }
+
+    /// Removes an existing remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the remote cannot be removed.
+    pub fn remove_remote(&self, repository: &Path, name: &str) -> Result<(), EngineError> {
+        self.router.remove_remote(repository, name)
+    }
+
+    /// Updates a remote fetch or push URL.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the URL cannot be updated.
+    pub fn set_remote_url(
+        &self,
+        repository: &Path,
+        name: &str,
+        url: &str,
+        push: bool,
+    ) -> Result<(), EngineError> {
+        self.router.set_remote_url(repository, name, url, push)
+    }
+
+    /// Sets or clears upstream tracking for a local branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when upstream cannot be updated.
+    pub fn set_upstream(
+        &self,
+        repository: &Path,
+        branch: &str,
+        upstream: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.router.set_upstream(repository, branch, upstream)
+    }
+
+    /// Fetches objects and references from one or all remotes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when fetch fails or is cancelled.
+    pub fn fetch(
+        &self,
+        repository: &Path,
+        request: &FetchRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.router.fetch(repository, request, cancel, on_progress)
+    }
+
+    /// Pulls changes into the current branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when pull fails or is cancelled.
+    pub fn pull(
+        &self,
+        repository: &Path,
+        request: &PullRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.router.pull(repository, request, cancel, on_progress)
+    }
+
+    /// Pushes changes to a remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when push fails or is cancelled.
+    pub fn push(
+        &self,
+        repository: &Path,
+        request: &PushRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.router.push(repository, request, cancel, on_progress)
     }
 
     /// Searches references and full history, returning one paginated result set.

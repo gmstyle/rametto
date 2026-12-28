@@ -247,6 +247,7 @@ fn repository_state_reports_unborn_branch_detached_and_operations() {
             },
         },
         operation: None,
+        tracking: None,
     };
     assert_contract(
         "unborn state",
@@ -263,6 +264,7 @@ fn repository_state_reports_unborn_branch_detached_and_operations() {
             },
         },
         operation: None,
+        tracking: None,
     };
     assert_contract(
         "branch state",
@@ -277,6 +279,7 @@ fn repository_state_reports_unborn_branch_detached_and_operations() {
             target: rametto_core::HeadTarget::Detached,
         },
         operation: None,
+        tracking: None,
     };
     assert_contract(
         "detached state",

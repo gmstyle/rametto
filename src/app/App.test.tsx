@@ -57,6 +57,16 @@ vi.mock('@/lib/bindings', () => ({
     stashApply: vi.fn(),
     stashPop: vi.fn(),
     stashDrop: vi.fn(),
+    repositoryRemotes: vi.fn(),
+    addRemote: vi.fn(),
+    renameRemote: vi.fn(),
+    removeRemote: vi.fn(),
+    setRemoteUrl: vi.fn(),
+    setUpstream: vi.fn(),
+    fetchRemote: vi.fn(),
+    pullBranch: vi.fn(),
+    pushBranch: vi.fn(),
+    cancelJob: vi.fn(),
     searchRepository: vi.fn(),
     focusRepository: vi.fn(),
     loadSession: vi.fn(),
@@ -88,6 +98,7 @@ const worktreeDiff = vi.mocked(commands.worktreeDiff);
 const stashList = vi.mocked(commands.stashList);
 const searchRepository = vi.mocked(commands.searchRepository);
 const focusRepository = vi.mocked(commands.focusRepository);
+const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const loadSession = vi.mocked(commands.loadSession);
 const saveSession = vi.mocked(commands.saveSession);
 const loadAppSettings = vi.mocked(commands.loadAppSettings);
@@ -151,6 +162,7 @@ function repositoryStateFor(headOid: string, shortOid: string, branch: string) {
         unborn: false,
       },
       operation: null,
+      tracking: null,
     } satisfies RepositoryStateDto_Serialize,
   };
 }
@@ -257,6 +269,7 @@ function installRepositoryMocks() {
   closeRepository.mockResolvedValue({ status: 'ok', data: null });
   focusRepository.mockResolvedValue({ status: 'ok', data: null });
   stashList.mockResolvedValue({ status: 'ok', data: [] });
+  repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
   searchRepository.mockResolvedValue({
     status: 'ok',
     data: { results: [], nextOffset: null },

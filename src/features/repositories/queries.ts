@@ -7,6 +7,7 @@ import {
   fetchRecentRepositories,
   fetchRepositoryLog,
   fetchRepositoryRefs,
+  fetchRepositoryRemotes,
   fetchRepositoryState,
   fetchRepositoryStatus,
   fetchStashes,
@@ -19,6 +20,7 @@ export const repositoryKeys = {
   recent: ['recent-repositories'] as const,
   state: (repoId: string) => ['repository', repoId, 'state'] as const,
   refs: (repoId: string) => ['repository', repoId, 'refs'] as const,
+  remotes: (repoId: string) => ['repository', repoId, 'remotes'] as const,
   status: (repoId: string) => ['repository', repoId, 'status'] as const,
   log: (repoId: string) => ['repository', repoId, 'log'] as const,
   diff: (repoId: string, oid: string) => ['repository', repoId, 'diff', oid] as const,
@@ -95,6 +97,15 @@ export function useRepositoryStashes(repoId: string | null) {
   return useQuery({
     queryKey: repositoryKeys.stashes(repoId ?? ''),
     queryFn: () => fetchStashes(repoId ?? ''),
+    enabled: repoId !== null,
+  });
+}
+
+/** Reads configured remotes for an open repository. */
+export function useRepositoryRemotes(repoId: string | null) {
+  return useQuery({
+    queryKey: repositoryKeys.remotes(repoId ?? ''),
+    queryFn: () => fetchRepositoryRemotes(repoId ?? ''),
     enabled: repoId !== null,
   });
 }

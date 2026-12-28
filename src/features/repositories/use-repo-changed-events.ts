@@ -6,10 +6,10 @@ import { events, type RepoChangeScope, type RepoChangedEvent } from '@/lib/bindi
 const scopeQueryParts: Record<RepoChangeScope, readonly string[]> = {
   status: ['status', 'worktree-diff'],
   head: ['state', 'log', 'refs'],
-  refs: ['refs'],
+  refs: ['refs', 'remotes'],
   stash: ['stash'],
   operations: ['state'],
-  config: ['config'],
+  config: ['config', 'remotes'],
 };
 
 /** Lists the repository query parts invalidated by a set of change scopes. */

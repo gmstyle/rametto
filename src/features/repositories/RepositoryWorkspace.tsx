@@ -11,6 +11,7 @@ import { useRepositoryLog } from './queries';
 import { RefsSidebar } from './RefsSidebar';
 import { RepositoryHeader } from './RepositoryHeader';
 import type { Selection } from './selection';
+import { useSyncOperations } from './use-sync-operations';
 
 const CommitGraph = lazy(() => import('./CommitGraph'));
 
@@ -34,6 +35,7 @@ export function RepositoryWorkspace({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const logQuery = useRepositoryLog(repository.repoId);
+  const sync = useSyncOperations(repository.repoId);
   const firstCommitOid = logQuery.data?.pages[0]?.commits[0]?.commit.oid ?? null;
   const effectiveSelection: Selection =
     selection ?? (firstCommitOid ? { kind: 'commit', oid: firstCommitOid } : null);
@@ -69,6 +71,7 @@ export function RepositoryWorkspace({
         repository={repository}
         onClose={onClose}
         onOpenPalette={() => setPaletteOpen(true)}
+        sync={sync}
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(150px,0.75fr)_minmax(0,1.5fr)_minmax(230px,1fr)] overflow-hidden">
         <ErrorBoundary>
@@ -76,6 +79,9 @@ export function RepositoryWorkspace({
             repoId={repository.repoId}
             selectedCommitOid={selectedCommitOid}
             onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+            onFetchRemote={(remoteName) =>
+              void sync.runFetch({ remote: remoteName, prune: false, tags: false })
+            }
           />
         </ErrorBoundary>
 
@@ -117,6 +123,19 @@ export function RepositoryWorkspace({
         onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
         onOpenRepository={() => onOpenRepository?.()}
         onShowShortcuts={() => setShortcutsOpen(true)}
+        onFetch={() => void sync.runFetch({ remote: null, prune: false, tags: false })}
+        onPull={() =>
+          void sync.runPull({ remote: null, branch: null, strategy: 'fastForwardOnly' })
+        }
+        onPush={() =>
+          void sync.runPush({
+            remote: null,
+            branch: null,
+            setUpstream: false,
+            forceWithLease: false,
+            tags: false,
+          })
+        }
       />
       <Dialog
         open={shortcutsOpen}

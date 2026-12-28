@@ -27,6 +27,12 @@ interface CommandPaletteProps {
   onOpenRepository: () => void;
   /** Opens the keyboard shortcuts dialog. */
   onShowShortcuts: () => void;
+  /** Optional fetch command handler. */
+  onFetch?: () => void;
+  /** Optional pull command handler. */
+  onPull?: () => void;
+  /** Optional push command handler. */
+  onPush?: () => void;
 }
 
 interface PaletteCommand {
@@ -67,6 +73,9 @@ export function CommandPalette({
   onSelectCommit,
   onOpenRepository,
   onShowShortcuts,
+  onFetch,
+  onPull,
+  onPush,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const preferences = usePreferencesContext();
@@ -96,6 +105,9 @@ export function CommandPalette({
         label: t('palette.commands.changes'),
         run: onSelectChanges,
       },
+      ...(onFetch ? [{ id: 'fetch', label: t('palette.commands.fetch'), run: onFetch }] : []),
+      ...(onPull ? [{ id: 'pull', label: t('palette.commands.pull'), run: onPull }] : []),
+      ...(onPush ? [{ id: 'push', label: t('palette.commands.push'), run: onPush }] : []),
       {
         id: 'open',
         label: t('palette.commands.openRepository'),
@@ -117,7 +129,17 @@ export function CommandPalette({
         run: onShowShortcuts,
       },
     ],
-    [density, onOpenRepository, onSelectChanges, onShowShortcuts, preferences, t],
+    [
+      density,
+      onFetch,
+      onOpenRepository,
+      onPull,
+      onPush,
+      onSelectChanges,
+      onShowShortcuts,
+      preferences,
+      t,
+    ],
   );
 
   const filteredCommands = useMemo(() => {

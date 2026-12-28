@@ -17,6 +17,7 @@ mod refs;
 mod repository;
 mod service;
 mod status;
+mod sync;
 mod util;
 
 pub use diff::{
@@ -46,4 +47,9 @@ pub use repository::{
 };
 pub use service::{GitRouter, RepositoryService};
 pub use status::{ChangeKind, StatusEntry, StatusReport, StatusSummary};
+pub use sync::{
+    BranchTracking, FetchRequest, PullRequest, PullStrategy, PushRequest, RemoteInfo, SyncPhase,
+    SyncProgress, SyncSummary, parse_git_progress_line, redact_url_credentials,
+    validate_remote_name, validate_remote_url,
+};
 pub use util::resolve_common_git_dir;
