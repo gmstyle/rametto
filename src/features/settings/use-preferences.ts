@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   ColorPaletteDto,
@@ -15,16 +15,28 @@ import {
   applyDensity,
   applyPalette,
   applyTheme,
+  readCachedAppearance,
   resolveTheme,
   useSystemDark,
+  writeCachedAppearance,
 } from '../theme/use-theme';
 
 /** Delay used to coalesce preference changes before writing to disk. */
 export const PREFERENCES_SAVE_DEBOUNCE_MS = 100;
 
+function initialPreferences(): Preferences {
+  const cached = readCachedAppearance();
+  return {
+    ...defaultPreferences,
+    theme: cached.theme,
+    palette: cached.palette,
+    density: cached.density,
+  };
+}
+
 /** Loads, applies and persists UI preferences. */
 export function usePreferences(): PreferencesController {
-  const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
+  const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -39,6 +51,11 @@ export function usePreferences(): PreferencesController {
       .then((loadedPreferences) => {
         if (active) {
           setPreferences(loadedPreferences);
+          writeCachedAppearance({
+            theme: loadedPreferences.theme,
+            palette: loadedPreferences.palette,
+            density: loadedPreferences.density,
+          });
           setLoadError(false);
         }
       })
@@ -57,17 +74,28 @@ export function usePreferences(): PreferencesController {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyTheme(resolvedTheme);
   }, [resolvedTheme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyDensity(preferences.density ?? 'comfortable');
   }, [preferences.density]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyPalette(preferences.palette ?? 'cobalt');
   }, [preferences.palette]);
+
+  useEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    writeCachedAppearance({
+      theme: preferences.theme,
+      palette: preferences.palette,
+      density: preferences.density,
+    });
+  }, [loaded, preferences.theme, preferences.palette, preferences.density]);
 
   useEffect(() => {
     document.documentElement.lang = locale;

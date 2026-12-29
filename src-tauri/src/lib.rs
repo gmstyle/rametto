@@ -145,6 +145,18 @@ pub fn run() {
                 eprintln!("rametto: {diagnostic}");
             }
             app.manage(state);
+
+            // Safety net: ensure the main window is shown even if frontend boot stalls.
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    if !window.is_visible().unwrap_or(true) {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                });
+            }
+
             Ok(())
         })
         .run(tauri::generate_context!());

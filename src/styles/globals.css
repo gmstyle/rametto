@@ -361,3 +361,16 @@
   border: 2px solid transparent;
   background-clip: content-box;
 }
+
+@keyframes rametto-splash-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.r-splash-bar {
+  animation: rametto-splash-progress 1.2s ease-in-out infinite;
+}

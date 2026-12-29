@@ -1,9 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { FolderOpen, Moon, Plus, Settings, Sun, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RamettoLogo } from '@/components/RamettoLogo';
+import { StartupSplash } from '@/components/StartupSplash';
 import { Button } from '@/components/ui/button';
 import { Popover } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
@@ -51,6 +53,8 @@ function AppShell() {
   const [restoreSkipped, setRestoreSkipped] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const skipInitialSessionSave = useRef(true);
+  const windowShownRef = useRef(false);
+  const bootReady = preferences.loaded && sessionReady;
   const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
   const opener = useOpenRepository({ onOpened: openTab });
   const isDraggingOver = useDragDropOpen((path) => opener.openPath(rawPathFromString(path)));
@@ -64,6 +68,20 @@ function AppShell() {
 
   useRepoChangedEvents();
   useFocusRefresh(activeRepository?.repoId ?? null);
+
+  useEffect(() => {
+    if (windowShownRef.current || !('__TAURI_INTERNALS__' in window)) {
+      return;
+    }
+    windowShownRef.current = true;
+    const currentWindow = getCurrentWindow();
+    void currentWindow
+      .show()
+      .then(() => currentWindow.setFocus())
+      .catch((error: unknown) => {
+        console.error('failed to show main window:', error);
+      });
+  }, []);
 
   useEffect(() => {
     const onContextMenu = (event: MouseEvent) => {
@@ -201,6 +219,14 @@ function AppShell() {
       document.getElementById(`repo-tab-${nextTab.repoId}`)?.focus();
     }
   };
+
+  if (!bootReady) {
+    return (
+      <PreferencesProvider value={preferences}>
+        <StartupSplash stage={!preferences.loaded ? 'preferences' : 'session'} />
+      </PreferencesProvider>
+    );
+  }
 
   return (
     <PreferencesProvider value={preferences}>

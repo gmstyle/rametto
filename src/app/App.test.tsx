@@ -306,6 +306,7 @@ function mockOpenedDemo() {
 describe('App shell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     eventMocks.listen.mockResolvedValue(() => undefined);
     dialogMocks.open.mockResolvedValue(null);
     engineStatus.mockResolvedValue({ status: 'ok', data: engineStatusData });
@@ -351,18 +352,58 @@ describe('App shell', () => {
     installRepositoryMocks();
   });
 
+  it('shows the startup splash screen while preferences and session load', async () => {
+    let resolveSettings!: (value: Awaited<ReturnType<typeof loadAppSettings>>) => void;
+    let resolveSession!: (value: Awaited<ReturnType<typeof loadSession>>) => void;
+    loadAppSettings.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSettings = resolve;
+      }),
+    );
+    loadSession.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSession = resolve;
+      }),
+    );
+
+    render(<App />);
+
+    expect(screen.getByRole('status', { name: 'Starting Rametto' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No repository open' })).not.toBeInTheDocument();
+
+    resolveSettings({
+      status: 'ok',
+      data: {
+        locale: null,
+        theme: null,
+        density: null,
+        palette: null,
+        checkForUpdates: null,
+        inspectorLayout: null,
+        sidebarWidth: null,
+        graphSplitPct: null,
+      },
+    });
+
+    expect(await screen.findByText('Restoring repositories…')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No repository open' })).not.toBeInTheDocument();
+
+    resolveSession({ status: 'ok', data: { tabs: [], activePath: null } });
+
+    expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Starting Rametto' })).not.toBeInTheDocument();
+  });
+
   it('renders the header, empty workspace state and engine status', async () => {
     render(<App />);
 
-    expect(screen.getByRole('banner')).toHaveTextContent('Rametto');
+    expect(await screen.findByRole('banner')).toHaveTextContent('Rametto');
     expect(screen.getByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
     expect(
       screen.getByText('Open a local Git repository to inspect its history and working tree.'),
     ).toBeInTheDocument();
 
     const status = screen.getByRole('status', { name: 'Git engine status' });
-    expect(within(status).getByText('Checking Git engines…')).toBeInTheDocument();
-
     expect(await within(status).findByText('libgit2')).toBeInTheDocument();
     expect(within(status).getByText('1.9.2')).toBeInTheDocument();
     expect(within(status).getByText('Git CLI')).toBeInTheDocument();
@@ -383,7 +424,7 @@ describe('App shell', () => {
 
     render(<App />);
 
-    const status = screen.getByRole('status', { name: 'Git engine status' });
+    const status = await screen.findByRole('status', { name: 'Git engine status' });
     expect(await within(status).findByText('Unavailable')).toBeInTheDocument();
     expect(within(status).getByText('Available')).toBeInTheDocument();
   });

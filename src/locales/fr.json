@@ -2,6 +2,11 @@
   "app": {
     "name": "Rametto"
   },
+  "startup": {
+    "loading": "Démarrage de Rametto",
+    "loadingPreferences": "Chargement de l'espace de travail…",
+    "restoringSession": "Restauration des dépôts…"
+  },
   "emptyState": {
     "title": "Aucun dépôt ouvert",
     "description": "Ouvrez un dépôt Git local pour inspecter son historique et son arbre de travail."

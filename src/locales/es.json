@@ -2,6 +2,11 @@
   "app": {
     "name": "Rametto"
   },
+  "startup": {
+    "loading": "Iniciando Rametto",
+    "loadingPreferences": "Cargando espacio de trabajo…",
+    "restoringSession": "Restaurando repositorios…"
+  },
   "emptyState": {
     "title": "Ningún repositorio abierto",
     "description": "Abre un repositorio Git local para inspeccionar su historial y árbol de trabajo."

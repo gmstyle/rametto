@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Capability for the main Rametto window",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "dialog:default"
+  ]
 }

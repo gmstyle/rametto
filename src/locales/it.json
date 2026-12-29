@@ -2,6 +2,11 @@
   "app": {
     "name": "Rametto"
   },
+  "startup": {
+    "loading": "Avvio di Rametto",
+    "loadingPreferences": "Caricamento dell'area di lavoro…",
+    "restoringSession": "Ripristino dei repository…"
+  },
   "emptyState": {
     "title": "Nessun repository aperto",
     "description": "Apri un repository Git locale per esplorare la cronologia e il working tree."
