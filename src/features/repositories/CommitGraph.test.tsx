@@ -240,4 +240,70 @@ describe('CommitGraph', () => {
       await screen.findByRole('menuitem', { name: 'Copy commit message' }),
     ).toBeInTheDocument();
   });
+
+  it('auto-fetches next page and switches scope/filter on external scrollRequest', async () => {
+    const user = userEvent.setup();
+    const targetCommit = makeCommit('oid-page-2-target', {
+      shortOid: 'oid-pag',
+      summary: 'Deep branch tip',
+    });
+    repositoryLog.mockImplementation((_repoId, cursor) => {
+      if (cursor === 'cursor-1') {
+        return Promise.resolve({
+          status: 'ok',
+          data: { commits: [makeLogRow(targetCommit)], nextCursor: null },
+        });
+      }
+      return Promise.resolve({
+        status: 'ok',
+        data: { commits: [rows[0]!], nextCursor: 'cursor-1' },
+      });
+    });
+
+    function ScrollHarness() {
+      const [scrollRequest, setScrollRequest] = useState<{ oid: string; seq: number } | null>(null);
+      return (
+        <>
+          <button type="button" onClick={() => setScrollRequest({ oid: targetCommit.oid, seq: 1 })}>
+            Jump to target
+          </button>
+          <CommitGraph
+            repoId="repo-1"
+            selection={
+              scrollRequest
+                ? { kind: 'commit', oid: targetCommit.oid }
+                : { kind: 'commit', oid: mergeCommit.oid }
+            }
+            scrollRequest={scrollRequest}
+            onSelectCommit={vi.fn()}
+          />
+        </>
+      );
+    }
+
+    renderWithQueryClient(<ScrollHarness />);
+
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    await within(graph).findByText('Merge feature');
+
+    await user.click(within(graph).getByRole('button', { name: 'Current' }));
+    const filterInput = within(graph).getByRole('searchbox', {
+      name: 'Filter commits, author or SHA…',
+    });
+    await user.type(filterInput, 'no-such-text');
+
+    await user.click(screen.getByRole('button', { name: 'Jump to target' }));
+
+    await waitFor(() =>
+      expect(within(graph).getByRole('button', { name: 'All branches' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    );
+    expect(filterInput).toHaveValue('');
+    await waitFor(() =>
+      expect(repositoryLog).toHaveBeenCalledWith('repo-1', 'cursor-1', 50, 'all'),
+    );
+    expect(await within(graph).findByText('Deep branch tip')).toBeInTheDocument();
+  });
 });

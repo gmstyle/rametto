@@ -51,6 +51,7 @@ export function RepositoryWorkspace({
   const queryClient = useQueryClient();
   const preferences = usePreferencesContext();
   const [selection, setSelection] = useState<Selection>(null);
+  const [scrollRequest, setScrollRequest] = useState<{ oid: string; seq: number } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [reflogOpen, setReflogOpen] = useState(false);
@@ -148,6 +149,11 @@ export function RepositoryWorkspace({
     tagAtOid,
   ]);
 
+  const focusCommit = (oid: string) => {
+    setSelection({ kind: 'commit', oid });
+    setScrollRequest((current) => ({ oid, seq: (current?.seq ?? 0) + 1 }));
+  };
+
   const handleSidebarResize = (deltaPx: number) => {
     const base = latestSidebarWidthRef.current ?? sidebarWidth;
     const next = Math.max(176, Math.min(380, base + deltaPx));
@@ -223,7 +229,7 @@ export function RepositoryWorkspace({
               onSelectCommits={() =>
                 setSelection(firstCommitOid ? { kind: 'commit', oid: firstCommitOid } : null)
               }
-              onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+              onSelectCommit={focusCommit}
               onSelectStash={(entry) =>
                 setSelection({
                   kind: 'stash',
@@ -301,6 +307,7 @@ export function RepositoryWorkspace({
                   <CommitGraph
                     repoId={repository.repoId}
                     selection={effectiveSelection}
+                    scrollRequest={scrollRequest}
                     onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
                     layout={layout}
                     onLayoutChange={(next) => preferences.setInspectorLayout(next)}
@@ -357,7 +364,7 @@ export function RepositoryWorkspace({
                     repoId={repository.repoId}
                     oid={selectedCommitOid}
                     repoRootDisplay={repository.root.display}
-                    onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+                    onSelectCommit={focusCommit}
                     history={history}
                   />
                 ) : (
@@ -376,7 +383,7 @@ export function RepositoryWorkspace({
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         onSelectChanges={() => setSelection({ kind: 'changes' })}
-        onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+        onSelectCommit={focusCommit}
         onOpenRepository={() => onOpenRepository?.()}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
@@ -430,7 +437,7 @@ export function RepositoryWorkspace({
               repoRootDisplay={repository.root.display}
               onSelectCommit={(oid) => {
                 setPeekOid(null);
-                setSelection({ kind: 'commit', oid });
+                focusCommit(oid);
               }}
             />
           </div>
@@ -644,7 +651,7 @@ export function RepositoryWorkspace({
         repoId={repository.repoId}
         open={reflogOpen}
         onOpenChange={setReflogOpen}
-        onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+        onSelectCommit={focusCommit}
         history={history}
       />
 

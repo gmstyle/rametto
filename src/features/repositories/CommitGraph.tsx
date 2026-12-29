@@ -26,6 +26,8 @@ interface CommitGraphProps {
   repoId: string;
   /** Active selection in the workspace. */
   selection: Selection;
+  /** Explicit external request to scroll the graph to a specific commit OID. */
+  scrollRequest?: { oid: string; seq: number } | null;
   /** Selects a commit row. */
   onSelectCommit: (oid: string) => void;
   /** Current commit inspector layout orientation. */
@@ -198,6 +200,7 @@ function GraphLaneSvg({
 export default function CommitGraph({
   repoId,
   selection,
+  scrollRequest = null,
   onSelectCommit,
   layout = 'bottom',
   onLayoutChange,
@@ -212,6 +215,9 @@ export default function CommitGraph({
   const { preferences } = usePreferencesContext();
   const [filter, setFilter] = useState('');
   const [logScope, setLogScope] = useState<LogScopeDto>('all');
+  const [handledScrollSeq, setHandledScrollSeq] = useState(0);
+  const lastScrolledSeqRef = useRef(0);
+  const autoFetchCountRef = useRef<{ seq: number; pages: number }>({ seq: 0, pages: 0 });
   const rowHeight = preferences.density === 'compact' ? 30 : 36;
   const logQuery = useRepositoryLog(repoId, true, logScope);
   const refsQuery = useRepositoryRefs(repoId);
@@ -308,6 +314,41 @@ export default function CommitGraph({
   useEffect(() => {
     rowVirtualizer.measure();
   }, [rowHeight, rowVirtualizer]);
+
+  if (scrollRequest && scrollRequest.seq !== handledScrollSeq) {
+    setHandledScrollSeq(scrollRequest.seq);
+    const inFiltered = commits.some((row) => row.commit.oid === scrollRequest.oid);
+    if (filter.trim().length > 0 && !inFiltered) {
+      setFilter('');
+    }
+    const inAll = allCommits.some((row) => row.commit.oid === scrollRequest.oid);
+    if (logScope !== 'all' && !inAll) {
+      setLogScope('all');
+    }
+  }
+
+  useEffect(() => {
+    if (!scrollRequest || scrollRequest.seq === lastScrolledSeqRef.current) {
+      return;
+    }
+    const index = commits.findIndex((row) => row.commit.oid === scrollRequest.oid);
+    if (index !== -1) {
+      lastScrolledSeqRef.current = scrollRequest.seq;
+      if (scrollRef.current) {
+        rowVirtualizer.scrollToIndex(index, { align: 'center' });
+      }
+      return;
+    }
+    if (logQuery.isSuccess && logQuery.hasNextPage && !logQuery.isFetchingNextPage) {
+      if (autoFetchCountRef.current.seq !== scrollRequest.seq) {
+        autoFetchCountRef.current = { seq: scrollRequest.seq, pages: 0 };
+      }
+      if (autoFetchCountRef.current.pages < 10) {
+        autoFetchCountRef.current.pages += 1;
+        void logQuery.fetchNextPage();
+      }
+    }
+  }, [commits, logQuery, rowVirtualizer, scrollRequest]);
 
   const virtualRows = rowVirtualizer.getVirtualItems();
 

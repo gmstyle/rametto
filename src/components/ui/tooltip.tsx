@@ -29,12 +29,12 @@ function Tooltip({ content, children, side = 'bottom', className }: TooltipProps
           side={side}
           sideOffset={8}
           className={cn(
-            'z-50 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground shadow-sm',
+            'z-50 rounded-md border border-border-strong bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-foreground shadow-lg',
             className,
           )}
         >
           {content}
-          <RadixTooltip.Arrow className="fill-surface" />
+          <RadixTooltip.Arrow className="fill-surface-muted" />
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>

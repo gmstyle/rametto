@@ -21,6 +21,8 @@
   --success: #1c7a4c;
   --warning: #91610a;
   --danger: #b3261e;
+  --danger-solid: #c62828;
+  --danger-foreground: #ffffff;
 
   --diff-addition-bg: #e6f6ec;
   --diff-addition-gutter: #c4ebd2;
@@ -64,6 +66,8 @@
   --success: #6fd39b;
   --warning: #e2b457;
   --danger: #f08a80;
+  --danger-solid: #d94844;
+  --danger-foreground: #ffffff;
 
   --diff-addition-bg: #11281c;
   --diff-addition-gutter: #1e4731;
@@ -268,6 +272,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-foreground: var(--danger-foreground);
   --color-diff-addition-bg: var(--diff-addition-bg);
   --color-diff-addition-gutter: var(--diff-addition-gutter);
   --color-diff-addition-foreground: var(--diff-addition-foreground);
@@ -302,9 +308,24 @@
     text-rendering: optimizeLegibility;
   }
 
+  ::selection {
+    background-color: color-mix(in srgb, var(--primary) 28%, transparent);
+    color: var(--foreground);
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
   :focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
+    outline: 2px solid color-mix(in srgb, var(--primary) 80%, transparent);
+    outline-offset: 0px;
   }
 
   @media (prefers-reduced-motion: reduce) {

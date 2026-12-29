@@ -238,7 +238,7 @@ function AppShell() {
                       title={tab.root.display}
                       onClick={() => activateTab(tab.repoId)}
                       onKeyDown={(event) => handleTabKeyDown(event, index)}
-                      className="flex max-w-44 items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                      className="flex max-w-44 items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
                     >
                       <span
                         aria-hidden
@@ -252,7 +252,7 @@ function AppShell() {
                       type="button"
                       aria-label={t('tabs.closeTab', { name: tab.name })}
                       onClick={() => handleCloseTab(tab.repoId)}
-                      className="mr-1 grid size-4 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                      className="mr-1 grid size-4 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
                     >
                       <X aria-hidden className="size-3" />
                     </button>

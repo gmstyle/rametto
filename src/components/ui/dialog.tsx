@@ -38,11 +38,11 @@ export function Dialog({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/45" />
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px]" />
         <RadixDialog.Content
           aria-describedby={description ? undefined : undefined}
           className={cn(
-            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(42rem,calc(100vh-2rem))] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border bg-surface p-5 text-foreground shadow-xl focus:outline-none',
+            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(42rem,calc(100vh-2rem))] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong/80 bg-surface p-5 text-foreground shadow-xl focus:outline-none',
             className,
           )}
         >
@@ -63,7 +63,11 @@ export function Dialog({
               </Button>
             </RadixDialog.Close>
           </div>
-          <div className="mt-4 min-h-0 flex-1 overflow-auto">{children}</div>
+          {children !== undefined && children !== null && children !== false ? (
+            <div className="r-scroll -mx-1 mt-4 min-h-0 flex-1 overflow-auto px-1 py-0.5">
+              {children}
+            </div>
+          ) : null}
           {footer ? <div className="mt-5 flex justify-end gap-2">{footer}</div> : null}
         </RadixDialog.Content>
       </RadixDialog.Portal>
