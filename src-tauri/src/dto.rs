@@ -1217,6 +1217,10 @@ pub enum UiLocaleDto {
     En,
     /// Italian.
     It,
+    /// Spanish.
+    Es,
+    /// French.
+    Fr,
 }
 
 impl UiLocaleDto {
@@ -1226,6 +1230,8 @@ impl UiLocaleDto {
         match self {
             Self::En => "en",
             Self::It => "it",
+            Self::Es => "es",
+            Self::Fr => "fr",
         }
     }
 
@@ -1235,6 +1241,8 @@ impl UiLocaleDto {
         match value {
             "en" => Some(Self::En),
             "it" => Some(Self::It),
+            "es" => Some(Self::Es),
+            "fr" => Some(Self::Fr),
             _ => None,
         }
     }
@@ -1358,6 +1366,192 @@ pub struct AppSettingsDto {
     /// Explicit color palette, or `None` for the default (`cobalt`).
     #[serde(default)]
     pub palette: Option<ColorPaletteDto>,
+    /// Opt-in automatic update check preference (defaults to `false`).
+    #[serde(default)]
+    pub check_for_updates: Option<bool>,
+}
+
+/// Severity level for a local diagnostic log entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosticLevelDto {
+    /// Informational event.
+    Info,
+    /// Recoverable warning.
+    Warn,
+    /// Error event.
+    Error,
+}
+
+impl From<crate::diagnostics::DiagnosticLevel> for DiagnosticLevelDto {
+    fn from(value: crate::diagnostics::DiagnosticLevel) -> Self {
+        match value {
+            crate::diagnostics::DiagnosticLevel::Info => Self::Info,
+            crate::diagnostics::DiagnosticLevel::Warn => Self::Warn,
+            crate::diagnostics::DiagnosticLevel::Error => Self::Error,
+        }
+    }
+}
+
+/// One sanitized local diagnostic log entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticEntryDto {
+    /// Unix timestamp in seconds.
+    pub timestamp_unix: i64,
+    /// Severity level.
+    pub level: DiagnosticLevelDto,
+    /// Subsystem identifier.
+    pub target: String,
+    /// Sanitized message text.
+    pub message: String,
+}
+
+impl From<crate::diagnostics::DiagnosticEntry> for DiagnosticEntryDto {
+    fn from(entry: crate::diagnostics::DiagnosticEntry) -> Self {
+        Self {
+            timestamp_unix: entry.timestamp_unix,
+            level: entry.level.into(),
+            target: entry.target,
+            message: entry.message,
+        }
+    }
+}
+
+/// Summary of the most recent local crash report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashReportDto {
+    /// Unix timestamp in seconds.
+    pub timestamp_unix: i64,
+    /// Redacted summary line.
+    pub summary: String,
+    /// Local path to the crash file.
+    pub path: String,
+}
+
+impl From<crate::diagnostics::CrashReport> for CrashReportDto {
+    fn from(crash: crate::diagnostics::CrashReport) -> Self {
+        Self {
+            timestamp_unix: crash.timestamp_unix,
+            summary: crash.summary,
+            path: crash.path,
+        }
+    }
+}
+
+/// Runtime distribution channel detected for this build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DistributionChannelDto {
+    /// Portable Linux AppImage bundle.
+    AppImage,
+    /// Linux system package (`.deb` / `.rpm`).
+    SystemPackage,
+    /// Local development build.
+    Development,
+    /// Future Windows installer (NSIS / MSI).
+    WindowsInstaller,
+}
+
+impl From<crate::updates::DistributionChannel> for DistributionChannelDto {
+    fn from(channel: crate::updates::DistributionChannel) -> Self {
+        match channel {
+            crate::updates::DistributionChannel::AppImage => Self::AppImage,
+            crate::updates::DistributionChannel::SystemPackage => Self::SystemPackage,
+            crate::updates::DistributionChannel::Development => Self::Development,
+            crate::updates::DistributionChannel::WindowsInstaller => Self::WindowsInstaller,
+        }
+    }
+}
+
+/// Local diagnostics snapshot returned to the Diagnostics & Updates dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsSummaryDto {
+    /// Application version.
+    pub app_version: String,
+    /// Operating system identifier.
+    pub os: String,
+    /// CPU architecture identifier.
+    pub arch: String,
+    /// Detected distribution channel.
+    pub channel: DistributionChannelDto,
+    /// Local log directory path, when configured.
+    pub log_dir: Option<String>,
+    /// Always `false`; included explicitly for user transparency.
+    pub telemetry_enabled: bool,
+    /// Recent sanitized log entries, oldest first.
+    pub entries: Vec<DiagnosticEntryDto>,
+    /// Most recent captured panic report, if any.
+    pub last_crash: Option<CrashReportDto>,
+}
+
+/// Outcome classification for an update check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateStatusKindDto {
+    /// Already on the latest version.
+    UpToDate,
+    /// A newer version is available.
+    Available,
+    /// Updates are managed by the OS package manager.
+    ManagedByPackageManager,
+    /// No release feed URL is configured in this build.
+    Unconfigured,
+    /// The manifest could not be read or parsed.
+    Error,
+}
+
+impl From<crate::updates::UpdateStatusKind> for UpdateStatusKindDto {
+    fn from(kind: crate::updates::UpdateStatusKind) -> Self {
+        match kind {
+            crate::updates::UpdateStatusKind::UpToDate => Self::UpToDate,
+            crate::updates::UpdateStatusKind::Available => Self::Available,
+            crate::updates::UpdateStatusKind::ManagedByPackageManager => {
+                Self::ManagedByPackageManager
+            }
+            crate::updates::UpdateStatusKind::Unconfigured => Self::Unconfigured,
+            crate::updates::UpdateStatusKind::Error => Self::Error,
+        }
+    }
+}
+
+/// Structured update check status exposed over IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatusDto {
+    /// Outcome classification.
+    pub status: UpdateStatusKindDto,
+    /// Installed application version.
+    pub current_version: String,
+    /// Latest available version, when known.
+    pub latest_version: Option<String>,
+    /// Release or download URL, when available.
+    pub release_url: Option<String>,
+    /// Optional release notes or error detail.
+    pub notes: Option<String>,
+    /// Unix timestamp in seconds when the check ran.
+    pub checked_at: i64,
+    /// Distribution channel for this build.
+    pub channel: DistributionChannelDto,
+    /// Whether this channel supports self-updates.
+    pub can_auto_update: bool,
+}
+
+impl From<crate::updates::UpdateCheckResult> for UpdateStatusDto {
+    fn from(result: crate::updates::UpdateCheckResult) -> Self {
+        Self {
+            status: result.status.into(),
+            current_version: result.current_version,
+            latest_version: result.latest_version,
+            release_url: result.release_url,
+            notes: result.notes,
+            checked_at: result.checked_at,
+            channel: result.channel.into(),
+            can_auto_update: result.can_auto_update,
+        }
+    }
 }
 
 /// One remembered repository tab.
@@ -1967,13 +2161,17 @@ mod tests {
             theme: Some(ThemePreferenceDto::Dark),
             density: Some(DensityDto::Compact),
             palette: Some(ColorPaletteDto::Cobalt),
+            check_for_updates: Some(true),
         };
         let json = serde_json::to_value(&settings).expect("serialize");
         assert_eq!(json["locale"], "it");
         assert_eq!(json["theme"], "dark");
         assert_eq!(json["density"], "compact");
         assert_eq!(json["palette"], "cobalt");
+        assert_eq!(json["checkForUpdates"], true);
         assert_eq!(UiLocaleDto::parse("it"), Some(UiLocaleDto::It));
+        assert_eq!(UiLocaleDto::parse("es"), Some(UiLocaleDto::Es));
+        assert_eq!(UiLocaleDto::parse("fr"), Some(UiLocaleDto::Fr));
         assert_eq!(ThemePreferenceDto::parse("system"), None);
         assert_eq!(
             ColorPaletteDto::parse("copper"),

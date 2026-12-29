@@ -32,6 +32,9 @@
     "languageSystem": "Lingua di sistema",
     "languageEn": "English",
     "languageIt": "Italiano",
+    "languageEs": "Español",
+    "languageFr": "Français",
+    "diagnosticsButton": "Diagnostica e aggiornamenti",
     "useCompactDensity": "Usa densità compatta",
     "useComfortableDensity": "Usa densità comoda",
     "saveError": "Impossibile salvare le preferenze."
@@ -573,5 +576,42 @@
     "stepResolved": "1. Conflitti risolti",
     "stepContinue": "2. Continua {{operation}}",
     "subjectRemaining": "{{count}} caratteri rimanenti"
+  },
+  "diagnostics": {
+    "title": "Diagnostica e aggiornamenti",
+    "description": "Log locali, stato crash e controllo aggiornamenti opzionale.",
+    "zeroTelemetry": "Zero telemetria — tutta la diagnostica resta su questo dispositivo.",
+    "loading": "Caricamento diagnostica…",
+    "error": "Impossibile caricare la diagnostica.",
+    "version": "Versione",
+    "platform": "Piattaforma",
+    "channel": "Canale",
+    "channels": {
+      "appImage": "AppImage",
+      "systemPackage": "Pacchetto di sistema",
+      "development": "Sviluppo",
+      "windowsInstaller": "Installer Windows"
+    },
+    "lastCrash": "Ultimo report di crash",
+    "entriesTitle": "Voci di log recenti ({{count}})",
+    "entriesEmpty": "Nessuna voce diagnostica registrata.",
+    "export": "Esporta report…",
+    "exportDialogTitle": "Esporta report diagnostico",
+    "exportSuccess": "Report diagnostico esportato.",
+    "exportError": "Impossibile esportare il report diagnostico.",
+    "clear": "Pulisci log",
+    "clearSuccess": "Log diagnostici puliti.",
+    "clearError": "Impossibile pulire i log diagnostici."
+  },
+  "updates": {
+    "title": "Aggiornamenti",
+    "optInLabel": "Controlla automaticamente gli aggiornamenti",
+    "checkButton": "Controlla aggiornamenti",
+    "checking": "Controllo…",
+    "upToDate": "Rametto {{version}} è aggiornato.",
+    "available": "È disponibile la versione {{latest}} (attuale: {{current}}).",
+    "managedByPackageManager": "Gli aggiornamenti sono gestiti dal package manager di sistema.",
+    "unconfigured": "Nessun feed di aggiornamento firmato configurato per questa build.",
+    "error": "Impossibile controllare gli aggiornamenti."
   }
 }

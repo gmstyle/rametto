@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Popover } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
+import { DiagnosticsDialog } from '@/features/diagnostics/DiagnosticsDialog';
 import { EngineStatus } from '@/features/engine-status/EngineStatus';
 import { FooterStatus } from '@/features/repositories/FooterStatus';
 import { RepositoryPicker } from '@/features/repositories/RepositoryPicker';
@@ -48,6 +49,7 @@ function AppShell() {
   const mergeRestoredTabs = useTabsStore((state) => state.mergeRestoredTabs);
   const [sessionReady, setSessionReady] = useState(false);
   const [restoreSkipped, setRestoreSkipped] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const skipInitialSessionSave = useRef(true);
   const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
   const opener = useOpenRepository({ onOpened: openTab });
@@ -342,12 +344,28 @@ function AppShell() {
                     <option value="">{t('settings.languageSystem')}</option>
                     <option value="en">{t('settings.languageEn')}</option>
                     <option value="it">{t('settings.languageIt')}</option>
+                    <option value="es">{t('settings.languageEs')}</option>
+                    <option value="fr">{t('settings.languageFr')}</option>
                   </Select>
                 </label>
+
+                <div className="border-t border-border pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 w-full justify-center text-xs"
+                    onClick={() => setDiagnosticsOpen(true)}
+                  >
+                    {t('settings.diagnosticsButton')}
+                  </Button>
+                </div>
               </div>
             </Popover>
           </div>
         </header>
+
+        <DiagnosticsDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
 
         {tabs.length > 0 && pickerOpenErrorKey ? (
           <p

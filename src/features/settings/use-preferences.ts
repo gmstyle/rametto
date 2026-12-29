@@ -98,6 +98,10 @@ export function usePreferences(): PreferencesController {
     (palette: ColorPaletteDto | null) => update({ palette }),
     [update],
   );
+  const setCheckForUpdates = useCallback(
+    (checkForUpdates: boolean | null) => update({ checkForUpdates }),
+    [update],
+  );
   const toggleTheme = useCallback(() => {
     setPreferences((current) => {
       const nextTheme: ThemePreferenceDto =
@@ -118,6 +122,7 @@ export function usePreferences(): PreferencesController {
       setDensity,
       setLocale,
       setPalette,
+      setCheckForUpdates,
     }),
     [
       preferences,
@@ -130,6 +135,7 @@ export function usePreferences(): PreferencesController {
       setDensity,
       setLocale,
       setPalette,
+      setCheckForUpdates,
     ],
   );
 }

@@ -128,10 +128,14 @@ export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDet
   const fullDiffError = fullDiffMutation.isError
     ? t(fullDiffErrorKey ?? 'diff.loadFullError')
     : null;
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [i18n.language],
+  );
 
   const treeGroups = useMemo(() => {
     const groups = new Map<string, { file: FileDiffDto_Serialize; label: string }[]>();

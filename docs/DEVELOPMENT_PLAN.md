@@ -2,9 +2,9 @@
 
 Status: active development plan. M0 (Foundations), M1 (Walking skeleton),
 M2 (MAP read experience), M3 (MAP local writes and v0.1 release), M4
-(Synchronization) and M5 (History and conflicts) are complete; the next
-milestone is M6 (Hardening and distribution). See `ARCHITECTURE.md` and the
-ADRs in `docs/adr/` for the detailed decisions referenced throughout this plan.
+(Synchronization), M5 (History and conflicts) and M6 (Hardening and
+distribution) are complete. See `ARCHITECTURE.md` and the ADRs in `docs/adr/`
+for the detailed decisions referenced throughout this plan.
 Project root: `/home/gmstyle/VisualStudioCodeProjects/rametto`
 
 ## 1. Vision

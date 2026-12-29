@@ -11,26 +11,36 @@ Rametto is licensed under the GNU General Public License v3.0 or later. See
 
 ## Status
 
-Milestones **M0 — Foundations**, **M1 — Walking skeleton**, **M2 — MAP read
-experience** and **M3 — MAP local writes and v0.1 release** are implemented:
-the Tauri shell opens multiple local repositories in tabs, restores the session,
-and presents a three-pane Git browser with searchable references, a virtualized
-commit graph, commit detail, lazy unified/side-by-side diff viewer and grouped
-working-tree changes. Local writes cover whole-file, hunk and line staging and
-unstaging, discard with confirmation, commit and amend with hook/CLI fallback,
-local branches, tags, stash and checkout. A command palette provides debounced
-global search across references and history, along with keyboard shortcuts. The
-interface supports English and Italian, light/dark system theme and
-comfortable/compact density with persisted preferences, and watches open
-repositories to refresh only affected views through scoped `repo://changed`
-events. The full roadmap is in
-[docs/DEVELOPMENT_PLAN.md](./docs/DEVELOPMENT_PLAN.md); the M3 contract is in
-[docs/specs/M3-local-writes-and-v0.1.md](./docs/specs/M3-local-writes-and-v0.1.md).
+Milestones **M0 — Foundations** through **M6 — Hardening and distribution**
+are implemented: the Tauri shell opens multiple local repositories in tabs,
+restores the session, and presents a viewport-locked Fork-inspired workspace
+with searchable references, a virtualized commit graph (with strict separation
+between the SVG graph rail and commit selection cards), editorial commit
+details, lazy unified/side-by-side diff viewer, Diff Peek (`Space`), and
+two-column working-tree changes with an anchored commit composer. Local writes
+cover whole-file, hunk and line staging and unstaging, discard with
+confirmation, commit and amend with hook/CLI fallback, local branches, tags,
+stash and checkout. Synchronization adds remotes management, fetch, pull, push
+with upstream tracking and `--force-with-lease`, progress reporting and job
+cancellation. History operations cover merge, rebase, cherry-pick, revert,
+reset (`soft`/`mixed`/`hard`), HEAD reflog undo and three-way conflict
+resolution. M6 adds local-first rotating diagnostics and crash capture (zero
+telemetry by default), channel-aware opt-in update checks, expanded
+translations (English, Italian, Spanish and French), large-repository
+performance hardening, a Linux release workflow with SHA-256 checksums, and a
+Windows feasibility guide. The interface supports light/dark themes, five
+persisted color palettes (`cobalt` default, `teal`, `ink`, `copper`, `forest`)
+and comfortable/compact density. The full roadmap is in
+[docs/DEVELOPMENT_PLAN.md](./docs/DEVELOPMENT_PLAN.md); the latest milestone
+contract is in
+[docs/specs/M6-hardening-and-distribution.md](./docs/specs/M6-hardening-and-distribution.md).
 
 Architecture and decisions:
 
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- [docs/WINDOWS_FEASIBILITY.md](./docs/WINDOWS_FEASIBILITY.md)
 - [docs/adr/](./docs/adr)
+- [CHANGELOG.md](./CHANGELOG.md)
 
 ## Prerequisites
 

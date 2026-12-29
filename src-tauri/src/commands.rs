@@ -13,15 +13,16 @@ use crate::{
     dto::{
         AddRemoteDto, AppSettingsDto, BackendDto, CherryPickRequestDto, ColorPaletteDto,
         CommitDiffDto, CommitLogPageDto, CommitRequestDto, CommitSummaryDto, ConflictFileDto,
-        CreateBranchDto, CreateTagDto, DensityDto, DiffSideDto, EngineAvailabilityDto,
-        EngineStatusDto, FetchRequestDto, FileDiffDto, HistoryOperationResultDto, MergeRequestDto,
-        PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto, RebaseRequestDto,
-        RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto, RenameRemoteDto,
-        RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto,
-        RepositoryStateDto, RepositoryStatusDto, ResetRequestDto, ResolveConflictRequestDto,
-        RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto, SetRemoteUrlDto,
-        SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto, SyncProgressDto, SyncSummaryDto,
-        ThemePreferenceDto, UiLocaleDto, WorktreeDiffDto,
+        CreateBranchDto, CreateTagDto, DensityDto, DiagnosticsSummaryDto, DiffSideDto,
+        EngineAvailabilityDto, EngineStatusDto, FetchRequestDto, FileDiffDto,
+        HistoryOperationResultDto, MergeRequestDto, PatchRequestDto, PullRequestDto,
+        PushRequestDto, RawPathDto, RebaseRequestDto, RecentRepositoryDto, ReflogEntryDto,
+        RemoteDto, RenameBranchDto, RenameRemoteDto, RepoChangeOrigin, RepoChangeScope,
+        RepoChangedEvent, RepositoryDto, RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto,
+        ResetRequestDto, ResolveConflictRequestDto, RevertRequestDto, SearchPageDto, SessionDto,
+        SessionTabDto, SetRemoteUrlDto, SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto,
+        SyncProgressDto, SyncSummaryDto, ThemePreferenceDto, UiLocaleDto, UpdateStatusDto,
+        WorktreeDiffDto,
     },
     error::CommandError,
     persistence::{RecentRepository, SESSION_SCHEMA_VERSION, Session, SessionTab, Settings},
@@ -86,6 +87,7 @@ pub async fn open_repository(
         repository.root.clone(),
         repository.git_dir.clone(),
         repository.coordinator.clone(),
+        state.logger(),
         emit,
     );
     state.replace_watcher(&repository.repo_id, watcher);
@@ -1146,9 +1148,91 @@ pub async fn save_app_settings(
     let density = settings.density.map(|value| value.as_str().to_owned());
     let palette = settings.palette.map(|value| value.as_str().to_owned());
     let updated = state
-        .save_preferences_persisted(locale, theme, density, palette)
+        .save_preferences_persisted(locale, theme, density, palette, settings.check_for_updates)
         .await;
     Ok(app_settings_dto(&updated))
+}
+
+/// Returns a snapshot of local diagnostic logs, crash status and channel info.
+///
+/// # Errors
+///
+/// Returns a structured error if diagnostics cannot be assembled.
+#[tauri::command]
+pub fn diagnostics_summary(
+    state: State<'_, AppState>,
+) -> Result<DiagnosticsSummaryDto, CommandError> {
+    let logger = state.logger();
+    Ok(DiagnosticsSummaryDto {
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        channel: crate::updates::detect_channel().into(),
+        log_dir: logger
+            .log_dir()
+            .map(|dir| dir.to_string_lossy().into_owned()),
+        telemetry_enabled: false,
+        entries: logger.entries().into_iter().map(Into::into).collect(),
+        last_crash: logger.read_last_crash().map(Into::into),
+    })
+}
+
+/// Writes a sanitized local diagnostic report to `path`.
+///
+/// # Errors
+///
+/// Returns an I/O error if the destination cannot be written.
+#[tauri::command]
+pub async fn export_diagnostics_report(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), CommandError> {
+    let trimmed = path.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(CommandError::from_engine(EngineError::InvalidPath(
+            "report destination path is empty".to_owned(),
+        )));
+    }
+    let logger = state.logger();
+    let channel = crate::updates::detect_channel().as_str().to_owned();
+    run_blocking("export diagnostics report", move || {
+        logger
+            .export_report(
+                std::path::Path::new(&trimmed),
+                env!("CARGO_PKG_VERSION"),
+                &channel,
+            )
+            .map_err(EngineError::Io)
+    })
+    .await
+}
+
+/// Clears in-memory diagnostic entries and removes local log and crash files.
+///
+/// # Errors
+///
+/// Returns an I/O error if existing log files cannot be removed.
+#[tauri::command]
+pub async fn clear_diagnostics_log(state: State<'_, AppState>) -> Result<(), CommandError> {
+    let logger = state.logger();
+    run_blocking("clear diagnostics log", move || {
+        logger.clear().map_err(EngineError::Io)
+    })
+    .await
+}
+
+/// Performs a channel-aware, opt-in update check without unsolicited network calls.
+///
+/// # Errors
+///
+/// Returns a structured error if the check task fails.
+#[tauri::command]
+pub async fn check_for_updates() -> Result<UpdateStatusDto, CommandError> {
+    let result = run_blocking("check for updates", || {
+        Ok(crate::updates::check_for_updates(env!("CARGO_PKG_VERSION")))
+    })
+    .await?;
+    Ok(result.into())
 }
 
 /// Reads the persisted repository session.
@@ -1418,6 +1502,7 @@ fn app_settings_dto(settings: &Settings) -> AppSettingsDto {
             .and_then(ThemePreferenceDto::parse),
         density: settings.density.as_deref().and_then(DensityDto::parse),
         palette: settings.palette.as_deref().and_then(ColorPaletteDto::parse),
+        check_for_updates: settings.check_for_updates,
     }
 }
 
@@ -1594,6 +1679,7 @@ mod tests {
             theme: Some("sepia".to_owned()),
             density: Some("compact".to_owned()),
             palette: Some("copper".to_owned()),
+            check_for_updates: Some(true),
             ..Settings::default()
         };
         let dto = app_settings_dto(&settings);
@@ -1601,6 +1687,7 @@ mod tests {
         assert_eq!(dto.theme, None);
         assert_eq!(dto.density, Some(DensityDto::Compact));
         assert_eq!(dto.palette, Some(ColorPaletteDto::Copper));
+        assert_eq!(dto.check_for_updates, Some(true));
     }
 
     #[test]

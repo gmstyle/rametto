@@ -11,6 +11,7 @@ use ignore::WalkBuilder;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use rametto_core::resolve_common_git_dir;
 
+use crate::diagnostics::DiagnosticLogger;
 use crate::dto::{RepoChangeOrigin, RepoChangeScope, RepoChangedEvent};
 use crate::state::RepositoryCoordinator;
 
@@ -153,6 +154,7 @@ pub fn start_repository_watcher(
     root: PathBuf,
     git_dir: PathBuf,
     coordinator: Arc<RepositoryCoordinator>,
+    logger: DiagnosticLogger,
     emit: Arc<dyn Fn(RepoChangedEvent) + Send + Sync>,
 ) -> RepositoryWatcher {
     let (sender, receiver) = mpsc::channel::<WatchCommand>();
@@ -169,13 +171,16 @@ pub fn start_repository_watcher(
                 }) {
                     Ok(watcher) => watcher,
                     Err(error) => {
-                        eprintln!("rametto: watcher unavailable for {repo_id}: {error}");
+                        logger.warn(
+                            "watcher",
+                            format!("watcher unavailable for {repo_id}: {error}"),
+                        );
                         return;
                     }
                 };
             let common_dir = resolve_common_git_dir(&git_dir);
             for diagnostic in register_watches(&mut watcher, &root, &git_dir, &common_dir) {
-                eprintln!("rametto: {diagnostic}");
+                logger.warn("watcher", diagnostic);
             }
             run_watch_loop(repo_id, git_dir, common_dir, coordinator, emit, receiver);
         })

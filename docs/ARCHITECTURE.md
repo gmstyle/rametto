@@ -367,7 +367,26 @@ real temporary repositories created with the Git CLI. Scenarios:
 
 See ADR [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md).
 
-## 13. ADR index
+## 13. Diagnostics, updates, and localization (M6)
+
+- **Zero-telemetry local diagnostics**: `src-tauri/src/diagnostics.rs`
+  maintains a bounded in-memory ring buffer (200 entries) and a rotating log
+  file (`rametto.log` / `rametto.log.1`, 2 MiB cap) in the OS log directory. A
+  panic hook captures sanitized crash reports (`last-crash.log`). All entries
+  and exports pass through credential/token redaction.
+- **Channel-aware opt-in updates**: `src-tauri/src/updates.rs` detects the
+  runtime distribution channel (`development`, `appImage`, `systemPackage`,
+  `windowsInstaller`). Update checks default to disabled (`checkForUpdates:
+false`). System packages defer to the OS package manager; portable installers
+  consume Tauri-compatible `latest.json` manifests without unsolicited network
+  requests.
+- **Localization**: Bundled catalogs cover `en`, `it`, `es`, and `fr`, with
+  automated key, non-empty value, and `{{placeholder}}` parity checks in CI.
+- **Windows feasibility**: See [WINDOWS_FEASIBILITY.md](./WINDOWS_FEASIBILITY.md).
+
+See ADR [0014](./adr/0014-diagnostics-updates-and-distribution.md).
+
+## 14. ADR index
 
 | ADR                                                              | Decision                                                         |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -384,3 +403,4 @@ See ADR [0009](./adr/0009-text-encoding-large-diffs-and-edge-cases.md).
 | [0011](./adr/0011-linux-packaging-and-smoke-tests.md)            | Linux bundles smoke-tested early in CI                           |
 | [0012](./adr/0012-network-sync-and-authentication.md)            | Network sync via Git CLI, native auth, Channels and cancellation |
 | [0013](./adr/0013-history-operations-and-conflict-resolution.md) | History sequencing via Git CLI, reset/reflog/conflicts parity    |
+| [0014](./adr/0014-diagnostics-updates-and-distribution.md)       | Local diagnostics, opt-in updates, hardening, and 4 locales      |

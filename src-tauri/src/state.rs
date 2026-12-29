@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use rametto_core::{RepositoryInfo, RepositoryService};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
+use crate::diagnostics::DiagnosticLogger;
 use crate::persistence::{
     RecentRepository, Session, SessionLoad, Settings, SettingsLoad, load_session, load_settings,
     save_session, save_settings, session_path as session_file_path, settings_path,
@@ -204,6 +205,7 @@ pub struct AppState {
     service: RepositoryService,
     settings_path: PathBuf,
     session_path: PathBuf,
+    logger: DiagnosticLogger,
     inner: RwLock<AppInner>,
     settings_write_gate: AsyncMutex<()>,
     session_write_gate: AsyncMutex<()>,
@@ -216,8 +218,19 @@ impl AppState {
     /// Loads settings and session from the sibling files of `settings_path`.
     ///
     /// Returns the state and an optional non-fatal startup diagnostic.
+    #[cfg(test)]
     #[must_use]
     pub fn load(settings_path: PathBuf) -> (Self, Option<String>) {
+        let log_dir = settings_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("logs");
+        Self::load_with_log_dir(settings_path, log_dir)
+    }
+
+    /// Loads settings and session using an explicit diagnostic log directory.
+    #[must_use]
+    pub fn load_with_log_dir(settings_path: PathBuf, log_dir: PathBuf) -> (Self, Option<String>) {
         let loaded_settings = load_settings(&settings_path);
         let session_path = session_file_path(
             settings_path
@@ -233,19 +246,36 @@ impl AppState {
         .flatten()
         .collect::<Vec<_>>();
         let diagnostic = (!diagnostics.is_empty()).then(|| diagnostics.join("; "));
-        let state = Self::from_load(settings_path, session_path, loaded_settings, loaded_session);
+        let state = Self::from_load(
+            settings_path,
+            session_path,
+            DiagnosticLogger::new(log_dir),
+            loaded_settings,
+            loaded_session,
+        );
         (state, diagnostic)
     }
 
-    /// Loads settings and session from the default filenames in `config_dir`.
+    /// Loads settings and session from the default filenames in `config_dir`
+    /// and writes diagnostics to `log_dir`.
     #[must_use]
-    pub fn load_from_config_dir(config_dir: &std::path::Path) -> (Self, Option<String>) {
-        Self::load(settings_path(config_dir))
+    pub fn load_from_dirs(
+        config_dir: &std::path::Path,
+        log_dir: PathBuf,
+    ) -> (Self, Option<String>) {
+        Self::load_with_log_dir(settings_path(config_dir), log_dir)
+    }
+
+    /// Returns a clone of the shared local diagnostic logger.
+    #[must_use]
+    pub fn logger(&self) -> DiagnosticLogger {
+        self.logger.clone()
     }
 
     fn from_load(
         settings_path: PathBuf,
         session_path: PathBuf,
+        logger: DiagnosticLogger,
         loaded_settings: SettingsLoad,
         loaded_session: SessionLoad,
     ) -> Self {
@@ -253,6 +283,7 @@ impl AppState {
             service: RepositoryService::new(),
             settings_path,
             session_path,
+            logger,
             inner: RwLock::new(AppInner {
                 settings: loaded_settings.settings,
                 settings_writable: loaded_settings.writable,
@@ -405,11 +436,12 @@ impl AppState {
         theme: Option<String>,
         density: Option<String>,
         palette: Option<String>,
+        check_for_updates: Option<bool>,
     ) -> (Settings, Option<SettingsSnapshot>) {
         let mut inner = self.write_inner();
         inner
             .settings
-            .set_preferences(locale, theme, density, palette);
+            .set_preferences(locale, theme, density, palette, check_for_updates);
         let snapshot = inner.settings_writable.then(|| SettingsSnapshot {
             path: self.settings_path.clone(),
             settings: inner.settings.clone(),
@@ -456,9 +488,11 @@ impl AppState {
         theme: Option<String>,
         density: Option<String>,
         palette: Option<String>,
+        check_for_updates: Option<bool>,
     ) -> Settings {
         let _guard = self.settings_write_gate.lock().await;
-        let (settings, snapshot) = self.update_preferences(locale, theme, density, palette);
+        let (settings, snapshot) =
+            self.update_preferences(locale, theme, density, palette, check_for_updates);
         if let Some(snapshot) = snapshot {
             self.write_settings_snapshot(snapshot).await;
         }
@@ -660,6 +694,7 @@ mod tests {
             Some("dark".to_owned()),
             None,
             Some("teal".to_owned()),
+            Some(true),
         );
         assert_eq!(settings.locale.as_deref(), Some("it"));
         assert!(settings_snapshot.is_none());

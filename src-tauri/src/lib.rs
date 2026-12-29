@@ -1,10 +1,12 @@
 //! Rametto desktop shell library.
 
 mod commands;
+mod diagnostics;
 mod dto;
 mod error;
 mod persistence;
 mod state;
+mod updates;
 mod watcher;
 
 use std::path::Path;
@@ -72,6 +74,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::save_session,
             commands::load_app_settings,
             commands::save_app_settings,
+            commands::diagnostics_summary,
+            commands::export_diagnostics_report,
+            commands::clear_diagnostics_log,
+            commands::check_for_updates,
         ])
         .events(collect_events![dto::RepoChangedEvent])
         .error_handling(ErrorHandlingMode::Result)
@@ -107,8 +113,25 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app)?;
             let config_dir = app.path().app_config_dir()?;
-            let (state, diagnostic) = AppState::load_from_config_dir(&config_dir);
+            let log_dir = app
+                .path()
+                .app_log_dir()
+                .unwrap_or_else(|_| config_dir.join("logs"));
+            diagnostics::install_panic_hook(log_dir.clone());
+            let (state, diagnostic) = AppState::load_from_dirs(&config_dir, log_dir);
+            let logger = state.logger();
+            logger.info(
+                "startup",
+                format!(
+                    "Rametto {} started on {}/{} ({})",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    updates::detect_channel().as_str()
+                ),
+            );
             if let Some(diagnostic) = diagnostic {
+                logger.warn("persistence", &diagnostic);
                 eprintln!("rametto: {diagnostic}");
             }
             app.manage(state);

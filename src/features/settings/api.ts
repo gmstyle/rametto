@@ -15,6 +15,7 @@ export interface Preferences {
   theme: ThemePreferenceDto | null;
   density: DensityDto | null;
   palette: ColorPaletteDto | null;
+  checkForUpdates: boolean | null;
 }
 
 /** Defaults used before settings are loaded or when loading fails. */
@@ -23,6 +24,7 @@ export const defaultPreferences: Preferences = {
   theme: null,
   density: null,
   palette: null,
+  checkForUpdates: null,
 };
 
 /** Loads persisted UI preferences. */
@@ -41,6 +43,7 @@ export async function persistAppSettings(preferences: Preferences): Promise<Pref
     theme: preferences.theme,
     density: preferences.density,
     palette: preferences.palette,
+    checkForUpdates: preferences.checkForUpdates,
   };
   const result = await commands.saveAppSettings(payload);
   if (result.status === 'error') {
@@ -55,5 +58,6 @@ function toPreferences(settings: AppSettingsDto_Serialize): Preferences {
     theme: settings.theme,
     density: settings.density,
     palette: settings.palette ?? null,
+    checkForUpdates: settings.checkForUpdates ?? null,
   };
 }

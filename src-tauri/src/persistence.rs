@@ -45,6 +45,9 @@ pub struct Settings {
     /// Explicit color palette override, when set.
     #[serde(default)]
     pub palette: Option<String>,
+    /// Opt-in automatic update check preference (defaults to `false`).
+    #[serde(default)]
+    pub check_for_updates: Option<bool>,
     /// Recently opened repositories, newest first.
     #[serde(default)]
     pub recent_repositories: Vec<RecentRepository>,
@@ -58,6 +61,7 @@ impl Default for Settings {
             theme: None,
             density: None,
             palette: None,
+            check_for_updates: None,
             recent_repositories: Vec::new(),
         }
     }
@@ -85,16 +89,18 @@ impl Settings {
         theme: Option<String>,
         density: Option<String>,
         palette: Option<String>,
+        check_for_updates: Option<bool>,
     ) {
         self.locale = locale;
         self.theme = theme;
         self.density = density;
         self.palette = palette;
+        self.check_for_updates = check_for_updates;
         self.normalize_preferences();
     }
 
     fn normalize_preferences(&mut self) {
-        self.locale = canonical_value(self.locale.take(), &["en", "it"]);
+        self.locale = canonical_value(self.locale.take(), &["en", "it", "es", "fr"]);
         self.theme = canonical_value(self.theme.take(), &["light", "dark"]);
         self.density = canonical_value(self.density.take(), &["comfortable", "compact"]);
         self.palette = canonical_value(
@@ -596,21 +602,27 @@ mod tests {
             Some("dark".to_owned()),
             Some("compact".to_owned()),
             Some("cobalt".to_owned()),
+            Some(true),
         );
         assert_eq!(settings.locale.as_deref(), Some("it"));
         assert_eq!(settings.theme.as_deref(), Some("dark"));
         assert_eq!(settings.density.as_deref(), Some("compact"));
         assert_eq!(settings.palette.as_deref(), Some("cobalt"));
+        assert_eq!(settings.check_for_updates, Some(true));
         settings.set_preferences(
             Some("fr".to_owned()),
             Some("sepia".to_owned()),
             Some("huge".to_owned()),
             Some("rainbow".to_owned()),
+            Some(false),
         );
-        assert_eq!(settings.locale, None);
+        assert_eq!(settings.locale.as_deref(), Some("fr"));
         assert_eq!(settings.theme, None);
         assert_eq!(settings.density, None);
         assert_eq!(settings.palette, None);
+        assert_eq!(settings.check_for_updates, Some(false));
+        settings.set_preferences(Some("de".to_owned()), None, None, None, None);
+        assert_eq!(settings.locale, None);
     }
 
     #[test]

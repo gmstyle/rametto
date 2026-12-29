@@ -16,6 +16,7 @@ export interface PreferencesController {
   setDensity: (density: DensityDto | null) => void;
   setLocale: (locale: UiLocaleDto | null) => void;
   setPalette: (palette: ColorPaletteDto | null) => void;
+  setCheckForUpdates: (enabled: boolean | null) => void;
 }
 
 const defaultController: PreferencesController = {
@@ -29,6 +30,7 @@ const defaultController: PreferencesController = {
   setDensity: () => undefined,
   setLocale: () => undefined,
   setPalette: () => undefined,
+  setCheckForUpdates: () => undefined,
 };
 
 export const PreferencesContext = createContext<PreferencesController>(defaultController);

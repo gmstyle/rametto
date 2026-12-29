@@ -167,6 +167,11 @@ pub(crate) fn assign_lane(
         .max()
         .map_or(0, |highest| highest + 1);
 
+    // Keep serialized cursor frontiers compact after topic lanes close.
+    while matches!(lanes.last(), Some(None)) {
+        lanes.pop();
+    }
+
     LaneAssignment {
         lane,
         graph: GraphGeometry {
@@ -185,4 +190,25 @@ fn active_lanes(lanes: &[Option<String>]) -> Vec<u32> {
         .enumerate()
         .filter_map(|(index, lane)| lane.as_ref().map(|_| index as u32))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::assign_lane;
+
+    #[test]
+    fn trims_trailing_empty_lanes_without_losing_geometry() {
+        let mut lanes = vec![
+            Some("main".to_owned()),
+            None,
+            Some("topic".to_owned()),
+            None,
+        ];
+        let assignment = assign_lane(&mut lanes, "topic", &[]);
+        assert_eq!(assignment.lane, 2);
+        assert_eq!(assignment.graph.lanes_before, vec![0, 2]);
+        assert_eq!(assignment.graph.lanes_after, vec![0]);
+        assert_eq!(assignment.graph.lane_count, 3);
+        assert_eq!(lanes, vec![Some("main".to_owned())]);
+    }
 }

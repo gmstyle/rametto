@@ -229,11 +229,12 @@ export default function CommitGraph({
   const graphWidth = useMemo(() => {
     let maxLanes = 1;
     for (const row of allCommits) {
-      const localMax = Math.max(
-        row.graph.laneCount,
-        row.graph.lane + 1,
-        ...row.graph.lanesBefore.map((lane) => lane + 1),
-      );
+      let localMax = Math.max(row.graph.laneCount, row.graph.lane + 1);
+      for (const lane of row.graph.lanesBefore) {
+        if (lane + 1 > localMax) {
+          localMax = lane + 1;
+        }
+      }
       if (localMax > maxLanes) {
         maxLanes = localMax;
       }
@@ -256,10 +257,14 @@ export default function CommitGraph({
     return map;
   }, [refsQuery.data]);
   const headOid = stateQuery.data?.head.oid ?? null;
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }),
+    [i18n.language],
+  );
 
   // TanStack Virtual owns its row cache and cannot be memoized by React Compiler.
   // eslint-disable-next-line react-hooks/incompatible-library

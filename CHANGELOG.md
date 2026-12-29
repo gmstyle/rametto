@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to Rametto are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-29
+
+### Added
+
+- **Foundations & architecture (M0)**: Tauri v2 + Rust workspace
+  (`rametto-core`, `src-tauri`), React 19 + TypeScript + Vite + Tailwind CSS v4
+  frontend, `tauri-specta` typed IPC bindings, vendored `libgit2` via `git2`,
+  Git CLI fallback engine behind a capability-aware router, Radix Primitives,
+  CI workflow, and Linux bundle smoke test.
+- **Read-only Git browser (M1–M2)**: Open local repositories via dialog, recent
+  list, or drag and drop; multi-repository tabs with session persistence;
+  searchable refs sidebar; virtualized commit graph with incremental lane
+  geometry; commit detail inspector; unified and side-by-side diff viewer with
+  lazy Shiki highlighting; bounded `.git` + pruned working-tree watcher emitting
+  scoped `repo://changed` events.
+- **Local writes (M3)**: Whole-file, hunk, and line staging/unstaging with
+  stale-diff protection; discard confirmation; commit and amend with hook and
+  external-filter CLI fallback; branch create/rename/delete/checkout; lightweight
+  and annotated tags; stash push/apply/pop/drop; global history search command
+  palette (`Ctrl+K`) and keyboard shortcuts.
+- **Synchronization (M4)**: Remotes management (add, edit URL, rename, remove),
+  fetch, pull (merge/rebase/ff-only), push with upstream tracking and
+  `--force-with-lease`, progress reporting, job cancellation, ahead/behind
+  indicators, and credential redaction.
+- **History operations & conflict resolution (M5)**: Merge, rebase,
+  cherry-pick, revert, reset (`soft`/`mixed`/`hard`), HEAD reflog drawer with
+  safe undo prompts, and three-way conflict resolver with stage inspection.
+- **Fork-inspired UI/UX redesign**: Viewport-locked single-window shell, slim
+  header/footer/repository toolbars, zero-clutter `ActionMenu` and
+  `RowContextMenu` interactions, resizable split panes, strict separation
+  between the SVG commit graph rail and commit selection cards, Diff Peek
+  (`Space`), and five persisted light/dark color palettes (`cobalt` default,
+  `teal`, `ink`, `copper`, `forest`).
+- **Hardening & distribution (M6)**:
+  - Local-first rotating diagnostics logger (`rametto.log`, 2 MiB cap,
+    200-entry ring buffer) and panic crash hook (`last-crash.log`) with zero
+    telemetry and credential/token redaction.
+  - Diagnostics & updates dialog accessible from Settings with report export,
+    log clearing, and channel-aware opt-in update checks (`checkForUpdates`
+    defaults to `false`).
+  - Expanded bundled locales: English (`en`), Italian (`it`), Spanish (`es`),
+    and French (`fr`) with automated key and placeholder parity tests.
+  - Performance hardening: trimmed graph cursor frontiers, `.recurse_ignored_dirs(false)`
+    status scans, low-allocation ASCII commit search, memoized date formatters,
+    and a synthetic 2,500-commit integration test suite.
+  - Release workflow (`.github/workflows/release.yml`) for Linux `.deb`, `.rpm`,
+    and `.AppImage` bundles with SHA-256 checksums, plus
+    `docs/WINDOWS_FEASIBILITY.md`.

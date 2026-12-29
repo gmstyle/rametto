@@ -32,6 +32,9 @@
     "languageSystem": "System language",
     "languageEn": "English",
     "languageIt": "Italiano",
+    "languageEs": "Español",
+    "languageFr": "Français",
+    "diagnosticsButton": "Diagnostics & updates",
     "useCompactDensity": "Use compact density",
     "useComfortableDensity": "Use comfortable density",
     "saveError": "Unable to save preferences."
@@ -573,5 +576,42 @@
     "stepResolved": "1. Conflicts resolved",
     "stepContinue": "2. Continue {{operation}}",
     "subjectRemaining": "{{count}} characters remaining"
+  },
+  "diagnostics": {
+    "title": "Diagnostics & updates",
+    "description": "Local-only logs, crash status and optional update checks.",
+    "zeroTelemetry": "Zero telemetry — all diagnostics stay on this device.",
+    "loading": "Loading diagnostics…",
+    "error": "Unable to load diagnostics.",
+    "version": "Version",
+    "platform": "Platform",
+    "channel": "Channel",
+    "channels": {
+      "appImage": "AppImage",
+      "systemPackage": "System package",
+      "development": "Development",
+      "windowsInstaller": "Windows installer"
+    },
+    "lastCrash": "Last crash report",
+    "entriesTitle": "Recent log entries ({{count}})",
+    "entriesEmpty": "No diagnostic entries recorded yet.",
+    "export": "Export report…",
+    "exportDialogTitle": "Export diagnostic report",
+    "exportSuccess": "Diagnostic report exported.",
+    "exportError": "Unable to export diagnostic report.",
+    "clear": "Clear logs",
+    "clearSuccess": "Diagnostic logs cleared.",
+    "clearError": "Unable to clear diagnostic logs."
+  },
+  "updates": {
+    "title": "Updates",
+    "optInLabel": "Check for updates automatically",
+    "checkButton": "Check for updates",
+    "checking": "Checking…",
+    "upToDate": "Rametto {{version}} is up to date.",
+    "available": "Version {{latest}} is available (current: {{current}}).",
+    "managedByPackageManager": "Updates are managed by your system package manager.",
+    "unconfigured": "No signed update feed is configured for this build.",
+    "error": "Unable to check for updates."
   }
 }

@@ -313,7 +313,13 @@ describe('App shell', () => {
     );
     loadAppSettings.mockResolvedValue({
       status: 'ok',
-      data: { locale: null, theme: null, density: null, palette: null },
+      data: {
+        locale: null,
+        theme: null,
+        density: null,
+        palette: null,
+        checkForUpdates: null,
+      },
     });
     saveAppSettings.mockImplementation((settings) =>
       Promise.resolve({
@@ -323,6 +329,7 @@ describe('App shell', () => {
           theme: settings.theme ?? null,
           density: settings.density ?? null,
           palette: settings.palette ?? null,
+          checkForUpdates: settings.checkForUpdates ?? null,
         },
       }),
     );
@@ -557,7 +564,13 @@ describe('App shell', () => {
     const user = userEvent.setup();
     loadAppSettings.mockResolvedValue({
       status: 'ok',
-      data: { locale: 'it', theme: 'dark', density: 'compact', palette: 'cobalt' },
+      data: {
+        locale: 'it',
+        theme: 'dark',
+        density: 'compact',
+        palette: 'cobalt',
+        checkForUpdates: null,
+      },
     });
     render(<App />);
 
@@ -593,6 +606,7 @@ describe('App shell', () => {
         theme: null,
         density: 'comfortable',
         palette: 'teal',
+        checkForUpdates: null,
       }),
     );
   });

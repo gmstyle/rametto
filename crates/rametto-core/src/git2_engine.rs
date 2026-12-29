@@ -162,6 +162,7 @@ impl GitEngine for Git2Engine {
             .include_untracked(true)
             .recurse_untracked_dirs(true)
             .include_ignored(false)
+            .recurse_ignored_dirs(false)
             .include_unmodified(false)
             .renames_head_to_index(true)
             .renames_index_to_workdir(true)
@@ -309,6 +310,9 @@ impl GitEngine for Git2Engine {
         let mut matched = 0usize;
         let mut results = Vec::with_capacity(limit);
         let mut has_more = false;
+        let needle_is_ascii = needle_lower.is_ascii();
+        let needle_is_hex =
+            !needle_lower.is_empty() && needle_lower.bytes().all(|byte| byte.is_ascii_hexdigit());
 
         for oid in walk {
             if cancel.load(Ordering::Relaxed) {
@@ -316,12 +320,20 @@ impl GitEngine for Git2Engine {
             }
             let oid = oid.map_err(map_git2)?;
             let commit = repo.find_commit(oid).map_err(map_git2)?;
-            let summary = commit_summary(&commit);
-            let is_match = summary.oid.to_lowercase().starts_with(needle_lower)
-                || summary.summary.to_lowercase().contains(needle_lower)
-                || summary.message.to_lowercase().contains(needle_lower)
-                || summary.author_name.to_lowercase().contains(needle_lower)
-                || summary.author_email.to_lowercase().contains(needle_lower);
+            let author = commit.author();
+            let message_match = commit.message().ok().is_some_and(|message| {
+                contains_lower_needle(message, needle_lower, needle_is_ascii)
+            });
+            let author_match = author
+                .name()
+                .ok()
+                .is_some_and(|name| contains_lower_needle(name, needle_lower, needle_is_ascii))
+                || author.email().ok().is_some_and(|email| {
+                    contains_lower_needle(email, needle_lower, needle_is_ascii)
+                });
+            let is_match = message_match
+                || author_match
+                || (needle_is_hex && oid.to_string().starts_with(needle_lower));
             if !is_match {
                 continue;
             }
@@ -333,7 +345,7 @@ impl GitEngine for Git2Engine {
                 has_more = true;
                 break;
             }
-            results.push(summary);
+            results.push(commit_summary(&commit));
             matched += 1;
         }
         Ok((results, has_more))
@@ -2003,4 +2015,27 @@ fn map_object_error(error: git2::Error, oid: &str) -> EngineError {
 
 fn map_git2(error: git2::Error) -> EngineError {
     EngineError::Git2(error.message().to_owned())
+}
+
+/// Checks whether `haystack` contains an already-lowercased `needle_lower`.
+///
+/// Uses a zero-allocation ASCII byte scan when `needle_lower` is pure ASCII.
+fn contains_lower_needle(haystack: &str, needle_lower: &str, needle_is_ascii: bool) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if needle_is_ascii {
+        let hay = haystack.as_bytes();
+        let needle = needle_lower.as_bytes();
+        if needle.len() > hay.len() {
+            return false;
+        }
+        return hay.windows(needle.len()).any(|window| {
+            window
+                .iter()
+                .zip(needle.iter())
+                .all(|(h, n)| h.to_ascii_lowercase() == *n)
+        });
+    }
+    haystack.to_lowercase().contains(needle_lower)
 }
