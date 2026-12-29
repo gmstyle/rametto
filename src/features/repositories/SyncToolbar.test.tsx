@@ -152,7 +152,8 @@ describe('SyncToolbar', () => {
     expect(sync.cancelActiveJob).toHaveBeenCalledTimes(1);
   });
 
-  it('localizes classified sync errors and shows redacted output', () => {
+  it('localizes classified sync errors and shows redacted output on demand', async () => {
+    const user = userEvent.setup();
     const sync = makeController({
       error: new BackendCommandError({
         code: 'authentication_failed',
@@ -167,8 +168,14 @@ describe('SyncToolbar', () => {
         'Authentication with the remote failed. Check your SSH agent or credential helper.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Diagnostic output')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByLabelText('Diagnostic output')).toHaveTextContent(
       'https://***@example.com/r.git',
     );
+
+    await user.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(screen.queryByLabelText('Diagnostic output')).not.toBeInTheDocument();
   });
 });

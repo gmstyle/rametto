@@ -75,7 +75,11 @@ export function RepositoryWorkspace({
   const statusQuery = useRepositoryStatus(repository.repoId);
   const logQuery = useRepositoryLog(repository.repoId);
   const sync = useSyncOperations(repository.repoId);
-  const history = useHistoryOperations(repository.repoId, () => setSelection({ kind: 'changes' }));
+  const history = useHistoryOperations(
+    repository.repoId,
+    () => setSelection({ kind: 'changes' }),
+    stateQuery.data?.head.oid ?? null,
+  );
   const operation = stateQuery.data?.operation ?? null;
   const conflictedCount = statusQuery.data?.summary.conflicted ?? 0;
   const firstCommitOid = logQuery.data?.pages[0]?.commits[0]?.commit.oid ?? null;
@@ -241,6 +245,7 @@ export function RepositoryWorkspace({
               onFetchRemote={(remoteName) =>
                 void sync.runFetch({ remote: remoteName, prune: false, tags: false })
               }
+              onRemotesChanged={sync.clearFeedback}
               onMergeRef={(target, strategy, message) =>
                 history.runMerge({ target, strategy, message })
               }

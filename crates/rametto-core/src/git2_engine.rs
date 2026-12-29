@@ -320,12 +320,33 @@ impl GitEngine for Git2Engine {
         cancel: &AtomicBool,
     ) -> Result<(Vec<CommitSummary>, bool), EngineError> {
         let repo = Repository::open(repository).map_err(map_open_error)?;
-        if head_is_unborn(&repo) || cancel.load(Ordering::Relaxed) {
+        if cancel.load(Ordering::Relaxed) {
             return Ok((Vec::new(), false));
         }
         let mut walk = repo.revwalk().map_err(map_git2)?;
         walk.set_sorting(Sort::TIME).map_err(map_git2)?;
-        walk.push_head().map_err(map_git2)?;
+        let mut has_seed = false;
+        if !head_is_unborn(&repo) {
+            walk.push_head().map_err(map_git2)?;
+            has_seed = true;
+        }
+        for reference in repo.references().map_err(map_git2)? {
+            let reference = reference.map_err(map_git2)?;
+            let name = String::from_utf8_lossy(reference.name_bytes());
+            let is_branch_or_tag = name.starts_with("refs/heads/")
+                || name.starts_with("refs/remotes/")
+                || name.starts_with("refs/tags/");
+            if !is_branch_or_tag {
+                continue;
+            }
+            if let Ok(commit) = reference.peel_to_commit() {
+                walk.push(commit.id()).map_err(map_git2)?;
+                has_seed = true;
+            }
+        }
+        if !has_seed {
+            return Ok((Vec::new(), false));
+        }
 
         let mut matched = 0usize;
         let mut results = Vec::with_capacity(limit);
@@ -1517,6 +1538,11 @@ impl GitEngine for Git2Engine {
         request: &ResetRequest,
     ) -> Result<HistoryOperationResult, EngineError> {
         let target = validate_revision_arg(&request.target)?;
+        if request.mode == ResetMode::Keep {
+            return Err(EngineError::Unsupported(
+                "reset --keep requires the Git CLI".to_owned(),
+            ));
+        }
         let repo = Repository::open(repository).map_err(map_open_error)?;
         let previous_head_oid = head_info_from_repo(&repo)?.oid;
         let object = repo.revparse_single(target).map_err(|error| {
@@ -1533,6 +1559,11 @@ impl GitEngine for Git2Engine {
             ResetMode::Soft => git2::ResetType::Soft,
             ResetMode::Mixed => git2::ResetType::Mixed,
             ResetMode::Hard => git2::ResetType::Hard,
+            ResetMode::Keep => {
+                return Err(EngineError::Unsupported(
+                    "reset --keep requires the Git CLI".to_owned(),
+                ));
+            }
         };
         repo.reset(commit.as_object(), reset_type, None)
             .map_err(map_git2)?;

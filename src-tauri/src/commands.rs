@@ -6,7 +6,7 @@ use rametto_core::{
     BackendKind, DiffLimits, DiffSide, EngineAvailability, EngineError, RawPath, RepositoryInfo,
     RepositoryService, engine_availability, os_string_from_bytes,
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager as _, State};
 use tauri_specta::Event as _;
 
 use crate::{
@@ -1406,8 +1406,17 @@ pub async fn save_app_settings(
 #[tauri::command]
 pub fn diagnostics_summary(
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<DiagnosticsSummaryDto, CommandError> {
     let logger = state.logger();
+    let default_export_path = crate::diagnostics::default_export_path(&[
+        app.path().document_dir().ok(),
+        app.path().download_dir().ok(),
+        app.path().home_dir().ok(),
+        logger.log_dir(),
+    ])
+    .to_string_lossy()
+    .into_owned();
     Ok(DiagnosticsSummaryDto {
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         os: std::env::consts::OS.to_owned(),
@@ -1416,6 +1425,7 @@ pub fn diagnostics_summary(
         log_dir: logger
             .log_dir()
             .map(|dir| dir.to_string_lossy().into_owned()),
+        default_export_path,
         telemetry_enabled: false,
         entries: logger.entries().into_iter().map(Into::into).collect(),
         last_crash: logger.read_last_crash().map(Into::into),
@@ -1439,7 +1449,7 @@ pub async fn export_diagnostics_report(
         )));
     }
     let logger = state.logger();
-    let channel = crate::updates::detect_channel().as_str().to_owned();
+    let channel = crate::updates::detect_channel().display_label().to_owned();
     run_blocking("export diagnostics report", move || {
         logger
             .export_report(

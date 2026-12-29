@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -104,13 +105,66 @@ describe('CommandPalette', () => {
     const result = await screen.findByRole('option', { name: /Fix bug/ });
     expect(searchRepository).toHaveBeenCalledWith('repo-1', 'fix', 0, 20);
     expect(within(result).getByText('Commit')).toBeInTheDocument();
-    await user.keyboard('{arrowdown}{enter}');
-    expect(props.onSelectCommit).toHaveBeenCalledWith('oid-fix');
-    expect(props.onOpenChange).toHaveBeenCalledWith(false);
 
     await user.click(screen.getByRole('button', { name: 'Load more results' }));
     expect(await screen.findByRole('option', { name: /fix\/feature/ })).toBeInTheDocument();
     await waitFor(() => expect(searchRepository).toHaveBeenCalledWith('repo-1', 'fix', 1, 20));
+
+    await user.click(input);
+    await user.keyboard('{enter}');
+    expect(props.onSelectCommit).toHaveBeenCalledWith('oid-fix');
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('clears query after selecting a result with Enter and reopening', async () => {
+    const user = userEvent.setup();
+    searchRepository.mockResolvedValue({
+      status: 'ok',
+      data: {
+        results: [
+          {
+            kind: 'commit',
+            oid: 'oid-graph',
+            title: 'Add graph module',
+            subtitle: 'oid-gra · Ada',
+          },
+        ],
+        nextOffset: null,
+      },
+    });
+
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Reopen
+          </button>
+          <CommandPalette
+            repoId="repo-1"
+            open={open}
+            onOpenChange={setOpen}
+            onSelectChanges={vi.fn()}
+            onSelectCommit={vi.fn()}
+            onOpenRepository={vi.fn()}
+            onShowShortcuts={vi.fn()}
+          />
+        </>
+      );
+    }
+
+    renderWithQueryClient(<Harness />);
+    const input = screen.getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+    await user.type(input, 'graph');
+    await screen.findByRole('option', { name: /Add graph module/ });
+    await user.keyboard('{arrowdown}{enter}');
+
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    expect(
+      screen.getByRole('combobox', { name: 'Search commands, references and commits' }),
+    ).toHaveValue('');
   });
 
   it('shows empty and localized search errors', async () => {

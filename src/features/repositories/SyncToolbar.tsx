@@ -54,12 +54,14 @@ export function SyncToolbar({
   const [setUpstream, setSetUpstream] = useState(false);
   const [forceWithLease, setForceWithLease] = useState(false);
   const [pushTags, setPushTags] = useState(false);
+  const [expandedError, setExpandedError] = useState<unknown>(null);
 
   const busy = sync.activeJob !== null;
   const tracking = state?.tracking ?? null;
   const errorKey = commandErrorMessageKey(sync.error);
   const diagnosticOutput =
     sync.error instanceof BackendCommandError ? (sync.error.details?.output ?? null) : null;
+  const detailsOpen = sync.error !== null && expandedError === sync.error;
   const defaultRemote = tracking?.remote ?? remotes[0]?.name ?? '';
   const isPushOpen = pushOpen || sync.pushDialogRequested;
   const effectivePushRemote = pushRemote || defaultRemote;
@@ -230,25 +232,43 @@ export function SyncToolbar({
       {!inline && sync.error ? (
         <div
           role="alert"
-          className="flex flex-col gap-1.5 border-t border-danger/30 bg-diff-deletion-bg px-3 py-1.5 text-xs text-diff-deletion-foreground"
+          className="flex flex-col gap-1 border-t border-danger/30 bg-diff-deletion-bg px-3 py-1 text-xs text-diff-deletion-foreground"
         >
           <div className="flex items-center justify-between gap-2">
-            <span>{t(errorKey ?? 'sync.error')}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-5"
-              aria-label={t('sync.dismiss')}
-              onClick={sync.clearFeedback}
-            >
-              <X aria-hidden className="size-3" />
-            </Button>
+            <span className="min-w-0 truncate">{t(errorKey ?? 'sync.error')}</span>
+            <div className="flex shrink-0 items-center gap-1">
+              {diagnosticOutput ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 px-1.5 text-[0.6875rem]"
+                  aria-expanded={detailsOpen}
+                  onClick={() =>
+                    setExpandedError((current: unknown) =>
+                      current === sync.error ? null : sync.error,
+                    )
+                  }
+                >
+                  {detailsOpen ? t('sync.hideDetails') : t('sync.showDetails')}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-5"
+                aria-label={t('sync.dismiss')}
+                onClick={sync.clearFeedback}
+              >
+                <X aria-hidden className="size-3" />
+              </Button>
+            </div>
           </div>
-          {diagnosticOutput ? (
+          {diagnosticOutput && detailsOpen ? (
             <pre
               aria-label={t('sync.outputLabel')}
-              className="max-h-28 overflow-auto rounded-sm border border-border bg-surface p-2 font-mono text-[0.6875rem] break-words whitespace-pre-wrap text-foreground"
+              className="max-h-24 overflow-auto rounded-sm border border-border bg-surface p-2 font-mono text-[0.6875rem] break-words whitespace-pre-wrap text-foreground"
             >
               {diagnosticOutput}
             </pre>

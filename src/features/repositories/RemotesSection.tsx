@@ -20,6 +20,8 @@ interface RemotesSectionProps {
   repoId: string;
   /** Optional callback to trigger a fetch for a specific remote. */
   onFetchRemote?: (remoteName: string) => void;
+  /** Optional callback invoked after a remote is added, renamed, edited, or removed. */
+  onRemotesChanged?: () => void;
 }
 
 type RemoteDialogState =
@@ -47,7 +49,7 @@ function executeRemoteAction(repoId: string, action: RemoteAction): Promise<unkn
 }
 
 /** Sidebar section listing Git remotes with add, rename, edit URL and remove flows. */
-export function RemotesSection({ repoId, onFetchRemote }: RemotesSectionProps) {
+export function RemotesSection({ repoId, onFetchRemote, onRemotesChanged }: RemotesSectionProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const remotesQuery = useRepositoryRemotes(repoId);
@@ -60,6 +62,7 @@ export function RemotesSection({ repoId, onFetchRemote }: RemotesSectionProps) {
       setDialog(null);
       setRemoveTarget(null);
       invalidateRepositoryScopesFor(queryClient, repoId, ['config', 'refs', 'head']);
+      onRemotesChanged?.();
     },
   });
 

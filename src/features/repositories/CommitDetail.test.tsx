@@ -102,6 +102,7 @@ describe('CommitDetail', () => {
     expect(copyShaButton).toHaveTextContent(commit.shortOid);
     expect(within(detail).getAllByLabelText('Modified').length).toBeGreaterThan(0);
     expect(within(detail).getByLabelText('Added')).toBeInTheDocument();
+    expect(within(detail).getByText('2 files')).toBeInTheDocument();
 
     const notesButton = within(detail).getByRole('button', { name: /notes\.txt/ });
     const readmeButton = within(detail).getByRole('button', { name: /README\.notes/ });
@@ -145,6 +146,20 @@ describe('CommitDetail', () => {
     });
     expect(await screen.findByText('This commit has no file changes.')).toBeInTheDocument();
     expect(screen.getByText('Root commit')).toBeInTheDocument();
+  });
+
+  it('uses singular file label when a commit changes one file', async () => {
+    commitDiff.mockResolvedValueOnce({
+      status: 'ok',
+      data: { commit, baseOid: parentOid, files: [notesDiff] },
+    });
+    renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail repoId="repo-1" oid={commit.oid} onSelectCommit={vi.fn()} />
+      </aside>,
+    );
+
+    expect(await screen.findByText('1 file')).toBeInTheDocument();
   });
 
   it('localizes commit diff errors', async () => {

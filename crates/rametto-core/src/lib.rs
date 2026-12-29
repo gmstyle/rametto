@@ -62,4 +62,4 @@ pub use sync::{
     SyncProgress, SyncSummary, parse_git_progress_line, redact_url_credentials,
     validate_remote_name, validate_remote_url,
 };
-pub use util::resolve_common_git_dir;
+pub use util::{resolve_common_git_dir, sanitize_appimage_env, strip_appimage_paths};

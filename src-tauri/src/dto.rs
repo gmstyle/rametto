@@ -1552,6 +1552,8 @@ pub struct DiagnosticsSummaryDto {
     pub channel: DistributionChannelDto,
     /// Local log directory path, when configured.
     pub log_dir: Option<String>,
+    /// Suggested default file path for exporting a diagnostic report.
+    pub default_export_path: String,
     /// Always `false`; included explicitly for user transparency.
     pub telemetry_enabled: bool,
     /// Recent sanitized log entries, oldest first.
@@ -1809,6 +1811,9 @@ pub enum ResetModeDto {
     Mixed,
     /// Move `HEAD`, reset the index, and discard working-tree changes.
     Hard,
+    /// Move `HEAD`, reset the index, and update files changed between `HEAD`
+    /// and target while preserving unrelated local edits.
+    Keep,
 }
 
 impl From<ResetModeDto> for ResetMode {
@@ -1817,6 +1822,7 @@ impl From<ResetModeDto> for ResetMode {
             ResetModeDto::Soft => Self::Soft,
             ResetModeDto::Mixed => Self::Mixed,
             ResetModeDto::Hard => Self::Hard,
+            ResetModeDto::Keep => Self::Keep,
         }
     }
 }

@@ -7,6 +7,7 @@ import type {
   HistoryOperationResultDto_Serialize,
   MergeRequestDto_Deserialize,
   RebaseRequestDto,
+  ResetModeDto,
   ResetRequestDto,
   RevertRequestDto_Deserialize,
 } from '@/lib/bindings';
@@ -28,6 +29,8 @@ import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 export interface HistoryUndoEntry {
   label: string;
   previousHeadOid: string;
+  afterHeadOid: string;
+  resetMode: ResetModeDto;
 }
 
 type HistoryAction =
@@ -36,6 +39,7 @@ type HistoryAction =
   | { kind: 'cherryPick'; request: CherryPickRequestDto_Deserialize; label: string }
   | { kind: 'revert'; request: RevertRequestDto_Deserialize; label: string }
   | { kind: 'reset'; request: ResetRequestDto; label: string }
+  | { kind: 'undo'; request: ResetRequestDto; label: string }
   | { kind: 'continue'; label: string }
   | { kind: 'abort'; label: string }
   | { kind: 'skip'; label: string };
@@ -54,6 +58,7 @@ function executeHistoryAction(
     case 'revert':
       return revertCommit(repoId, action.request);
     case 'reset':
+    case 'undo':
       return resetHead(repoId, action.request);
     case 'continue':
       return continueOperation(repoId);
@@ -87,10 +92,23 @@ export interface HistoryOperationsController {
   clearError: () => void;
 }
 
+function undoResetModeFor(action: HistoryAction): ResetModeDto {
+  if (action.kind === 'reset') {
+    if (action.request.mode === 'soft') {
+      return 'soft';
+    }
+    if (action.request.mode === 'mixed') {
+      return 'mixed';
+    }
+  }
+  return 'keep';
+}
+
 /** Coordinates history sequencing, reset, and one-click undo state for a repository. */
 export function useHistoryOperations(
   repoId: string,
   onConflicted?: () => void,
+  currentHeadOid?: string | null,
 ): HistoryOperationsController {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -111,9 +129,15 @@ export function useHistoryOperations(
         result.previousHeadOid &&
         result.headOid &&
         result.previousHeadOid !== result.headOid &&
-        action.kind !== 'abort'
+        action.kind !== 'abort' &&
+        action.kind !== 'undo'
       ) {
-        setUndoEntry({ label: action.label, previousHeadOid: result.previousHeadOid });
+        setUndoEntry({
+          label: action.label,
+          previousHeadOid: result.previousHeadOid,
+          afterHeadOid: result.headOid,
+          resetMode: undoResetModeFor(action),
+        });
       } else {
         setUndoEntry(null);
       }
@@ -124,6 +148,8 @@ export function useHistoryOperations(
   const errorKey: ErrorMessageKey | 'history.error' | null = mutation.isError
     ? (commandErrorMessageKey(mutation.error) ?? 'history.error')
     : null;
+  const effectiveUndoEntry =
+    undoEntry && (!currentHeadOid || currentHeadOid === undoEntry.afterHeadOid) ? undoEntry : null;
 
   const run = (action: HistoryAction) => {
     mutation.reset();
@@ -134,7 +160,7 @@ export function useHistoryOperations(
     busy: mutation.isPending,
     errorKey,
     notice,
-    undoEntry,
+    undoEntry: effectiveUndoEntry,
     runMerge: (request) =>
       run({
         kind: 'merge',
@@ -172,13 +198,15 @@ export function useHistoryOperations(
     runAbort: () => run({ kind: 'abort', label: t('history.abort') }),
     runSkip: () => run({ kind: 'skip', label: t('history.skip') }),
     runUndo: async () => {
-      if (!undoEntry) {
+      if (!effectiveUndoEntry) {
         return null;
       }
-      const previous = undoEntry.previousHeadOid;
       const result = await run({
-        kind: 'reset',
-        request: { target: previous, mode: 'mixed' },
+        kind: 'undo',
+        request: {
+          target: effectiveUndoEntry.previousHeadOid,
+          mode: effectiveUndoEntry.resetMode,
+        },
         label: t('history.undo'),
       });
       setUndoEntry(null);

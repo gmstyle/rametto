@@ -81,9 +81,23 @@ function resultKindLabelKey(
 }
 
 /** Keyboard-driven command palette with local commands and global search. */
-export function CommandPalette({
+export function CommandPalette(props: CommandPaletteProps) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={t('palette.title')}
+      description={t('palette.description')}
+      className="w-[min(40rem,calc(100vw-2rem))]"
+    >
+      {props.open ? <CommandPaletteContent {...props} /> : null}
+    </Dialog>
+  );
+}
+
+function CommandPaletteContent({
   repoId,
-  open,
   onOpenChange,
   onSelectChanges,
   onSelectCommit,
@@ -115,7 +129,7 @@ export function CommandPalette({
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const searchQuery = useRepositorySearch(repoId, open ? debouncedQuery : '');
+  const searchQuery = useRepositorySearch(repoId, debouncedQuery);
   const searchErrorKey = commandErrorMessageKey(searchQuery.error);
   const results = useMemo(
     () => searchQuery.data?.pages.flatMap((page) => page.results) ?? [],
@@ -274,6 +288,9 @@ export function CommandPalette({
     } else {
       onSelectCommit(item.result.oid);
     }
+    setQuery('');
+    setDebouncedQuery('');
+    setSelectedIndex(0);
     onOpenChange(false);
   };
 
@@ -290,80 +307,45 @@ export function CommandPalette({
     }
   };
 
-  const handleOpenChange = (next: boolean) => {
-    if (!next) {
-      setQuery('');
-      setDebouncedQuery('');
-      setSelectedIndex(0);
-    }
-    onOpenChange(next);
-  };
-
   const searching = debouncedQuery.length > 0;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={handleOpenChange}
-      title={t('palette.title')}
-      description={t('palette.description')}
-      className="w-[min(40rem,calc(100vw-2rem))]"
-    >
-      <div className="flex flex-col gap-3">
-        <div className="relative">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            autoFocus
-            role="combobox"
-            aria-label={t('palette.inputLabel')}
-            aria-expanded="true"
-            aria-controls="command-palette-list"
-            aria-autocomplete="list"
-            aria-activedescendant={
-              items[activeIndex] ? `palette-item-${String(activeIndex)}` : undefined
-            }
-            placeholder={t('palette.placeholder')}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setSelectedIndex(0);
-            }}
-            onKeyDown={handleKeyDown}
-            className="pl-9"
-          />
-        </div>
+    <div className="flex flex-col gap-3">
+      <div className="relative">
+        <Search
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          autoFocus
+          role="combobox"
+          aria-label={t('palette.inputLabel')}
+          aria-expanded="true"
+          aria-controls="command-palette-list"
+          aria-autocomplete="list"
+          aria-activedescendant={
+            items[activeIndex] ? `palette-item-${String(activeIndex)}` : undefined
+          }
+          placeholder={t('palette.placeholder')}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setSelectedIndex(0);
+          }}
+          onKeyDown={handleKeyDown}
+          className="pl-9"
+        />
+      </div>
 
-        <div
-          id="command-palette-list"
-          role="listbox"
-          aria-label={t('palette.resultsLabel')}
-          className="flex max-h-80 flex-col gap-1 overflow-auto"
-        >
-          {items.map((item, index) => {
-            const selected = index === activeIndex;
-            if (item.kind === 'command') {
-              return (
-                <button
-                  key={item.key}
-                  id={`palette-item-${String(index)}`}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => activate(item)}
-                  className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
-                    selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'
-                  }`}
-                >
-                  <span>{item.command.label}</span>
-                  {item.command.id === 'open' ? (
-                    <span className="text-xs text-muted-foreground">Ctrl+O</span>
-                  ) : null}
-                </button>
-              );
-            }
+      <div
+        id="command-palette-list"
+        role="listbox"
+        aria-label={t('palette.resultsLabel')}
+        className="flex max-h-80 flex-col gap-1 overflow-auto"
+      >
+        {items.map((item, index) => {
+          const selected = index === activeIndex;
+          if (item.kind === 'command') {
             return (
               <button
                 key={item.key}
@@ -372,58 +354,76 @@ export function CommandPalette({
                 role="option"
                 aria-selected={selected}
                 onClick={() => activate(item)}
-                className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
+                className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
                   selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'
                 }`}
               >
-                <Badge variant="outline" className="shrink-0">
-                  {t(resultKindLabelKey(item.result.kind))}
-                </Badge>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{item.result.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {item.result.subtitle}
-                  </span>
-                </span>
+                <span>{item.command.label}</span>
+                {item.command.id === 'open' ? (
+                  <span className="text-xs text-muted-foreground">Ctrl+O</span>
+                ) : null}
               </button>
             );
-          })}
-
-          {items.length === 0 && !searching ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{t('palette.noCommands')}</p>
-          ) : null}
-          {items.length === 0 && searching && searchQuery.isPending ? (
-            <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
-              {t('palette.searching')}
-            </p>
-          ) : null}
-          {searchQuery.isError ? (
-            <p role="alert" className="px-2 py-3 text-sm text-danger">
-              {t(searchErrorKey ?? 'palette.searchError')}
-            </p>
-          ) : null}
-          {searching &&
-          searchQuery.isSuccess &&
-          results.length === 0 &&
-          filteredCommands.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{t('palette.noResults')}</p>
-          ) : null}
-        </div>
-
-        {searching && searchQuery.hasNextPage ? (
-          <div className="flex justify-center">
-            <Button
+          }
+          return (
+            <button
+              key={item.key}
+              id={`palette-item-${String(index)}`}
               type="button"
-              variant="outline"
-              size="sm"
-              disabled={searchQuery.isFetchingNextPage}
-              onClick={() => void searchQuery.fetchNextPage()}
+              role="option"
+              aria-selected={selected}
+              onClick={() => activate(item)}
+              className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
+                selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'
+              }`}
             >
-              {searchQuery.isFetchingNextPage ? t('palette.loadingMore') : t('palette.loadMore')}
-            </Button>
-          </div>
+              <Badge variant="outline" className="shrink-0">
+                {t(resultKindLabelKey(item.result.kind))}
+              </Badge>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{item.result.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {item.result.subtitle}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+
+        {items.length === 0 && !searching ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">{t('palette.noCommands')}</p>
+        ) : null}
+        {items.length === 0 && searching && searchQuery.isPending ? (
+          <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
+            {t('palette.searching')}
+          </p>
+        ) : null}
+        {searchQuery.isError ? (
+          <p role="alert" className="px-2 py-3 text-sm text-danger">
+            {t(searchErrorKey ?? 'palette.searchError')}
+          </p>
+        ) : null}
+        {searching &&
+        searchQuery.isSuccess &&
+        results.length === 0 &&
+        filteredCommands.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">{t('palette.noResults')}</p>
         ) : null}
       </div>
-    </Dialog>
+
+      {searching && searchQuery.hasNextPage ? (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={searchQuery.isFetchingNextPage}
+            onClick={() => void searchQuery.fetchNextPage()}
+          >
+            {searchQuery.isFetchingNextPage ? t('palette.loadingMore') : t('palette.loadMore')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }

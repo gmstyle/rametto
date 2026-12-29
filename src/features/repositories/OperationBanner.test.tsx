@@ -82,7 +82,12 @@ describe('OperationBanner', () => {
   it('renders Undo prompt when no operation is active', async () => {
     const user = userEvent.setup();
     const history = makeHistory({
-      undoEntry: { label: 'merge feature', previousHeadOid: 'abc1234' },
+      undoEntry: {
+        label: 'merge feature',
+        previousHeadOid: 'abc1234',
+        afterHeadOid: 'def5678',
+        resetMode: 'keep',
+      },
     });
 
     renderWithQueryClient(

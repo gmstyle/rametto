@@ -134,6 +134,7 @@ impl GitCliEngine {
 
     fn command(&self, repository: Option<&Path>) -> Command {
         let mut command = Command::new(&self.program);
+        crate::sanitize_appimage_env(&mut command);
         command
             .arg("--no-pager")
             .arg("--no-optional-locks")
@@ -568,12 +569,39 @@ impl GitEngine for GitCliEngine {
         cancel: &AtomicBool,
     ) -> Result<(Vec<CommitSummary>, bool), EngineError> {
         self.ensure_repository(repository)?;
-        if cancel.load(Ordering::Relaxed) || self.head_commit_oid(repository)?.is_none() {
+        if cancel.load(Ordering::Relaxed) {
             return Ok((Vec::new(), false));
+        }
+        let head = self.head_commit_oid(repository)?;
+        let refs = self.run(
+            repository,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ],
+        )?;
+        let has_refs = refs.success && !refs.stdout.trim_ascii().is_empty();
+        if head.is_none() && !has_refs {
+            return Ok((Vec::new(), false));
+        }
+        let mut args: Vec<&str> = vec![
+            "log",
+            "-z",
+            "--date-order",
+            LOG_FORMAT,
+            "--branches",
+            "--remotes",
+            "--tags",
+        ];
+        if head.is_some() {
+            args.push("HEAD");
         }
         let mut child = self
             .command(Some(repository))
-            .args(["log", "-z", "--date-order", LOG_FORMAT, "HEAD"])
+            .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -2501,6 +2529,7 @@ fn classify_history_error(output: &RawOutput) -> EngineError {
         || lower.contains("please commit or stash")
         || lower.contains("local changes")
         || lower.contains("index contains uncommitted")
+        || lower.contains("not uptodate")
     {
         return EngineError::DirtyWorkingTree(trimmed);
     }

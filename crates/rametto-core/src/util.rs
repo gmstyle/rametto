@@ -71,3 +71,106 @@ pub(crate) fn worktree_state_token(
     }
     format!("{base}:{hash:016x}")
 }
+
+/// Removes AppImage-internal paths from a colon-separated path list.
+///
+/// Returns `None` when no host entries remain.
+#[must_use]
+pub fn strip_appimage_paths(path_list: &str, appdir: Option<&str>) -> Option<String> {
+    let appdir_trimmed = appdir
+        .map(|value| value.trim_end_matches('/'))
+        .filter(|value| !value.is_empty());
+    let kept: Vec<&str> = path_list
+        .split(':')
+        .filter(|entry| !entry.is_empty())
+        .filter(|entry| {
+            if let Some(dir) = appdir_trimmed
+                && (*entry == dir
+                    || entry
+                        .strip_prefix(dir)
+                        .is_some_and(|rest| rest.starts_with('/')))
+            {
+                return false;
+            }
+            !entry.contains("/.mount_") && !entry.contains("/appimage_extracted_")
+        })
+        .collect();
+    if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join(":"))
+    }
+}
+
+/// Sanitizes AppImage-injected loader and GTK environment variables before
+/// spawning host executables such as `git`, terminals, editors, or `xdg-open`.
+///
+/// This is a no-op outside an AppImage runtime (`APPIMAGE` / `APPDIR` unset).
+pub fn sanitize_appimage_env(command: &mut std::process::Command) {
+    let appimage_set = std::env::var_os("APPIMAGE").is_some();
+    let appdir = std::env::var("APPDIR").ok().filter(|v| !v.is_empty());
+    if !appimage_set && appdir.is_none() {
+        return;
+    }
+
+    let orig_ld = std::env::var("APPIMAGE_ORIG_LD_LIBRARY_PATH")
+        .ok()
+        .or_else(|| std::env::var("ORIG_LD_LIBRARY_PATH").ok());
+    if let Some(orig) = orig_ld {
+        if orig.is_empty() {
+            command.env_remove("LD_LIBRARY_PATH");
+        } else {
+            command.env("LD_LIBRARY_PATH", orig);
+        }
+    } else if let Ok(current_ld) = std::env::var("LD_LIBRARY_PATH") {
+        match strip_appimage_paths(&current_ld, appdir.as_deref()) {
+            Some(cleaned) => {
+                command.env("LD_LIBRARY_PATH", cleaned);
+            }
+            None => {
+                command.env_remove("LD_LIBRARY_PATH");
+            }
+        }
+    }
+
+    if let Some(dir) = appdir.as_deref() {
+        let dir_trimmed = dir.trim_end_matches('/');
+        for var in [
+            "LD_PRELOAD",
+            "GTK_EXE_PREFIX",
+            "GTK_PATH",
+            "GTK_DATA_PREFIX",
+            "GSETTINGS_SCHEMA_DIR",
+            "GIO_MODULE_DIR",
+            "GDK_PIXBUF_MODULE_FILE",
+            "GDK_PIXBUF_MODULEDIR",
+        ] {
+            if let Ok(value) = std::env::var(var)
+                && value.contains(dir_trimmed)
+            {
+                command.env_remove(var);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_appimage_paths;
+
+    #[test]
+    fn strip_appimage_paths_removes_appdir_and_mount_entries() {
+        let input = "/tmp/.mount_RamettAbC/usr/lib:/tmp/appimage_extracted_xyz/usr/lib:/usr/lib/x86_64-linux-gnu:/opt/custom/lib:/opt/appdir:/opt/appdir/usr/lib";
+        assert_eq!(
+            strip_appimage_paths(input, Some("/opt/appdir")),
+            Some("/usr/lib/x86_64-linux-gnu:/opt/custom/lib".to_owned())
+        );
+    }
+
+    #[test]
+    fn strip_appimage_paths_returns_none_when_empty_after_filter() {
+        let input = "/tmp/.mount_Ramett/usr/lib:/tmp/appimage_extracted_1/usr/lib";
+        assert_eq!(strip_appimage_paths(input, None), None);
+        assert_eq!(strip_appimage_paths("", None), None);
+    }
+}

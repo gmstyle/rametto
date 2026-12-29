@@ -857,6 +857,49 @@ fn search_matches_refs_commits_and_paginates() {
 }
 
 #[test]
+fn search_finds_commits_on_non_head_branches_for_both_engines() {
+    let fixture = Fixture::init_repo();
+    fixture.commit_file("a.txt", "a\n", "Initial import");
+    git(&fixture.path, &["switch", "-c", "dogfood-cp"], &[]);
+    let side_oid = fixture.commit_file("cherry.txt", "cherry\n", "Cherry pick me");
+    git(&fixture.path, &["switch", "main"], &[]);
+
+    let git2 = Git2Engine::new();
+    let cli = GitCliEngine::new();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+
+    for (name, engine) in [
+        ("git2", &git2 as &dyn GitEngine),
+        ("cli", &cli as &dyn GitEngine),
+    ] {
+        let (by_msg, _) = engine
+            .search_commits(&fixture.path, "cherry pick me", 0, 10, &cancel)
+            .unwrap_or_else(|err| panic!("{name} message search failed: {err:?}"));
+        assert_eq!(
+            by_msg.len(),
+            1,
+            "{name} should find non-HEAD commit by message"
+        );
+        assert_eq!(by_msg[0].oid, side_oid);
+
+        let (by_oid, _) = engine
+            .search_commits(&fixture.path, &side_oid[..7], 0, 10, &cancel)
+            .unwrap_or_else(|err| panic!("{name} oid search failed: {err:?}"));
+        assert_eq!(by_oid.len(), 1, "{name} should find non-HEAD commit by oid");
+        assert_eq!(by_oid[0].oid, side_oid);
+
+        let (by_author, _) = engine
+            .search_commits(&fixture.path, "tests@rametto", 0, 10, &cancel)
+            .unwrap_or_else(|err| panic!("{name} author search failed: {err:?}"));
+        assert_eq!(
+            by_author.len(),
+            2,
+            "{name} should include commits across branches"
+        );
+    }
+}
+
+#[test]
 fn stage_and_unstage_hunk_for_path_with_spaces_on_both_engines() {
     for engine in engines() {
         let fixture = Fixture::init_repo();

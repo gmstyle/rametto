@@ -158,6 +158,7 @@ fn spawn_detached(
     cwd: Option<&Path>,
 ) -> std::io::Result<()> {
     let mut command = Command::new(program);
+    rametto_core::sanitize_appimage_env(&mut command);
     command
         .args(args)
         .stdin(Stdio::null())

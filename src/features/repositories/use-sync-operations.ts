@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import type {
   FetchRequestDto_Deserialize,
@@ -50,6 +50,16 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
   const [notice, setNotice] = useState<SyncNotice | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pushDialogRequested, setPushDialogRequested] = useState(false);
+
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setNotice(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const execute = useCallback(
     async (

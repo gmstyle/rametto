@@ -77,6 +77,9 @@ pub enum ResetMode {
     Mixed,
     /// Move `HEAD`, reset the index, and discard working-tree changes.
     Hard,
+    /// Move `HEAD`, reset the index, and update working-tree files changed
+    /// between `HEAD` and target while preserving unrelated local edits.
+    Keep,
 }
 
 impl ResetMode {
@@ -87,6 +90,7 @@ impl ResetMode {
             Self::Soft => "--soft",
             Self::Mixed => "--mixed",
             Self::Hard => "--hard",
+            Self::Keep => "--keep",
         }
     }
 }

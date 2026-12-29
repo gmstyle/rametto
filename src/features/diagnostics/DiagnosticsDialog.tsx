@@ -114,7 +114,7 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
     try {
       const destination = await save({
         title: t('diagnostics.exportDialogTitle'),
-        defaultPath: 'rametto-diagnostics.txt',
+        defaultPath: summary?.defaultExportPath || 'rametto-diagnostics.txt',
       });
       if (!destination) {
         return;

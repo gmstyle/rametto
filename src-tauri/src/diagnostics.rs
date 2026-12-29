@@ -81,6 +81,48 @@ fn unix_now() -> i64 {
         .map_or(0, |duration| duration.as_secs().min(i64::MAX as u64) as i64)
 }
 
+/// Formats a Unix timestamp in seconds as an ISO-8601 UTC string
+/// (`YYYY-MM-DDTHH:MM:SSZ`).
+#[must_use]
+pub fn format_utc_timestamp(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil-from-days algorithm.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(month <= 2);
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// Picks the first existing directory from `candidates` and appends
+/// `rametto-diagnostics.txt`. Falls back to the first candidate or a bare file
+/// name when none exist on disk.
+#[must_use]
+pub fn default_export_path(candidates: &[Option<PathBuf>]) -> PathBuf {
+    let file_name = "rametto-diagnostics.txt";
+    for candidate in candidates.iter().flatten() {
+        if candidate.is_dir() {
+            return candidate.join(file_name);
+        }
+    }
+    if let Some(first) = candidates.iter().flatten().next() {
+        return first.join(file_name);
+    }
+    PathBuf::from(file_name)
+}
+
 /// Scrubs URL credentials and common bearer/PAT tokens from diagnostic text.
 #[must_use]
 pub fn redact_diagnostic_text(text: &str) -> String {
@@ -279,11 +321,19 @@ impl DiagnosticLogger {
         out.push_str(&format!("Arch: {}\n", std::env::consts::ARCH));
         out.push_str(&format!("Channel: {channel}\n"));
         out.push_str("Telemetry: disabled (local only)\n");
-        out.push_str(&format!("Generated at: {}\n\n", unix_now()));
+        out.push_str(&format!(
+            "Generated at: {}\n\n",
+            format_utc_timestamp(unix_now())
+        ));
 
         if let Some(crash) = last_crash {
             out.push_str("Last crash report\n-----------------\n");
-            out.push_str(&format!("Timestamp: {}\n", crash.timestamp_unix));
+            let crash_ts = if crash.timestamp_unix > 0 {
+                format_utc_timestamp(crash.timestamp_unix)
+            } else {
+                "unknown".to_owned()
+            };
+            out.push_str(&format!("Timestamp: {crash_ts}\n"));
             out.push_str(&format!("Summary: {}\n\n", crash.summary));
         }
 
@@ -292,7 +342,7 @@ impl DiagnosticLogger {
         for entry in entries {
             out.push_str(&format!(
                 "[{}] {} {}: {}\n",
-                entry.timestamp_unix,
+                format_utc_timestamp(entry.timestamp_unix),
                 entry.level.as_label(),
                 entry.target,
                 entry.message
@@ -424,11 +474,14 @@ mod tests {
 
         let export_path = dir.path().join("report.txt");
         logger
-            .export_report(&export_path, "0.1.0", "development")
+            .export_report(&export_path, "0.1.0", "Development")
             .expect("export");
         let report = fs::read_to_string(&export_path).expect("read report");
         assert!(report.contains("Rametto Diagnostic Report"));
+        assert!(report.contains("Channel: Development"));
         assert!(report.contains("Telemetry: disabled"));
+        assert!(report.contains("Timestamp: 2023-11-14T22:13:20Z"));
+        assert!(report.contains("Generated at: 20"));
         assert!(!report.contains("alice:pw"));
         assert!(!report.contains("ghp_secret999"));
 
@@ -436,5 +489,25 @@ mod tests {
         assert!(logger.entries().is_empty());
         assert!(logger.read_last_crash().is_none());
         assert!(!log_dir.join(LOG_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn formats_utc_timestamps_and_picks_existing_export_dir() {
+        assert_eq!(format_utc_timestamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc_timestamp(1_700_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(format_utc_timestamp(1_709_164_800), "2024-02-29T00:00:00Z");
+
+        let dir = TempDir::new().expect("tempdir");
+        let missing = dir.path().join("does-not-exist");
+        let existing = dir.path().join("docs");
+        fs::create_dir_all(&existing).expect("mkdir");
+        assert_eq!(
+            default_export_path(&[Some(missing), Some(existing.clone())]),
+            existing.join("rametto-diagnostics.txt")
+        );
+        assert_eq!(
+            default_export_path(&[None]),
+            PathBuf::from("rametto-diagnostics.txt")
+        );
     }
 }

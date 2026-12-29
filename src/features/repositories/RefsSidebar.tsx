@@ -10,7 +10,7 @@ import {
   Search,
   Tag,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -72,6 +72,8 @@ interface RefsSidebarProps {
   onSelectStash?: (entry: StashEntryDto) => void;
   /** Optional callback to fetch a specific remote. */
   onFetchRemote?: (remoteName: string) => void;
+  /** Optional callback invoked when remotes change (used to clear stale sync errors). */
+  onRemotesChanged?: () => void;
   /** Optional callback to merge a branch/ref into HEAD. */
   onMergeRef?: (
     target: string,
@@ -188,6 +190,7 @@ export function RefsSidebar({
   onSelectCommit,
   onSelectStash,
   onFetchRemote,
+  onRemotesChanged,
   onMergeRef,
   onRebaseOnto,
 }: RefsSidebarProps) {
@@ -212,6 +215,16 @@ export function RefsSidebar({
   const [historyBusy, setHistoryBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [noticeText, setNoticeText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!noticeText) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setNoticeText(null);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [noticeText]);
 
   const actionMutation = useMutation({
     mutationFn: (action: RefAction) => executeRefAction(repoId, action),
@@ -866,7 +879,11 @@ export function RefsSidebar({
           ) : null}
         </section>
 
-        <RemotesSection repoId={repoId} onFetchRemote={onFetchRemote} />
+        <RemotesSection
+          repoId={repoId}
+          onFetchRemote={onFetchRemote}
+          onRemotesChanged={onRemotesChanged}
+        />
       </div>
 
       {actionErrorText && !hasOpenDialog ? (

@@ -39,7 +39,14 @@ describe('RemotesSection', () => {
   it('lists remotes and supports add, edit url, rename, fetch and remove', async () => {
     const user = userEvent.setup();
     const onFetchRemote = vi.fn();
-    renderWithQueryClient(<RemotesSection repoId="repo-1" onFetchRemote={onFetchRemote} />);
+    const onRemotesChanged = vi.fn();
+    renderWithQueryClient(
+      <RemotesSection
+        repoId="repo-1"
+        onFetchRemote={onFetchRemote}
+        onRemotesChanged={onRemotesChanged}
+      />,
+    );
 
     expect(await screen.findByText('origin')).toBeInTheDocument();
     expect(screen.getByText('https://example.com/repo.git')).toBeInTheDocument();
@@ -95,5 +102,6 @@ describe('RemotesSection', () => {
     const confirmDialog = screen.getByRole('dialog', { name: 'Remove remote?' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Remove remote' }));
     await waitFor(() => expect(removeRemote).toHaveBeenCalledWith('repo-1', 'origin'));
+    expect(onRemotesChanged).toHaveBeenCalledTimes(4);
   });
 });

@@ -46,6 +46,17 @@ impl DistributionChannel {
     pub const fn can_auto_update(self) -> bool {
         matches!(self, Self::AppImage | Self::WindowsInstaller)
     }
+
+    /// Human-readable channel name for diagnostic reports and summaries.
+    #[must_use]
+    pub const fn display_label(self) -> &'static str {
+        match self {
+            Self::AppImage => "AppImage",
+            Self::SystemPackage => "System package",
+            Self::Development => "Development",
+            Self::WindowsInstaller => "Windows installer",
+        }
+    }
 }
 
 /// Detects the current runtime distribution channel.
@@ -318,5 +329,18 @@ mod tests {
         assert!(!DistributionChannel::Development.can_auto_update());
         assert!(DistributionChannel::AppImage.can_auto_update());
         assert!(DistributionChannel::WindowsInstaller.can_auto_update());
+        assert_eq!(DistributionChannel::AppImage.display_label(), "AppImage");
+        assert_eq!(
+            DistributionChannel::SystemPackage.display_label(),
+            "System package"
+        );
+        assert_eq!(
+            DistributionChannel::Development.display_label(),
+            "Development"
+        );
+        assert_eq!(
+            DistributionChannel::WindowsInstaller.display_label(),
+            "Windows installer"
+        );
     }
 }

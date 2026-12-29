@@ -646,3 +646,92 @@ fn cli_rebase_cherry_pick_and_revert_flows() {
     assert_eq!(revert_merge.outcome, HistoryOutcome::Completed);
     assert!(!fixture.path.join("side.txt").exists());
 }
+
+#[test]
+fn reset_keep_cleanly_undoes_revert_and_cherry_pick_and_protects_dirty_files() {
+    let router = GitRouter::new();
+    let fixture = Fixture::init_repo();
+    let base_oid = fixture.commit_file("base.txt", "base\n", "base");
+    let note_oid = fixture.commit_file("local-note.txt", "note\n", "add note");
+
+    // Side branch commit to cherry-pick.
+    run_git(&fixture.path, &["switch", "-c", "side"]);
+    let cherry_oid = fixture.commit_file("cherry.txt", "cherry\n", "add cherry");
+    run_git(&fixture.path, &["switch", "main"]);
+
+    // Revert note_oid (deletes local-note.txt), then undo via reset --keep.
+    let rev = router
+        .revert(
+            &fixture.path,
+            &RevertRequest {
+                commit_oid: note_oid.clone(),
+                no_commit: false,
+                mainline: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(rev.outcome, HistoryOutcome::Completed);
+    assert!(!fixture.path.join("local-note.txt").exists());
+
+    router
+        .reset(
+            &fixture.path,
+            &ResetRequest {
+                target: note_oid.clone(),
+                mode: ResetMode::Keep,
+            },
+        )
+        .unwrap();
+    assert!(fixture.path.join("local-note.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(fixture.path.join("local-note.txt")).unwrap(),
+        "note\n"
+    );
+    assert!(run_git(&fixture.path, &["status", "--porcelain"]).is_empty());
+
+    // Cherry-pick cherry_oid (adds cherry.txt), keep an unrelated edit, then undo via reset --keep.
+    let cp = router
+        .cherry_pick(
+            &fixture.path,
+            &CherryPickRequest {
+                commit_oid: cherry_oid,
+                no_commit: false,
+                mainline: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(cp.outcome, HistoryOutcome::Completed);
+    assert!(fixture.path.join("cherry.txt").exists());
+
+    std::fs::write(fixture.path.join("base.txt"), "unrelated local edit\n").unwrap();
+    router
+        .reset(
+            &fixture.path,
+            &ResetRequest {
+                target: note_oid.clone(),
+                mode: ResetMode::Keep,
+            },
+        )
+        .unwrap();
+    assert!(!fixture.path.join("cherry.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(fixture.path.join("base.txt")).unwrap(),
+        "unrelated local edit\n"
+    );
+
+    // If a file changed between HEAD and target is locally dirty, reset --keep refuses safely.
+    std::fs::write(fixture.path.join("local-note.txt"), "dirty edit\n").unwrap();
+    let err = router
+        .reset(
+            &fixture.path,
+            &ResetRequest {
+                target: base_oid,
+                mode: ResetMode::Keep,
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, EngineError::DirtyWorkingTree(_)),
+        "expected DirtyWorkingTree, got {err:?}"
+    );
+}

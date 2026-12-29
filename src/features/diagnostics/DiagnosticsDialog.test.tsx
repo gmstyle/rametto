@@ -41,6 +41,7 @@ describe('DiagnosticsDialog', () => {
         arch: 'x86_64',
         channel: 'development',
         logDir: '/tmp/rametto/logs',
+        defaultExportPath: '/home/tester/Documents/rametto-diagnostics.txt',
         telemetryEnabled: false,
         entries: [
           {
@@ -92,6 +93,10 @@ describe('DiagnosticsDialog', () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Export report…' }));
+    expect(dialogMocks.save).toHaveBeenCalledWith({
+      title: 'Export diagnostic report',
+      defaultPath: '/home/tester/Documents/rametto-diagnostics.txt',
+    });
     await waitFor(() =>
       expect(exportDiagnosticsReport).toHaveBeenCalledWith('/tmp/rametto-diagnostics.txt'),
     );
@@ -105,6 +110,7 @@ describe('DiagnosticsDialog', () => {
         arch: 'x86_64',
         channel: 'development',
         logDir: '/tmp/rametto/logs',
+        defaultExportPath: '/home/tester/Documents/rametto-diagnostics.txt',
         telemetryEnabled: false,
         entries: [],
         lastCrash: null,
