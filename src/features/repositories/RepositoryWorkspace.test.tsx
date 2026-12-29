@@ -23,6 +23,17 @@ vi.mock('@/lib/bindings', () => ({
     commitDiff: vi.fn(),
     worktreeDiff: vi.fn(),
     stashList: vi.fn(),
+    stashDiff: vi.fn(),
+    stashApply: vi.fn(),
+    stashPop: vi.fn(),
+    stashDrop: vi.fn(),
+    stageAll: vi.fn(),
+    unstageAll: vi.fn(),
+    createBranch: vi.fn(),
+    createTag: vi.fn(),
+    openInTerminal: vi.fn(),
+    openInEditor: vi.fn(),
+    revealInFileManager: vi.fn(),
     repositoryRemotes: vi.fn(),
     fetchRemote: vi.fn(),
     pullBranch: vi.fn(),
@@ -50,6 +61,7 @@ const repositoryLog = vi.mocked(commands.repositoryLog);
 const commitDiff = vi.mocked(commands.commitDiff);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
 const stashList = vi.mocked(commands.stashList);
+const stashDiff = vi.mocked(commands.stashDiff);
 const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const searchRepository = vi.mocked(commands.searchRepository);
 
@@ -103,6 +115,14 @@ describe('RepositoryWorkspace', () => {
       }),
     );
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    stashDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit: makeCommit('stash-oid', { shortOid: 'stash-o', summary: 'WIP preview' }),
+        baseOid: null,
+        files: [],
+      },
+    });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
@@ -187,7 +207,9 @@ describe('RepositoryWorkspace', () => {
 
     await user.click(within(graph).getByRole('button', { name: 'Load more commits' }));
 
-    await waitFor(() => expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', 'cursor-1', 50));
+    await waitFor(() =>
+      expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', 'cursor-1', 50, 'all'),
+    );
     expect(await within(graph).findByText('Second commit')).toBeInTheDocument();
     expect(
       within(graph).queryByRole('button', { name: 'Load more commits' }),
@@ -268,6 +290,14 @@ describe('RepositoryWorkspace keyboard flows', () => {
       Promise.resolve({ status: 'ok', data: { side, baseOid: null, files: [] } }),
     );
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    stashDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit: makeCommit('stash-oid', { shortOid: 'stash-o', summary: 'WIP preview' }),
+        baseOid: null,
+        files: [],
+      },
+    });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
@@ -313,5 +343,34 @@ describe('RepositoryWorkspace keyboard flows', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('opens StashDetail preview when selecting a stash entry in the sidebar', async () => {
+    const user = userEvent.setup();
+    stashList.mockResolvedValue({
+      status: 'ok',
+      data: [{ index: 0, oid: 'stash-oid-12345', message: 'WIP stash preview' }],
+    });
+    stashDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit: makeCommit('stash-oid-12345', {
+          shortOid: 'stash-o',
+          summary: 'WIP stash preview',
+        }),
+        baseOid: null,
+        files: [],
+      },
+    });
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+
+    const refs = screen.getByRole('complementary', { name: 'References' });
+    await user.click(await within(refs).findByRole('button', { name: 'WIP stash preview' }));
+
+    const details = screen.getByRole('complementary', { name: 'Details' });
+    expect(await within(details).findByText('stash@{0}')).toBeInTheDocument();
+    expect(within(details).getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+    expect(within(details).getByRole('button', { name: 'Pop' })).toBeInTheDocument();
+    expect(within(details).getByRole('button', { name: 'Drop' })).toBeInTheDocument();
   });
 });

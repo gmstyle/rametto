@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,11 +23,16 @@ vi.mock('@/lib/bindings', () => ({
     worktreeDiff: vi.fn(),
     repositoryLog: vi.fn(),
     stagePatch: vi.fn(),
+    stageAll: vi.fn(),
+    unstageAll: vi.fn(),
+    stashPush: vi.fn(),
     discardChanges: vi.fn(),
     commit: vi.fn(),
     loadFullFileDiff: vi.fn(),
     conflictFile: vi.fn(),
     resolveConflict: vi.fn(),
+    openInEditor: vi.fn(),
+    revealInFileManager: vi.fn(),
   },
 }));
 
@@ -35,6 +40,9 @@ const repositoryStatus = vi.mocked(commands.repositoryStatus);
 const worktreeDiff = vi.mocked(commands.worktreeDiff);
 const repositoryLog = vi.mocked(commands.repositoryLog);
 const stagePatch = vi.mocked(commands.stagePatch);
+const stageAll = vi.mocked(commands.stageAll);
+const unstageAll = vi.mocked(commands.unstageAll);
+const stashPush = vi.mocked(commands.stashPush);
 const discardChanges = vi.mocked(commands.discardChanges);
 const commit = vi.mocked(commands.commit);
 const conflictFile = vi.mocked(commands.conflictFile);
@@ -78,6 +86,9 @@ describe('WorkingTreeChanges', () => {
       data: { commits: [], nextCursor: null },
     });
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
+    stageAll.mockResolvedValue({ status: 'ok', data: null });
+    unstageAll.mockResolvedValue({ status: 'ok', data: null });
+    stashPush.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
     resolveConflict.mockResolvedValue({ status: 'ok', data: null });
     conflictFile.mockResolvedValue({
@@ -198,7 +209,7 @@ describe('WorkingTreeChanges', () => {
     const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
     const conflicted = screen.getByRole('region', { name: /Conflicted/ });
 
-    expect(within(staged).getAllByRole('button')).toHaveLength(6);
+    expect(within(staged).getAllByRole('button')).toHaveLength(7);
     expect(
       within(staged)
         .getAllByRole('button')
@@ -207,7 +218,7 @@ describe('WorkingTreeChanges', () => {
             button.hasAttribute('aria-pressed') && button.textContent?.includes('renamed.txt'),
         ),
     ).toHaveTextContent('← old.txt');
-    expect(within(unstaged).getAllByRole('button')).toHaveLength(6);
+    expect(within(unstaged).getAllByRole('button')).toHaveLength(7);
     expect(
       within(unstaged)
         .getAllByRole('button')
@@ -310,6 +321,9 @@ describe('WorkingTreeChanges local write flows', () => {
       data: { commits: [], nextCursor: null },
     });
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
+    stageAll.mockResolvedValue({ status: 'ok', data: null });
+    unstageAll.mockResolvedValue({ status: 'ok', data: null });
+    stashPush.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
     resolveConflict.mockResolvedValue({ status: 'ok', data: null });
     conflictFile.mockResolvedValue({
@@ -593,5 +607,34 @@ describe('WorkingTreeChanges local write flows', () => {
     await user.click(renamedSelect);
     expect(await screen.findByText('renamed change')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Unstage hunk' })).not.toBeInTheDocument();
+  });
+
+  it('supports stage all, unstage all, and right-click quick stash', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" repoRootDisplay="/tmp/demo" />);
+
+    const unstaged = await screen.findByRole('region', { name: /Unstaged and untracked/ });
+    await user.click(within(unstaged).getByRole('button', { name: 'Stage all' }));
+    await waitFor(() => expect(stageAll).toHaveBeenCalledWith('repo-1'));
+
+    const staged = screen.getByRole('region', { name: /Staged/ });
+    await user.click(within(staged).getByRole('button', { name: 'Unstage all' }));
+    await waitFor(() => expect(unstageAll).toHaveBeenCalledWith('repo-1'));
+
+    const untrackedButton = within(unstaged)
+      .getAllByRole('button')
+      .find(
+        (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes('new.txt'),
+      )!;
+    fireEvent.contextMenu(untrackedButton);
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Quick stash (include untracked)' }),
+    );
+    await waitFor(() =>
+      expect(stashPush).toHaveBeenCalledWith('repo-1', {
+        message: null,
+        includeUntracked: true,
+      }),
+    );
   });
 });

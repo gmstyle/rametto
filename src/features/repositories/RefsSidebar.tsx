@@ -21,7 +21,12 @@ import { Input } from '@/components/ui/input';
 import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import type { MergeStrategyDto, RefKindDto, RepositoryRefDto_Serialize } from '@/lib/bindings';
+import type {
+  MergeStrategyDto,
+  RefKindDto,
+  RepositoryRefDto_Serialize,
+  StashEntryDto,
+} from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
@@ -32,10 +37,12 @@ import {
   deleteBranch,
   deleteTag,
   renameBranch,
+  stageAll,
   stashApply,
   stashDrop,
   stashPop,
   stashPush,
+  unstageAll,
 } from './api';
 import {
   useRepositoryRefs,
@@ -51,6 +58,8 @@ interface RefsSidebarProps {
   repoId: string;
   /** Currently selected commit, used to highlight matching references. */
   selectedCommitOid: string | null;
+  /** Currently selected stash index, used to highlight the active stash row. */
+  selectedStashIndex?: number | null;
   /** Active top-level workspace view. */
   activeView?: 'changes' | 'commits';
   /** Switches to the Local Changes view. */
@@ -59,6 +68,8 @@ interface RefsSidebarProps {
   onSelectCommits?: () => void;
   /** Selects the commit a reference resolves to. */
   onSelectCommit: (oid: string) => void;
+  /** Selects a stash entry to preview its diff. */
+  onSelectStash?: (entry: StashEntryDto) => void;
   /** Optional callback to fetch a specific remote. */
   onFetchRemote?: (remoteName: string) => void;
   /** Optional callback to merge a branch/ref into HEAD. */
@@ -108,7 +119,9 @@ type RefAction =
   | { kind: 'stashPush'; message: string | null; includeUntracked: boolean }
   | { kind: 'stashApply'; index: number }
   | { kind: 'stashPop'; index: number }
-  | { kind: 'stashDrop'; index: number };
+  | { kind: 'stashDrop'; index: number }
+  | { kind: 'stageAll' }
+  | { kind: 'unstageAll' };
 
 const actionScopes: Record<
   RefAction['kind'],
@@ -124,6 +137,8 @@ const actionScopes: Record<
   stashApply: ['status'],
   stashPop: ['status', 'head', 'refs', 'stash'],
   stashDrop: ['stash'],
+  stageAll: ['status'],
+  unstageAll: ['status'],
 };
 
 function executeRefAction(repoId: string, action: RefAction): Promise<unknown> {
@@ -155,6 +170,10 @@ function executeRefAction(repoId: string, action: RefAction): Promise<unknown> {
       return stashPop(repoId, action.index);
     case 'stashDrop':
       return stashDrop(repoId, action.index);
+    case 'stageAll':
+      return stageAll(repoId);
+    case 'unstageAll':
+      return unstageAll(repoId);
   }
 }
 
@@ -162,10 +181,12 @@ function executeRefAction(repoId: string, action: RefAction): Promise<unknown> {
 export function RefsSidebar({
   repoId,
   selectedCommitOid,
+  selectedStashIndex = null,
   activeView = 'commits',
   onSelectChanges,
   onSelectCommits,
   onSelectCommit,
+  onSelectStash,
   onFetchRemote,
   onMergeRef,
   onRebaseOnto,
@@ -190,6 +211,7 @@ export function RefsSidebar({
   const [rebaseTarget, setRebaseTarget] = useState<string | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [noticeText, setNoticeText] = useState<string | null>(null);
 
   const actionMutation = useMutation({
     mutationFn: (action: RefAction) => executeRefAction(repoId, action),
@@ -198,7 +220,28 @@ export function RefsSidebar({
       setTagDialog(null);
       setStashDialog(null);
       setConfirm(null);
+      if (action.kind === 'stashPush') {
+        setNoticeText(t('stashes.pushed'));
+      } else if (action.kind === 'stashApply') {
+        setNoticeText(t('stashes.applied'));
+      } else if (action.kind === 'stashPop') {
+        setNoticeText(t('stashes.popped'));
+      } else if (action.kind === 'stashDrop') {
+        setNoticeText(t('stashes.dropped'));
+      } else if (action.kind === 'stageAll') {
+        setNoticeText(t('staging.stagedAll'));
+      } else if (action.kind === 'unstageAll') {
+        setNoticeText(t('staging.unstagedAll'));
+      } else if (action.kind === 'checkoutBranch') {
+        setNoticeText(t('refs.checkedOut', { name: action.name }));
+      }
       invalidateRepositoryScopesFor(queryClient, repoId, actionScopes[action.kind]);
+    },
+    onSettled: (_data, error, action) => {
+      if (error && (action.kind === 'stashApply' || action.kind === 'stashPop')) {
+        setNoticeText(null);
+        invalidateRepositoryScopesFor(queryClient, repoId, ['status', 'stash']);
+      }
     },
   });
 
@@ -206,6 +249,7 @@ export function RefsSidebar({
   const stashErrorKey = commandErrorMessageKey(stashesQuery.error);
   const actionErrorKey = commandErrorMessageKey(actionMutation.error);
   const actionErrorText = actionMutation.isError ? t(actionErrorKey ?? 'refs.actionError') : null;
+  const actionErrorIsConflict = actionErrorKey === 'errors.unresolvedConflicts';
   const hasOpenDialog =
     branchDialog !== null || tagDialog !== null || stashDialog !== null || confirm !== null;
 
@@ -251,6 +295,7 @@ export function RefsSidebar({
   const tracking = stateQuery.data?.tracking ?? null;
 
   const runAction = (action: RefAction) => {
+    setNoticeText(null);
     actionMutation.reset();
     actionMutation.mutate(action);
   };
@@ -452,32 +497,72 @@ export function RefsSidebar({
       {onSelectChanges || onSelectCommits ? (
         <div className="flex shrink-0 flex-col gap-0.5 border-b border-border p-2">
           {onSelectChanges ? (
-            <button
-              type="button"
-              aria-current={activeView === 'changes' ? 'page' : undefined}
-              onClick={onSelectChanges}
-              className={cn(
-                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs font-medium transition-colors hover:bg-surface-muted',
-                activeView === 'changes' && 'bg-accent text-accent-foreground',
-              )}
+            <RowContextMenu
+              items={[
+                {
+                  kind: 'item',
+                  key: 'stash-dialog',
+                  label: t('stashes.pushWithOptions'),
+                  disabled: actionMutation.isPending || pendingCount === 0,
+                  onSelect: () => {
+                    actionMutation.reset();
+                    setStashDialog({ message: '', includeUntracked: true });
+                  },
+                },
+                {
+                  kind: 'item',
+                  key: 'quick-stash',
+                  label: t('stashes.quickStash'),
+                  disabled: actionMutation.isPending || pendingCount === 0,
+                  onSelect: () =>
+                    runAction({ kind: 'stashPush', message: null, includeUntracked: true }),
+                },
+                { kind: 'separator', key: 'sep-stage' },
+                {
+                  kind: 'item',
+                  key: 'stage-all',
+                  label: t('staging.stageAll'),
+                  disabled:
+                    actionMutation.isPending ||
+                    (statusSummary?.unstaged ?? 0) + (statusSummary?.untracked ?? 0) === 0,
+                  onSelect: () => runAction({ kind: 'stageAll' }),
+                },
+                {
+                  kind: 'item',
+                  key: 'unstage-all',
+                  label: t('staging.unstageAll'),
+                  disabled: actionMutation.isPending || (statusSummary?.staged ?? 0) === 0,
+                  onSelect: () => runAction({ kind: 'unstageAll' }),
+                },
+              ]}
             >
-              <span className="flex items-center gap-2">
-                <CircleDot aria-hidden className="size-3.5" />
-                <span>{t('refs.localChanges')}</span>
-              </span>
-              <Badge
-                variant={
-                  statusSummary && statusSummary.conflicted > 0
-                    ? 'danger'
-                    : pendingCount > 0
-                      ? 'default'
-                      : 'muted'
-                }
-                className="font-mono tabular-nums"
+              <button
+                type="button"
+                aria-current={activeView === 'changes' ? 'page' : undefined}
+                onClick={onSelectChanges}
+                className={cn(
+                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs font-medium transition-colors hover:bg-surface-muted',
+                  activeView === 'changes' && 'bg-accent text-accent-foreground',
+                )}
               >
-                {pendingCount}
-              </Badge>
-            </button>
+                <span className="flex items-center gap-2">
+                  <CircleDot aria-hidden className="size-3.5" />
+                  <span>{t('refs.localChanges')}</span>
+                </span>
+                <Badge
+                  variant={
+                    statusSummary && statusSummary.conflicted > 0
+                      ? 'danger'
+                      : pendingCount > 0
+                        ? 'default'
+                        : 'muted'
+                  }
+                  className="font-mono tabular-nums"
+                >
+                  {pendingCount}
+                </Badge>
+              </button>
+            </RowContextMenu>
           ) : null}
           {onSelectCommits ? (
             <button
@@ -552,12 +637,6 @@ export function RefsSidebar({
           className="h-7 pl-7 text-xs"
         />
       </div>
-
-      {actionErrorText && !hasOpenDialog ? (
-        <p role="alert" className="mt-2 px-2.5 text-xs text-danger">
-          {actionErrorText}
-        </p>
-      ) : null}
 
       <div className="r-scroll mt-2 min-h-0 flex-1 overflow-auto px-2 pb-3">
         {query.isPending ? (
@@ -745,20 +824,32 @@ export function RefsSidebar({
                     },
                   },
                 ];
+                const stashSelected = selectedStashIndex === entry.index;
                 return (
                   <li key={`${String(entry.index)}:${entry.oid}`}>
                     <RowContextMenu items={stashMenu}>
-                      <div className="group flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-surface-muted">
-                        <span className="min-w-0 flex-1 truncate" title={label}>
+                      <div
+                        className={cn(
+                          'group flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-muted',
+                          stashSelected && 'bg-accent text-accent-foreground',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={stashSelected}
+                          onClick={() => onSelectStash?.(entry)}
+                          className="min-w-0 flex-1 truncate px-1.5 py-1 text-left text-xs"
+                          title={label}
+                        >
                           {label}
-                        </span>
+                        </button>
                         <ActionMenu
                           trigger={
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                              className="mr-0.5 size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                               aria-label={t('refs.actionsFor', { name: label })}
                             >
                               <MoreHorizontal aria-hidden className="size-3.5" />
@@ -777,6 +868,56 @@ export function RefsSidebar({
 
         <RemotesSection repoId={repoId} onFetchRemote={onFetchRemote} />
       </div>
+
+      {actionErrorText && !hasOpenDialog ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-col gap-1.5 border-t border-danger/30 bg-diff-deletion-bg px-2.5 py-2 text-xs text-diff-deletion-foreground"
+        >
+          <p className="break-words">{actionErrorText}</p>
+          <div className="flex items-center justify-end gap-1.5">
+            {actionErrorIsConflict && onSelectChanges ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => {
+                  actionMutation.reset();
+                  onSelectChanges();
+                }}
+              >
+                {t('history.viewConflicts')}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-xs"
+              onClick={() => actionMutation.reset()}
+            >
+              {t('history.dismiss')}
+            </Button>
+          </div>
+        </div>
+      ) : noticeText ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground"
+        >
+          <span className="truncate">{noticeText}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-xs"
+            onClick={() => setNoticeText(null)}
+          >
+            {t('history.dismiss')}
+          </Button>
+        </div>
+      ) : null}
 
       <Dialog
         open={branchDialog !== null}

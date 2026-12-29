@@ -48,9 +48,39 @@ pub struct Settings {
     /// Opt-in automatic update check preference (defaults to `false`).
     #[serde(default)]
     pub check_for_updates: Option<bool>,
+    /// Preferred commit inspector layout (`bottom` or `right`).
+    #[serde(default)]
+    pub inspector_layout: Option<String>,
+    /// Preferred left sidebar width in pixels (`176..=380`).
+    #[serde(default)]
+    pub sidebar_width: Option<u32>,
+    /// Preferred graph pane percentage (`24..=78`).
+    #[serde(default)]
+    pub graph_split_pct: Option<u32>,
     /// Recently opened repositories, newest first.
     #[serde(default)]
     pub recent_repositories: Vec<RecentRepository>,
+}
+
+/// Normalized preference patch applied to [`Settings`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreferencesUpdate {
+    /// Explicit UI locale override, when set.
+    pub locale: Option<String>,
+    /// Explicit theme override, when set.
+    pub theme: Option<String>,
+    /// Explicit density override, when set.
+    pub density: Option<String>,
+    /// Explicit color palette override, when set.
+    pub palette: Option<String>,
+    /// Opt-in automatic update check preference.
+    pub check_for_updates: Option<bool>,
+    /// Preferred commit inspector layout (`bottom` or `right`).
+    pub inspector_layout: Option<String>,
+    /// Preferred left sidebar width in pixels (`176..=380`).
+    pub sidebar_width: Option<u32>,
+    /// Preferred graph pane percentage (`24..=78`).
+    pub graph_split_pct: Option<u32>,
 }
 
 impl Default for Settings {
@@ -62,6 +92,9 @@ impl Default for Settings {
             density: None,
             palette: None,
             check_for_updates: None,
+            inspector_layout: None,
+            sidebar_width: None,
+            graph_split_pct: None,
             recent_repositories: Vec::new(),
         }
     }
@@ -83,19 +116,15 @@ impl Settings {
     }
 
     /// Replaces UI preferences with normalized values.
-    pub fn set_preferences(
-        &mut self,
-        locale: Option<String>,
-        theme: Option<String>,
-        density: Option<String>,
-        palette: Option<String>,
-        check_for_updates: Option<bool>,
-    ) {
-        self.locale = locale;
-        self.theme = theme;
-        self.density = density;
-        self.palette = palette;
-        self.check_for_updates = check_for_updates;
+    pub fn set_preferences(&mut self, update: PreferencesUpdate) {
+        self.locale = update.locale;
+        self.theme = update.theme;
+        self.density = update.density;
+        self.palette = update.palette;
+        self.check_for_updates = update.check_for_updates;
+        self.inspector_layout = update.inspector_layout;
+        self.sidebar_width = update.sidebar_width;
+        self.graph_split_pct = update.graph_split_pct;
         self.normalize_preferences();
     }
 
@@ -107,6 +136,9 @@ impl Settings {
             self.palette.take(),
             &["cobalt", "teal", "ink", "copper", "forest"],
         );
+        self.inspector_layout = canonical_value(self.inspector_layout.take(), &["bottom", "right"]);
+        self.sidebar_width = self.sidebar_width.map(|width| width.clamp(176, 380));
+        self.graph_split_pct = self.graph_split_pct.map(|pct| pct.clamp(24, 78));
     }
 
     /// Drops invalid entries, deduplicates by path and enforces the cap.
@@ -597,31 +629,46 @@ mod tests {
     #[test]
     fn preferences_are_normalized_to_known_values() {
         let mut settings = Settings::default();
-        settings.set_preferences(
-            Some(" it ".to_owned()),
-            Some("dark".to_owned()),
-            Some("compact".to_owned()),
-            Some("cobalt".to_owned()),
-            Some(true),
-        );
+        settings.set_preferences(PreferencesUpdate {
+            locale: Some(" it ".to_owned()),
+            theme: Some("dark".to_owned()),
+            density: Some("compact".to_owned()),
+            palette: Some("cobalt".to_owned()),
+            check_for_updates: Some(true),
+            inspector_layout: Some("right".to_owned()),
+            sidebar_width: Some(120),
+            graph_split_pct: Some(95),
+        });
         assert_eq!(settings.locale.as_deref(), Some("it"));
         assert_eq!(settings.theme.as_deref(), Some("dark"));
         assert_eq!(settings.density.as_deref(), Some("compact"));
         assert_eq!(settings.palette.as_deref(), Some("cobalt"));
         assert_eq!(settings.check_for_updates, Some(true));
-        settings.set_preferences(
-            Some("fr".to_owned()),
-            Some("sepia".to_owned()),
-            Some("huge".to_owned()),
-            Some("rainbow".to_owned()),
-            Some(false),
-        );
+        assert_eq!(settings.inspector_layout.as_deref(), Some("right"));
+        assert_eq!(settings.sidebar_width, Some(176));
+        assert_eq!(settings.graph_split_pct, Some(78));
+        settings.set_preferences(PreferencesUpdate {
+            locale: Some("fr".to_owned()),
+            theme: Some("sepia".to_owned()),
+            density: Some("huge".to_owned()),
+            palette: Some("rainbow".to_owned()),
+            check_for_updates: Some(false),
+            inspector_layout: Some("diagonal".to_owned()),
+            sidebar_width: Some(999),
+            graph_split_pct: Some(5),
+        });
         assert_eq!(settings.locale.as_deref(), Some("fr"));
         assert_eq!(settings.theme, None);
         assert_eq!(settings.density, None);
         assert_eq!(settings.palette, None);
         assert_eq!(settings.check_for_updates, Some(false));
-        settings.set_preferences(Some("de".to_owned()), None, None, None, None);
+        assert_eq!(settings.inspector_layout, None);
+        assert_eq!(settings.sidebar_width, Some(380));
+        assert_eq!(settings.graph_split_pct, Some(24));
+        settings.set_preferences(PreferencesUpdate {
+            locale: Some("de".to_owned()),
+            ..PreferencesUpdate::default()
+        });
         assert_eq!(settings.locale, None);
     }
 

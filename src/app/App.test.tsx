@@ -44,7 +44,10 @@ vi.mock('@/lib/bindings', () => ({
     worktreeDiff: vi.fn(),
     loadFullFileDiff: vi.fn(),
     stashList: vi.fn(),
+    stashDiff: vi.fn(),
     stagePatch: vi.fn(),
+    stageAll: vi.fn(),
+    unstageAll: vi.fn(),
     discardChanges: vi.fn(),
     commit: vi.fn(),
     createBranch: vi.fn(),
@@ -57,6 +60,9 @@ vi.mock('@/lib/bindings', () => ({
     stashApply: vi.fn(),
     stashPop: vi.fn(),
     stashDrop: vi.fn(),
+    openInTerminal: vi.fn(),
+    openInEditor: vi.fn(),
+    revealInFileManager: vi.fn(),
     repositoryRemotes: vi.fn(),
     mergeRef: vi.fn(),
     rebaseOnto: vi.fn(),
@@ -319,6 +325,9 @@ describe('App shell', () => {
         density: null,
         palette: null,
         checkForUpdates: null,
+        inspectorLayout: null,
+        sidebarWidth: null,
+        graphSplitPct: null,
       },
     });
     saveAppSettings.mockImplementation((settings) =>
@@ -330,6 +339,9 @@ describe('App shell', () => {
           density: settings.density ?? null,
           palette: settings.palette ?? null,
           checkForUpdates: settings.checkForUpdates ?? null,
+          inspectorLayout: settings.inspectorLayout ?? null,
+          sidebarWidth: settings.sidebarWidth ?? null,
+          graphSplitPct: settings.graphSplitPct ?? null,
         },
       }),
     );
@@ -570,6 +582,9 @@ describe('App shell', () => {
         density: 'compact',
         palette: 'cobalt',
         checkForUpdates: null,
+        inspectorLayout: null,
+        sidebarWidth: null,
+        graphSplitPct: null,
       },
     });
     render(<App />);
@@ -607,6 +622,9 @@ describe('App shell', () => {
         density: 'comfortable',
         palette: 'teal',
         checkForUpdates: null,
+        inspectorLayout: null,
+        sidebarWidth: null,
+        graphSplitPct: null,
       }),
     );
   });
@@ -719,5 +737,23 @@ describe('App shell', () => {
       },
       { timeout: 1500 },
     );
+  });
+
+  it('suppresses native contextmenu on non-editable shell areas but keeps it on inputs', async () => {
+    const user = userEvent.setup();
+    mockOpenedDemo();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /demo/ }));
+    const search = await screen.findByLabelText('Filter references');
+
+    const inputEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    search.dispatchEvent(inputEvent);
+    expect(inputEvent.defaultPrevented).toBe(false);
+
+    const header = screen.getAllByRole('banner')[0]!;
+    const shellEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    header.dispatchEvent(shellEvent);
+    expect(shellEvent.defaultPrevented).toBe(true);
   });
 });

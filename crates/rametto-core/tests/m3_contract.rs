@@ -1107,3 +1107,137 @@ fn full_file_diff_returns_beyond_default_limit() {
     let stored: usize = full.hunks.iter().map(|hunk| hunk.lines.len()).sum();
     assert_eq!(stored, 5_100);
 }
+
+#[test]
+fn cross_branch_stash_apply_succeeds_cleanly_and_reports_conflicts() {
+    let fixture = Fixture::init_repo();
+    fixture.commit_file("shared.txt", "line1\nline2\n", "base");
+    git(&fixture.path, &["checkout", "-b", "other"], &[]);
+    fixture.commit_file("other.txt", "other branch\n", "other commit");
+    git(&fixture.path, &["checkout", "main"], &[]);
+
+    let service = RepositoryService::new();
+    fixture.write("shared.txt", "line1\nline2\nstashed line\n");
+    service
+        .stash_push(
+            &fixture.path,
+            &StashPushRequest {
+                message: Some("cross-branch work".to_owned()),
+                include_untracked: false,
+            },
+        )
+        .expect("stash push");
+
+    // Clean cross-branch apply on diverged branch.
+    git(&fixture.path, &["checkout", "other"], &[]);
+    service.stash_apply(&fixture.path, 0).expect("stash apply");
+    assert!(
+        fs::read_to_string(fixture.path.join("shared.txt"))
+            .expect("read shared")
+            .contains("stashed line")
+    );
+
+    // Reset and commit a conflicting edit on `other`, then verify UnresolvedConflicts.
+    git(&fixture.path, &["checkout", "--", "shared.txt"], &[]);
+    fixture.commit_file("shared.txt", "line1\nline2\nconflicting line\n", "conflict");
+    let err = service
+        .stash_apply(&fixture.path, 0)
+        .expect_err("expected conflict");
+    assert!(
+        matches!(err, EngineError::UnresolvedConflicts(_)),
+        "expected UnresolvedConflicts, got {err:?}"
+    );
+    let status = service
+        .status(&fixture.path)
+        .expect("status after conflict");
+    assert_eq!(status.summary.conflicted, 1);
+    assert_eq!(service.stash_list(&fixture.path).expect("stashes").len(), 1);
+}
+
+#[test]
+fn stage_all_and_unstage_all_handle_modified_deleted_and_untracked_without_touching_conflicts() {
+    for (index, engine) in engines().iter().enumerate() {
+        let fixture = Fixture::init_repo();
+        fixture.commit_file("keep.txt", "keep\n", "base");
+        fixture.commit_file("remove.txt", "remove\n", "add remove");
+        fixture.commit_file("conflict.txt", "base\n", "add conflict");
+
+        // Create a real merge conflict on conflict.txt.
+        git(&fixture.path, &["checkout", "-b", "side"], &[]);
+        fixture.commit_file("conflict.txt", "side\n", "side edit");
+        git(&fixture.path, &["checkout", "main"], &[]);
+        fixture.commit_file("conflict.txt", "main\n", "main edit");
+        let merge = Command::new("git")
+            .arg("-C")
+            .arg(&fixture.path)
+            .args(["merge", "side"])
+            .output()
+            .expect("run merge");
+        assert!(!merge.status.success(), "expected conflict");
+
+        // Modify, delete, and add untracked files alongside the conflict.
+        fixture.write("keep.txt", "modified\n");
+        fs::remove_file(fixture.path.join("remove.txt")).expect("delete file");
+        fixture.write("new.txt", "untracked\n");
+
+        engine.stage_all(&fixture.path).expect("stage_all");
+        let after_stage = engine.status(&fixture.path).expect("status after stage");
+        assert_eq!(
+            after_stage.summary.conflicted, 1,
+            "engine {index}: conflict must stay conflicted"
+        );
+        assert_eq!(after_stage.summary.untracked, 0);
+        assert_eq!(after_stage.summary.unstaged, 0);
+        assert_eq!(after_stage.summary.staged, 3);
+
+        engine.unstage_all(&fixture.path).expect("unstage_all");
+        let after_unstage = engine.status(&fixture.path).expect("status after unstage");
+        assert_eq!(
+            after_unstage.summary.conflicted, 1,
+            "engine {index}: conflict must remain after unstage_all"
+        );
+        assert_eq!(after_unstage.summary.staged, 0);
+        assert_eq!(after_unstage.summary.unstaged, 2);
+        assert_eq!(after_unstage.summary.untracked, 1);
+    }
+}
+
+#[test]
+fn stash_diff_includes_tracked_and_untracked_files() {
+    for (index, engine) in engines().iter().enumerate() {
+        let fixture = Fixture::init_repo();
+        fixture.commit_file("tracked.txt", "line1\n", "base");
+        fixture.write("tracked.txt", "line1\nline2\n");
+        fixture.write("extra.txt", "brand new\n");
+
+        engine
+            .stash_push(
+                &fixture.path,
+                &StashPushRequest {
+                    message: Some("preview test".to_owned()),
+                    include_untracked: true,
+                },
+            )
+            .expect("stash push");
+
+        let diff = engine
+            .stash_diff(&fixture.path, 0, &DiffLimits::default())
+            .expect("stash_diff");
+        let names: Vec<String> = diff.files.iter().map(|f| f.path.display_lossy()).collect();
+        assert!(
+            names.contains(&"tracked.txt".to_owned()),
+            "engine {index}: missing tracked.txt in {names:?}"
+        );
+        assert!(
+            names.contains(&"extra.txt".to_owned()),
+            "engine {index}: missing extra.txt in {names:?}"
+        );
+        assert!(
+            matches!(
+                engine.stash_diff(&fixture.path, 99, &DiffLimits::default()),
+                Err(EngineError::ReferenceNotFound(_))
+            ),
+            "engine {index}: missing stash must return ReferenceNotFound"
+        );
+    }
+}

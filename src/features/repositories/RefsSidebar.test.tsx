@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,11 @@ import { RefsSidebar } from './RefsSidebar';
 vi.mock('@/lib/bindings', () => ({
   commands: {
     repositoryRefs: vi.fn(),
+    repositoryStatus: vi.fn(),
+    repositoryState: vi.fn(),
     stashList: vi.fn(),
+    stageAll: vi.fn(),
+    unstageAll: vi.fn(),
     createBranch: vi.fn(),
     renameBranch: vi.fn(),
     deleteBranch: vi.fn(),
@@ -31,7 +35,11 @@ vi.mock('@/lib/bindings', () => ({
 }));
 
 const repositoryRefs = vi.mocked(commands.repositoryRefs);
+const repositoryStatus = vi.mocked(commands.repositoryStatus);
+const repositoryState = vi.mocked(commands.repositoryState);
 const stashList = vi.mocked(commands.stashList);
+const stageAll = vi.mocked(commands.stageAll);
+const unstageAll = vi.mocked(commands.unstageAll);
 const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const createBranch = vi.mocked(commands.createBranch);
 const renameBranch = vi.mocked(commands.renameBranch);
@@ -61,7 +69,30 @@ describe('RefsSidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        summary: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
+        entries: [],
+      },
+    });
+    repositoryState.mockResolvedValue({
+      status: 'ok',
+      data: {
+        head: {
+          oid: 'oid-main',
+          shortOid: 'oid-mai',
+          branch: 'main',
+          detached: false,
+          unborn: false,
+        },
+        operation: null,
+        tracking: null,
+      },
+    });
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    stageAll.mockResolvedValue({ status: 'ok', data: null });
+    unstageAll.mockResolvedValue({ status: 'ok', data: null });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
@@ -172,7 +203,30 @@ describe('RefsSidebar local write flows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        summary: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
+        entries: [],
+      },
+    });
+    repositoryState.mockResolvedValue({
+      status: 'ok',
+      data: {
+        head: {
+          oid: 'oid-main',
+          shortOid: 'oid-mai',
+          branch: 'main',
+          detached: false,
+          unborn: false,
+        },
+        operation: null,
+        tracking: null,
+      },
+    });
     stashList.mockResolvedValue({ status: 'ok', data: [] });
+    stageAll.mockResolvedValue({ status: 'ok', data: null });
+    unstageAll.mockResolvedValue({ status: 'ok', data: null });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
@@ -336,5 +390,64 @@ describe('RefsSidebar local write flows', () => {
     const rebaseDialog = screen.getByRole('dialog', { name: 'Rebase current branch?' });
     await user.click(within(rebaseDialog).getByRole('button', { name: 'Rebase' }));
     await waitFor(() => expect(onRebaseOnto).toHaveBeenCalledWith('feature'));
+  });
+
+  it('shows a pinned conflict alert with View conflicts when stash apply hits conflicts', async () => {
+    const user = userEvent.setup();
+    const onSelectChanges = vi.fn();
+    stashList.mockResolvedValue({
+      status: 'ok',
+      data: [{ index: 0, oid: 'stash-oid', message: 'WIP cross-branch' }],
+    });
+    stashApply.mockResolvedValueOnce({
+      status: 'error',
+      error: { code: 'unresolved_conflicts', message: 'conflict', details: null },
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        onSelectChanges={onSelectChanges}
+        onSelectCommit={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('WIP cross-branch')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for WIP cross-branch' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apply stash 0' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Resolve all conflicted files before continuing.');
+    await user.click(within(alert).getByRole('button', { name: 'View conflicts' }));
+    expect(onSelectChanges).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects a stash entry on click and exposes batch actions on Local Changes context menu', async () => {
+    const user = userEvent.setup();
+    const onSelectStash = vi.fn();
+    const entry = { index: 0, oid: 'stash-oid', message: 'WIP preview' };
+    stashList.mockResolvedValue({ status: 'ok', data: [entry] });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        selectedStashIndex={0}
+        onSelectChanges={vi.fn()}
+        onSelectCommit={vi.fn()}
+        onSelectStash={onSelectStash}
+      />,
+    );
+
+    const stashButton = await screen.findByRole('button', { name: 'WIP preview' });
+    expect(stashButton).toHaveAttribute('aria-pressed', 'true');
+    await user.click(stashButton);
+    expect(onSelectStash).toHaveBeenCalledWith(entry);
+
+    const localChanges = screen.getByRole('button', { name: /Local Changes/ });
+    fireEvent.contextMenu(localChanges);
+    await user.click(await screen.findByRole('menuitem', { name: 'Stage all' }));
+    await waitFor(() => expect(stageAll).toHaveBeenCalledWith('repo-1'));
   });
 });

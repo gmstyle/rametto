@@ -236,15 +236,35 @@ impl GitEngine for Git2Engine {
 
     fn log(&self, repository: &Path, query: &LogQuery) -> Result<LogPage, EngineError> {
         let repo = Repository::open(repository).map_err(map_open_error)?;
-        if head_is_unborn(&repo) {
+        let mut walk = repo.revwalk().map_err(map_git2)?;
+        walk.set_sorting(Sort::TIME).map_err(map_git2)?;
+        let mut has_seed = false;
+        if !head_is_unborn(&repo) {
+            walk.push_head().map_err(map_git2)?;
+            has_seed = true;
+        }
+        if query.scope == crate::LogScope::All {
+            for reference in repo.references().map_err(map_git2)? {
+                let reference = reference.map_err(map_git2)?;
+                let name = String::from_utf8_lossy(reference.name_bytes());
+                let is_branch_or_tag = name.starts_with("refs/heads/")
+                    || name.starts_with("refs/remotes/")
+                    || name.starts_with("refs/tags/");
+                if !is_branch_or_tag {
+                    continue;
+                }
+                if let Ok(commit) = reference.peel_to_commit() {
+                    walk.push(commit.id()).map_err(map_git2)?;
+                    has_seed = true;
+                }
+            }
+        }
+        if !has_seed {
             return Ok(LogPage {
                 commits: Vec::new(),
                 next_cursor: None,
             });
         }
-        let mut walk = repo.revwalk().map_err(map_git2)?;
-        walk.set_sorting(Sort::TIME).map_err(map_git2)?;
-        walk.push_head().map_err(map_git2)?;
 
         let limit = query.effective_limit() as usize;
         let initial_offset = query.cursor.offset as usize;
@@ -544,6 +564,84 @@ impl GitEngine for Git2Engine {
         let mut paths = vec![raw_path_os(path)];
         if let Some(old) = old_path {
             paths.push(raw_path_os(old));
+        }
+        let head = match repo.head() {
+            Ok(head) => Some(head.peel_to_commit().map_err(map_git2)?),
+            Err(error)
+                if error.code() == ErrorCode::UnbornBranch
+                    || error.code() == ErrorCode::NotFound =>
+            {
+                None
+            }
+            Err(error) => return Err(map_git2(error)),
+        };
+        if let Some(commit) = head {
+            repo.reset_default(Some(commit.as_object()), paths.iter().map(PathBuf::as_path))
+                .map_err(map_git2)?;
+        } else {
+            let mut index = repo.index().map_err(map_git2)?;
+            for rel in &paths {
+                if index.get_path(rel, 0).is_some() {
+                    index.remove_path(rel).map_err(map_git2)?;
+                }
+            }
+            index.write().map_err(map_git2)?;
+        }
+        Ok(())
+    }
+
+    fn stage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let status = self.status(repository)?;
+        let targets: Vec<_> = status
+            .entries
+            .into_iter()
+            .filter(|entry| !entry.conflicted && (entry.unstaged.is_some() || entry.untracked))
+            .collect();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let mut index = repo.index().map_err(map_git2)?;
+        for entry in &targets {
+            if let Some(old) = &entry.original_path {
+                let old_rel = raw_path_os(old);
+                if index.get_path(&old_rel, 0).is_some() {
+                    index.remove_path(&old_rel).map_err(map_git2)?;
+                }
+            }
+            let rel = raw_path_os(&entry.path);
+            let full = workdir.join(&rel);
+            if std::fs::symlink_metadata(&full).is_ok() {
+                index.add_path(&rel).map_err(map_git2)?;
+            } else if index.get_path(&rel, 0).is_some() {
+                index.remove_path(&rel).map_err(map_git2)?;
+            }
+        }
+        index.write().map_err(map_git2)?;
+        Ok(())
+    }
+
+    fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let status = self.status(repository)?;
+        let mut paths = Vec::new();
+        for entry in status.entries {
+            if entry.conflicted || entry.staged.is_none() {
+                continue;
+            }
+            paths.push(raw_path_os(&entry.path));
+            if let Some(old) = &entry.original_path {
+                paths.push(raw_path_os(old));
+            }
+        }
+        if paths.is_empty() {
+            return Ok(());
         }
         let head = match repo.head() {
             Ok(head) => Some(head.peel_to_commit().map_err(map_git2)?),
@@ -944,16 +1042,34 @@ impl GitEngine for Git2Engine {
     fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         let mut repo = Repository::open(repository).map_err(map_open_error)?;
         ensure_stash_index(&mut repo, index)?;
-        repo.stash_apply(index as usize, None)
+        let mut checkout = git2::build::CheckoutBuilder::new();
+        checkout.allow_conflicts(true).conflict_style_merge(true);
+        let mut options = git2::StashApplyOptions::new();
+        options.checkout_options(checkout);
+        repo.stash_apply(index as usize, Some(&mut options))
             .map_err(map_stash_apply_error)?;
+        if repo.index().map_err(map_git2)?.has_conflicts() {
+            return Err(EngineError::UnresolvedConflicts(
+                "stash apply produced merge conflicts".to_owned(),
+            ));
+        }
         Ok(())
     }
 
     fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         let mut repo = Repository::open(repository).map_err(map_open_error)?;
         ensure_stash_index(&mut repo, index)?;
-        repo.stash_pop(index as usize, None)
+        let mut checkout = git2::build::CheckoutBuilder::new();
+        checkout.allow_conflicts(true).conflict_style_merge(true);
+        let mut options = git2::StashApplyOptions::new();
+        options.checkout_options(checkout);
+        repo.stash_pop(index as usize, Some(&mut options))
             .map_err(map_stash_apply_error)?;
+        if repo.index().map_err(map_git2)?.has_conflicts() {
+            return Err(EngineError::UnresolvedConflicts(
+                "stash pop produced merge conflicts".to_owned(),
+            ));
+        }
         Ok(())
     }
 
@@ -962,6 +1078,50 @@ impl GitEngine for Git2Engine {
         ensure_stash_index(&mut repo, index)?;
         repo.stash_drop(index as usize).map_err(map_git2)?;
         Ok(())
+    }
+
+    fn stash_diff(
+        &self,
+        repository: &Path,
+        index: u32,
+        limits: &DiffLimits,
+    ) -> Result<CommitDiff, EngineError> {
+        let entry = self
+            .stash_list(repository)?
+            .into_iter()
+            .find(|item| item.index == index)
+            .ok_or_else(|| EngineError::ReferenceNotFound(format!("stash@{{{index}}}")))?;
+        let mut result = self.commit_diff(repository, &entry.oid, limits)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let parsed_oid = Oid::from_str(&entry.oid)
+            .map_err(|_| EngineError::InvalidObjectId(entry.oid.clone()))?;
+        let commit = repo
+            .find_commit(parsed_oid)
+            .map_err(|error| map_object_error(error, &entry.oid))?;
+        if commit.parent_count() >= 3 {
+            let untracked_tree = commit
+                .parent(2)
+                .map_err(map_git2)?
+                .tree()
+                .map_err(map_git2)?;
+            let mut options = DiffOptions::new();
+            options.context_lines(3).include_typechange(true);
+            let diff = repo
+                .diff_tree_to_tree(None, Some(&untracked_tree), Some(&mut options))
+                .map_err(map_git2)?;
+            let untracked_files =
+                collect_file_diffs(&repo, &diff, &None, DiffSide::Commit, &entry.oid, limits)?;
+            for file in untracked_files {
+                if !result
+                    .files
+                    .iter()
+                    .any(|existing| existing.path == file.path)
+                {
+                    result.files.push(file);
+                }
+            }
+        }
+        Ok(result)
     }
 
     fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError> {

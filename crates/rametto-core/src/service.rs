@@ -193,6 +193,24 @@ impl GitRouter {
         self.execute(|engine| engine.unstage_path(repository, path, old_path))
     }
 
+    /// Stages all non-conflicted unstaged and untracked paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn stage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stage_all(repository))
+    }
+
+    /// Unstages all non-conflicted staged paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        self.execute(|engine| engine.unstage_all(repository))
+    }
+
     /// Discards unstaged changes for a path.
     ///
     /// # Errors
@@ -329,20 +347,32 @@ impl GitRouter {
 
     /// Applies a stash entry without removing it.
     ///
+    /// Prefers the Git CLI engine when available so cross-branch 3-way merges
+    /// and untracked files match native `git stash apply` semantics.
+    ///
     /// # Errors
     ///
     /// Returns an engine error when the stash cannot be applied.
     pub fn stash_apply(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
-        self.execute(|engine| engine.stash_apply(repository, index))
+        match &self.fallback {
+            Some(fallback) => fallback.stash_apply(repository, index),
+            None => self.primary.stash_apply(repository, index),
+        }
     }
 
     /// Pops a stash entry from the stack.
+    ///
+    /// Prefers the Git CLI engine when available so cross-branch 3-way merges
+    /// and untracked files match native `git stash pop` semantics.
     ///
     /// # Errors
     ///
     /// Returns an engine error when the stash cannot be popped.
     pub fn stash_pop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
-        self.execute(|engine| engine.stash_pop(repository, index))
+        match &self.fallback {
+            Some(fallback) => fallback.stash_pop(repository, index),
+            None => self.primary.stash_pop(repository, index),
+        }
     }
 
     /// Drops a stash entry from the stack.
@@ -352,6 +382,21 @@ impl GitRouter {
     /// Returns an engine error when the stash cannot be dropped.
     pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         self.execute(|engine| engine.stash_drop(repository, index))
+    }
+
+    /// Reads the commit metadata and per-file diff for a stash entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::ReferenceNotFound`] when the stash index does not
+    /// exist or an engine error when the diff cannot be read.
+    pub fn stash_diff(
+        &self,
+        repository: &Path,
+        index: u32,
+        limits: &DiffLimits,
+    ) -> Result<CommitDiff, EngineError> {
+        self.execute(|engine| engine.stash_diff(repository, index, limits))
     }
 
     /// Lists configured remotes using the primary backend with CLI fallback.
@@ -684,13 +729,18 @@ impl RepositoryService {
         repository: &Path,
         cursor: Option<&str>,
         limit: Option<u32>,
+        scope: crate::LogScope,
     ) -> Result<LogPage, EngineError> {
         let cursor = match cursor {
             Some(token) if !token.is_empty() => LogCursor::decode(token)?,
             _ => LogCursor::start(),
         };
         let limit = limit.unwrap_or(DEFAULT_LOG_LIMIT).clamp(1, MAX_LOG_LIMIT);
-        let query = LogQuery { cursor, limit };
+        let query = LogQuery {
+            cursor,
+            limit,
+            scope,
+        };
         self.router.log(repository, &query)
     }
 
@@ -745,16 +795,25 @@ impl RepositoryService {
                 let diff = self
                     .router
                     .commit_diff(repository, commit_oid, &FULL_DIFF_LIMITS)?;
-                diff.files
-                    .into_iter()
-                    .find(|file| file.path == *path)
-                    .ok_or_else(|| {
-                        EngineError::ObjectNotFound(format!(
-                            "{}:{}",
-                            commit_oid,
-                            path.display_lossy()
-                        ))
-                    })
+                if let Some(found) = diff.files.into_iter().find(|file| file.path == *path) {
+                    return Ok(found);
+                }
+                if let Ok(stashes) = self.router.stash_list(repository)
+                    && let Some(entry) = stashes.into_iter().find(|item| item.oid == commit_oid)
+                {
+                    let stash_diff =
+                        self.router
+                            .stash_diff(repository, entry.index, &FULL_DIFF_LIMITS)?;
+                    if let Some(found) =
+                        stash_diff.files.into_iter().find(|file| file.path == *path)
+                    {
+                        return Ok(found);
+                    }
+                }
+                Err(EngineError::ObjectNotFound(format!(
+                    "{commit_oid}:{}",
+                    path.display_lossy()
+                )))
             }
             DiffSide::Staged | DiffSide::Unstaged => {
                 let diff = self
@@ -1001,6 +1060,39 @@ impl RepositoryService {
     /// Returns an engine error when the stash cannot be dropped.
     pub fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         self.router.stash_drop(repository, index)
+    }
+
+    /// Reads the commit metadata and per-file diff for a stash entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::ReferenceNotFound`] when the stash index does not
+    /// exist or an engine error when the diff cannot be read.
+    pub fn stash_diff(
+        &self,
+        repository: &Path,
+        index: u32,
+        limits: &DiffLimits,
+    ) -> Result<CommitDiff, EngineError> {
+        self.router.stash_diff(repository, index, limits)
+    }
+
+    /// Stages all non-conflicted unstaged and untracked working-tree paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn stage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        self.router.stage_all(repository)
+    }
+
+    /// Unstages all non-conflicted staged paths back to `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        self.router.unstage_all(repository)
     }
 
     /// Lists configured Git remotes sorted by name.

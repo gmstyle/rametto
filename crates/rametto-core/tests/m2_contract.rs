@@ -141,6 +141,7 @@ fn graph_geometry_is_stable_across_pages_and_merge_rows() {
             &LogQuery {
                 cursor: LogCursor::start(),
                 limit: 50,
+                scope: rametto_core::LogScope::All,
             },
         )
         .expect("full log");
@@ -158,6 +159,7 @@ fn graph_geometry_is_stable_across_pages_and_merge_rows() {
                     &LogQuery {
                         cursor: cursor.clone(),
                         limit: 2,
+                        scope: rametto_core::LogScope::All,
                     },
                 )
                 .expect("paged log");
@@ -217,7 +219,7 @@ fn graph_geometry_is_stable_across_pages_and_merge_rows() {
 
     let service = RepositoryService::new();
     let page = service
-        .log(&fixture.path, None, Some(50))
+        .log(&fixture.path, None, Some(50), rametto_core::LogScope::All)
         .expect("service log");
     assert_eq!(page.commits, full.commits);
 }
@@ -432,4 +434,67 @@ fn worktree_diff_rejects_commit_side_and_non_repositories() {
         .worktree_diff(empty.path(), DiffSide::Staged, &DiffLimits::default())
         .expect_err("non-repository must fail");
     assert!(matches!(error, EngineError::NotARepository));
+}
+
+#[test]
+fn all_scope_shows_every_branch_even_on_older_head() {
+    let fixture = Fixture::init_repo();
+    fixture.commit_file_at(
+        "base.txt",
+        "base\n",
+        "Initial commit",
+        "2026-01-01T10:00:00Z",
+    );
+    git(&fixture.path, &["checkout", "-b", "old-idea"], &[]);
+    fixture.commit_file_at(
+        "idea.txt",
+        "idea\n",
+        "Update greeting",
+        "2026-01-02T10:00:00Z",
+    );
+    git(&fixture.path, &["checkout", "main"], &[]);
+    fixture.commit_file_at(
+        "main.txt",
+        "main\n",
+        "Main progress",
+        "2026-01-03T10:00:00Z",
+    );
+    git(&fixture.path, &["checkout", "-b", "feature/graph"], &[]);
+    fixture.commit_file_at(
+        "graph.txt",
+        "graph\n",
+        "Add graph module",
+        "2026-01-04T10:00:00Z",
+    );
+    // Switch back to the older branch: `All` must still show all 4 commits.
+    git(&fixture.path, &["checkout", "old-idea"], &[]);
+
+    let git2 = Git2Engine::new();
+    let cli = GitCliEngine::new();
+    let all_query = LogQuery::for_scope(LogCursor::start(), 50, rametto_core::LogScope::All);
+    let head_query = LogQuery::for_scope(LogCursor::start(), 50, rametto_core::LogScope::Head);
+
+    let git2_all = git2.log(&fixture.path, &all_query).expect("git2 all");
+    let cli_all = cli.log(&fixture.path, &all_query).expect("cli all");
+    assert_eq!(git2_all.commits.len(), 4);
+    assert_eq!(
+        git2_all
+            .commits
+            .iter()
+            .map(|r| r.commit.summary.as_str())
+            .collect::<Vec<_>>(),
+        cli_all
+            .commits
+            .iter()
+            .map(|r| r.commit.summary.as_str())
+            .collect::<Vec<_>>(),
+    );
+    for pair in git2_all.commits.windows(2) {
+        assert_eq!(pair[0].graph.lanes_after, pair[1].graph.lanes_before);
+    }
+
+    let git2_head = git2.log(&fixture.path, &head_query).expect("git2 head");
+    let cli_head = cli.log(&fixture.path, &head_query).expect("cli head");
+    assert_eq!(git2_head.commits.len(), 2);
+    assert_eq!(cli_head.commits.len(), 2);
 }

@@ -1,6 +1,12 @@
 import { createContext, useContext } from 'react';
 
-import type { ColorPaletteDto, DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type {
+  ColorPaletteDto,
+  DensityDto,
+  InspectorLayoutDto,
+  ThemePreferenceDto,
+  UiLocaleDto,
+} from '@/lib/bindings';
 
 import { defaultPreferences, type Preferences } from './api';
 import type { Theme } from '../theme/use-theme';
@@ -17,6 +23,9 @@ export interface PreferencesController {
   setLocale: (locale: UiLocaleDto | null) => void;
   setPalette: (palette: ColorPaletteDto | null) => void;
   setCheckForUpdates: (enabled: boolean | null) => void;
+  setInspectorLayout: (layout: InspectorLayoutDto | null) => void;
+  setSidebarWidth: (width: number | null) => void;
+  setGraphSplitPct: (pct: number | null) => void;
 }
 
 const defaultController: PreferencesController = {
@@ -31,6 +40,9 @@ const defaultController: PreferencesController = {
   setLocale: () => undefined,
   setPalette: () => undefined,
   setCheckForUpdates: () => undefined,
+  setInspectorLayout: () => undefined,
+  setSidebarWidth: () => undefined,
+  setGraphSplitPct: () => undefined,
 };
 
 export const PreferencesContext = createContext<PreferencesController>(defaultController);

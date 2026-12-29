@@ -10,6 +10,7 @@ import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import type {
   GraphGeometryDto,
   LogRowDto,
+  LogScopeDto,
   RefKindDto,
   RepositoryRefDto_Serialize,
 } from '@/lib/bindings';
@@ -34,6 +35,8 @@ interface CommitGraphProps {
   /** Optional quick Diff Peek trigger for a commit. */
   onPeekCommit?: (oid: string) => void;
   /** Optional commit context-menu actions. */
+  onCreateBranch?: (oid: string) => void;
+  onCreateTag?: (oid: string) => void;
   onCherryPick?: (oid: string) => void;
   onRevert?: (oid: string) => void;
   onResetCommit?: (oid: string) => void;
@@ -109,7 +112,10 @@ function GraphLaneSvg({
 
   graph.parentLanes.forEach((parentLane, index) => {
     const targetX = laneX(parentLane);
-    const color = laneColor(parentLane);
+    const color =
+      parentLane === graph.lane
+        ? laneColor(parentLane)
+        : laneColor(Math.max(graph.lane, parentLane));
     if (parentLane === graph.lane) {
       lines.push({
         key: `parent:${String(index)}`,
@@ -196,6 +202,8 @@ export default function CommitGraph({
   layout = 'bottom',
   onLayoutChange,
   onPeekCommit,
+  onCreateBranch,
+  onCreateTag,
   onCherryPick,
   onRevert,
   onResetCommit,
@@ -203,8 +211,9 @@ export default function CommitGraph({
   const { t, i18n } = useTranslation();
   const { preferences } = usePreferencesContext();
   const [filter, setFilter] = useState('');
+  const [logScope, setLogScope] = useState<LogScopeDto>('all');
   const rowHeight = preferences.density === 'compact' ? 30 : 36;
-  const logQuery = useRepositoryLog(repoId);
+  const logQuery = useRepositoryLog(repoId, true, logScope);
   const refsQuery = useRepositoryRefs(repoId);
   const stateQuery = useRepositoryState(repoId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -312,6 +321,38 @@ export default function CommitGraph({
           <h2 id="commit-graph-title" className="font-semibold text-muted-foreground">
             {t('commits.title')}
           </h2>
+          <div
+            role="group"
+            aria-label={t('commits.scopeLabel')}
+            className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md border border-border bg-surface"
+          >
+            <button
+              type="button"
+              aria-pressed={logScope === 'all'}
+              onClick={() => setLogScope('all')}
+              className={cn(
+                'h-full border-r border-border px-2 text-[0.6875rem] font-medium transition-colors',
+                logScope === 'all'
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+              )}
+            >
+              {t('commits.scopeAll')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={logScope === 'head'}
+              onClick={() => setLogScope('head')}
+              className={cn(
+                'h-full px-2 text-[0.6875rem] font-medium transition-colors',
+                logScope === 'head'
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+              )}
+            >
+              {t('commits.scopeHead')}
+            </button>
+          </div>
           <span className="hidden text-muted-foreground/80 xl:inline">
             · {t('workspace.diffPeekHint')}
           </span>
@@ -412,6 +453,29 @@ export default function CommitGraph({
               }
               const isSelected = selection?.kind === 'commit' && selection.oid === row.commit.oid;
               const contextItems: MenuEntry[] = [
+                ...(onCreateBranch
+                  ? [
+                      {
+                        kind: 'item' as const,
+                        key: 'branch',
+                        label: t('refs.createBranchHere'),
+                        onSelect: () => onCreateBranch(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                ...(onCreateTag
+                  ? [
+                      {
+                        kind: 'item' as const,
+                        key: 'tag',
+                        label: t('refs.createTagHere'),
+                        onSelect: () => onCreateTag(row.commit.oid),
+                      },
+                    ]
+                  : []),
+                ...(onCreateBranch || onCreateTag
+                  ? [{ kind: 'separator' as const, key: 'sep0' }]
+                  : []),
                 ...(onCherryPick
                   ? [
                       {
@@ -460,6 +524,14 @@ export default function CommitGraph({
                   label: `${t('workspace.copySha')} (${row.commit.shortOid})`,
                   onSelect: () => {
                     void navigator.clipboard?.writeText(row.commit.oid);
+                  },
+                },
+                {
+                  kind: 'item',
+                  key: 'copy-message',
+                  label: t('workspace.copyCommitMessage'),
+                  onSelect: () => {
+                    void navigator.clipboard?.writeText(row.commit.message);
                   },
                 },
               ];

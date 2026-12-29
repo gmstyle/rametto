@@ -473,28 +473,52 @@ impl GitEngine for GitCliEngine {
             repository,
             &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
         )?;
-        if !head.success {
-            return Ok(LogPage {
-                commits: Vec::new(),
-                next_cursor: None,
-            });
-        }
         let limit = query.effective_limit() as usize;
         let offset = query.cursor.offset as usize;
         let skip_arg = format!("--skip={offset}");
         let max_count_arg = format!("--max-count={}", limit.saturating_add(1));
-        let output = self.run(
-            repository,
-            &[
-                "log",
-                "-z",
-                "--date-order",
-                &skip_arg,
-                &max_count_arg,
-                LOG_FORMAT,
-                "HEAD",
-            ],
-        )?;
+        let mut args: Vec<&str> = vec![
+            "log",
+            "-z",
+            "--date-order",
+            &skip_arg,
+            &max_count_arg,
+            LOG_FORMAT,
+        ];
+        if query.scope == crate::LogScope::All {
+            let refs = self.run(
+                repository,
+                &[
+                    "for-each-ref",
+                    "--count=1",
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ],
+            )?;
+            let has_refs = refs.success && !refs.stdout.trim_ascii().is_empty();
+            if !head.success && !has_refs {
+                return Ok(LogPage {
+                    commits: Vec::new(),
+                    next_cursor: None,
+                });
+            }
+            args.push("--branches");
+            args.push("--remotes");
+            args.push("--tags");
+            if head.success {
+                args.push("HEAD");
+            }
+        } else {
+            if !head.success {
+                return Ok(LogPage {
+                    commits: Vec::new(),
+                    next_cursor: None,
+                });
+            }
+            args.push("HEAD");
+        }
+        let output = self.run(repository, &args)?;
         if !output.success {
             return Err(EngineError::CommandFailed {
                 code: output.code,
@@ -908,6 +932,67 @@ impl GitEngine for GitCliEngine {
         }
     }
 
+    fn stage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        let status = self.status(repository)?;
+        let mut paths: Vec<OsString> = Vec::new();
+        for entry in status.entries {
+            if entry.conflicted || (entry.unstaged.is_none() && !entry.untracked) {
+                continue;
+            }
+            paths.push(entry.path.to_os_string());
+            if let Some(old) = entry.original_path {
+                paths.push(old.to_os_string());
+            }
+        }
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut args: Vec<OsString> = vec!["add".into(), "--all".into(), "--".into()];
+        args.extend(paths);
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
+        let status = self.status(repository)?;
+        let mut paths: Vec<OsString> = Vec::new();
+        for entry in status.entries {
+            if entry.conflicted || entry.staged.is_none() {
+                continue;
+            }
+            paths.push(entry.path.to_os_string());
+            if let Some(old) = entry.original_path {
+                paths.push(old.to_os_string());
+            }
+        }
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let has_head = self.head_commit_oid(repository)?.is_some();
+        let mut args: Vec<OsString> = if has_head {
+            vec!["reset".into(), "-q".into(), "HEAD".into(), "--".into()]
+        } else {
+            vec![
+                "rm".into(),
+                "-q".into(),
+                "--cached".into(),
+                "--ignore-unmatch".into(),
+                "--".into(),
+            ]
+        };
+        args.extend(paths);
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
     fn discard_path(
         &self,
         repository: &Path,
@@ -1244,6 +1329,41 @@ impl GitEngine for GitCliEngine {
 
     fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError> {
         self.run_stash_action(repository, index, "drop")
+    }
+
+    fn stash_diff(
+        &self,
+        repository: &Path,
+        index: u32,
+        limits: &DiffLimits,
+    ) -> Result<CommitDiff, EngineError> {
+        let entry = self
+            .stash_list(repository)?
+            .into_iter()
+            .find(|item| item.index == index)
+            .ok_or_else(|| EngineError::ReferenceNotFound(format!("stash@{{{index}}}")))?;
+        let mut result = self.commit_diff(repository, &entry.oid, limits)?;
+        let third_parent_spec = format!("{}^3", entry.oid);
+        let check = self.run(
+            repository,
+            &["rev-parse", "--verify", "--quiet", &third_parent_spec],
+        )?;
+        if check.success {
+            let untracked_oid = trim_lossy(&check.stdout);
+            if !untracked_oid.is_empty() && validate_oid(&untracked_oid).is_ok() {
+                let untracked_diff = self.commit_diff(repository, &untracked_oid, limits)?;
+                for file in untracked_diff.files {
+                    if !result
+                        .files
+                        .iter()
+                        .any(|existing| existing.path == file.path)
+                    {
+                        result.files.push(file);
+                    }
+                }
+            }
+        }
+        Ok(result)
     }
 
     fn remotes(&self, repository: &Path) -> Result<Vec<RemoteInfo>, EngineError> {
@@ -2574,20 +2694,39 @@ impl GitCliEngine {
         if output.success {
             Ok(())
         } else {
+            let stdout = trim_lossy(&output.stdout);
             let stderr = trim_lossy(&output.stderr);
-            let lower = stderr.to_lowercase();
-            if lower.contains("conflict") || lower.contains("overwritten") {
-                Err(EngineError::CheckoutConflict(stderr))
+            let combined = match (stdout.is_empty(), stderr.is_empty()) {
+                (true, true) => String::new(),
+                (false, true) => stdout,
+                (true, false) => stderr,
+                (false, false) => format!("{stdout}\n{stderr}"),
+            };
+            let lower = combined.to_lowercase();
+            if lower.contains("would be overwritten")
+                || lower.contains("please commit your changes or stash them")
+            {
+                Err(EngineError::CheckoutConflict(combined))
+            } else if lower.contains("conflict")
+                || lower.contains("could not restore untracked files")
+                || self.has_unmerged_files(repository)
+            {
+                Err(EngineError::UnresolvedConflicts(combined))
             } else if lower.contains("not a valid reference") || lower.contains("no stash entries")
             {
                 Err(EngineError::ReferenceNotFound(format!("stash@{{{index}}}")))
             } else {
                 Err(EngineError::CommandFailed {
                     code: output.code,
-                    stderr,
+                    stderr: combined,
                 })
             }
         }
+    }
+
+    fn has_unmerged_files(&self, repository: &Path) -> bool {
+        self.run(repository, &["ls-files", "-u"])
+            .is_ok_and(|output| output.success && !output.stdout.trim_ascii().is_empty())
     }
 
     fn has_commit_hooks(&self, repository: &Path) -> Result<bool, EngineError> {

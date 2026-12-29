@@ -9,10 +9,12 @@ interface SplitHandleProps {
   label: string;
   /** Called with the pointer delta in pixels while dragging. */
   onDelta: (deltaPx: number) => void;
+  /** Optional callback fired once when an active drag ends. */
+  onDragEnd?: () => void;
 }
 
 /** Subtle pointer-draggable divider for resizable desktop split panes. */
-export function SplitHandle({ orientation, label, onDelta }: SplitHandleProps) {
+export function SplitHandle({ orientation, label, onDelta, onDragEnd }: SplitHandleProps) {
   const [dragging, setDragging] = useState(false);
   const lastPosRef = useRef<number | null>(null);
   const isVertical = orientation === 'vertical';
@@ -37,8 +39,12 @@ export function SplitHandle({ orientation, label, onDelta }: SplitHandleProps) {
   };
 
   const handlePointerUp = () => {
+    const wasDragging = lastPosRef.current !== null;
     lastPosRef.current = null;
     setDragging(false);
+    if (wasDragging) {
+      onDragEnd?.();
+    }
   };
 
   return (

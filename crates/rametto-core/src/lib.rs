@@ -42,7 +42,8 @@ pub use history::{
     parse_reflog_contents, validate_revision_arg,
 };
 pub use log::{
-    CommitSummary, DEFAULT_LOG_LIMIT, GraphGeometry, LogPage, LogQuery, LogRow, MAX_LOG_LIMIT,
+    CommitSummary, DEFAULT_LOG_LIMIT, GraphGeometry, LogPage, LogQuery, LogRow, LogScope,
+    MAX_LOG_LIMIT,
 };
 pub use mutations::{
     CommitRequest, PatchRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,

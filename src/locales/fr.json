@@ -141,7 +141,10 @@
     "deleteTagTitle": "Supprimer le tag ?",
     "deleteTagDescription": "Le tag {{name}} sera supprimé.",
     "deleteTagAction": "Supprimer le tag",
-    "actionError": "Impossible de terminer l'action sur la référence."
+    "actionError": "Impossible de terminer l'action sur la référence.",
+    "checkedOut": "Basculé vers {{name}}.",
+    "createBranchHere": "Créer une branche ici…",
+    "createTagHere": "Créer un tag ici…"
   },
   "graph": {
     "loading": "Chargement du graphe des commits…",
@@ -157,7 +160,10 @@
     "loadMore": "Charger plus de commits",
     "loadingMore": "Chargement…",
     "lane": "Voie {{lane}}",
-    "byAuthor": "par {{author}}"
+    "byAuthor": "par {{author}}",
+    "scopeLabel": "Portée de l'historique",
+    "scopeAll": "Toutes les branches",
+    "scopeHead": "Actuelle"
   },
   "fileStatus": {
     "added": "Ajouté",
@@ -197,7 +203,10 @@
     "conflictNotice": "Ce fichier présente des conflits non résolus. Résolvez-les avant d'afficher le diff.",
     "diffLoading": "Chargement du diff…",
     "diffError": "Impossible de charger le diff.",
-    "fileNotFound": "Ce fichier n'a aucun diff sur le côté sélectionné."
+    "fileNotFound": "Ce fichier n'a aucun diff sur le côté sélectionné.",
+    "copyRelativePath": "Copier le chemin relatif",
+    "copyFullPath": "Copier le chemin complet",
+    "pathCopied": "Chemin copié."
   },
   "diff": {
     "loading": "Chargement de la visionneuse de diff…",
@@ -289,7 +298,11 @@
     "error": "Impossible de mettre à jour les modifications indexées.",
     "discardTitle": "Annuler les modifications ?",
     "discardDescription": "Toutes les modifications non indexées de {{path}} seront définitivement perdues.",
-    "discardConfirm": "Annuler les modifications"
+    "discardConfirm": "Annuler les modifications",
+    "stageAll": "Tout indexer",
+    "unstageAll": "Tout désindexer",
+    "stagedAll": "Toutes les modifications indexées.",
+    "unstagedAll": "Toutes les modifications désindexées."
   },
   "commit": {
     "title": "Commit",
@@ -325,7 +338,17 @@
     "pushAction": "Remiser les modifications",
     "dropTitle": "Supprimer le stash ?",
     "dropDescription": "Le stash {{index}} sera définitivement supprimé.",
-    "dropConfirm": "Supprimer le stash"
+    "dropConfirm": "Supprimer le stash",
+    "applied": "Stash appliqué.",
+    "popped": "Stash dépilé.",
+    "dropped": "Stash supprimé.",
+    "quickStash": "Stash rapide (inclure non suivis)",
+    "pushWithOptions": "Remiser les modifications…",
+    "pushed": "Modifications remisées.",
+    "inspectTitle": "Aperçu du stash",
+    "inspectLoading": "Chargement du diff du stash…",
+    "inspectError": "Impossible de charger le diff du stash.",
+    "filesEmpty": "Ce stash ne contient aucune modification de fichier."
   },
   "palette": {
     "title": "Palette de commandes",
@@ -343,6 +366,10 @@
       "abortOperation": "Abandonner l'opération en cours",
       "skipOperation": "Ignorer le commit actuel",
       "openRepository": "Ouvrir un dépôt",
+      "openInTerminal": "Ouvrir dans le terminal",
+      "openInEditor": "Ouvrir dans l'éditeur",
+      "revealInFileManager": "Afficher dans le gestionnaire de fichiers",
+      "copyRepoPath": "Copier le chemin du dépôt",
       "toggleTheme": "Basculer le thème clair/sombre",
       "toggleDensity": "Basculer la densité confortable/compacte",
       "shortcuts": "Afficher les raccourcis clavier"
@@ -571,6 +598,8 @@
     "hideBody": "Masquer",
     "copySha": "Copier le SHA complet",
     "shaCopied": "SHA copié",
+    "copyCommitMessage": "Copier le message du commit",
+    "messageCopied": "Message du commit copié",
     "moreActions": "Plus d'actions",
     "stepResolve": "1. Résoudre les conflits ({{count}})",
     "stepResolved": "1. Conflits résolus",
@@ -613,5 +642,14 @@
     "managedByPackageManager": "Les mises à jour sont gérées par le gestionnaire de paquets du système.",
     "unconfigured": "Aucun flux de mise à jour signé n'est configuré pour cette build.",
     "error": "Impossible de vérifier les mises à jour."
+  },
+  "external": {
+    "openMenu": "Ouvrir le dépôt en externe",
+    "openInTerminal": "Ouvrir dans le terminal",
+    "openInEditor": "Ouvrir dans l'éditeur",
+    "openFile": "Ouvrir dans l'éditeur",
+    "revealInFileManager": "Afficher dans le gestionnaire de fichiers",
+    "copyRepoPath": "Copier le chemin du dépôt",
+    "openError": "Impossible d'ouvrir l'application externe."
   }
 }

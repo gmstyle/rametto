@@ -4,6 +4,7 @@ mod commands;
 mod diagnostics;
 mod dto;
 mod error;
+mod external;
 mod persistence;
 mod state;
 mod updates;
@@ -35,6 +36,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::load_full_file_diff,
             commands::focus_repository,
             commands::stage_patch,
+            commands::stage_all,
+            commands::unstage_all,
             commands::discard_changes,
             commands::commit,
             commands::create_branch,
@@ -44,10 +47,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::create_tag,
             commands::delete_tag,
             commands::stash_list,
+            commands::stash_diff,
             commands::stash_push,
             commands::stash_apply,
             commands::stash_pop,
             commands::stash_drop,
+            commands::open_in_terminal,
+            commands::open_in_editor,
+            commands::reveal_in_file_manager,
             commands::repository_remotes,
             commands::add_remote,
             commands::rename_remote,

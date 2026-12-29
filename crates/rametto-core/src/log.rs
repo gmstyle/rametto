@@ -66,6 +66,16 @@ pub struct LogPage {
     pub next_cursor: Option<LogCursor>,
 }
 
+/// Which refs seed a paginated commit log walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogScope {
+    /// Walk commits reachable from all local branches, remote branches, tags and `HEAD`.
+    #[default]
+    All,
+    /// Walk only commits reachable from the current `HEAD`.
+    Head,
+}
+
 /// Validated query parameters for reading a log page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogQuery {
@@ -73,15 +83,28 @@ pub struct LogQuery {
     pub cursor: LogCursor,
     /// Requested page size, clamped to [`MAX_LOG_LIMIT`].
     pub limit: u32,
+    /// Which references seed the walk.
+    pub scope: LogScope,
 }
 
 impl LogQuery {
-    /// Builds a query with the default cursor and page size.
+    /// Builds a query with the default cursor, page size and [`LogScope::All`].
     #[must_use]
     pub fn first() -> Self {
         Self {
             cursor: LogCursor::start(),
             limit: DEFAULT_LOG_LIMIT,
+            scope: LogScope::All,
+        }
+    }
+
+    /// Builds a query for a specific [`LogScope`].
+    #[must_use]
+    pub fn for_scope(cursor: LogCursor, limit: u32, scope: LogScope) -> Self {
+        Self {
+            cursor,
+            limit,
+            scope,
         }
     }
 
@@ -126,7 +149,14 @@ pub(crate) fn assign_lane(
     }
 
     if let Some(first_parent) = parents.first() {
-        lanes[primary] = Some(first_parent.clone());
+        let already_tracked = lanes.iter().enumerate().any(|(index, slot)| {
+            index != primary && slot.as_deref() == Some(first_parent.as_str())
+        });
+        if already_tracked {
+            lanes[primary] = None;
+        } else {
+            lanes[primary] = Some(first_parent.clone());
+        }
     } else if let Some(slot) = lanes.get_mut(primary) {
         *slot = None;
     }
@@ -210,5 +240,16 @@ mod tests {
         assert_eq!(assignment.graph.lanes_after, vec![0]);
         assert_eq!(assignment.graph.lane_count, 3);
         assert_eq!(lanes, vec![Some("main".to_owned())]);
+    }
+
+    #[test]
+    fn closes_side_branch_lane_when_first_parent_is_already_tracked() {
+        let mut lanes = vec![Some("base".to_owned()), Some("feature".to_owned())];
+        let assignment = assign_lane(&mut lanes, "feature", &["base".to_owned()]);
+        assert_eq!(assignment.lane, 1);
+        assert_eq!(assignment.graph.lanes_before, vec![0, 1]);
+        assert_eq!(assignment.graph.lanes_after, vec![0]);
+        assert_eq!(assignment.graph.parent_lanes, vec![0]);
+        assert_eq!(lanes, vec![Some("base".to_owned())]);
     }
 }

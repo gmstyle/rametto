@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -158,11 +158,13 @@ describe('CommitGraph', () => {
 
     const graph = await screen.findByRole('region', { name: 'Commits' });
     await within(graph).findByText('Merge feature');
-    expect(repositoryLog).toHaveBeenCalledWith('repo-1', null, 50);
+    expect(repositoryLog).toHaveBeenCalledWith('repo-1', null, 50, 'all');
 
     await user.click(within(graph).getByRole('button', { name: 'Load more commits' }));
 
-    await waitFor(() => expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', 'cursor-1', 50));
+    await waitFor(() =>
+      expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', 'cursor-1', 50, 'all'),
+    );
     expect(await within(graph).findByText('Next page commit')).toBeInTheDocument();
     expect(
       within(graph).queryByRole('button', { name: 'Load more commits' }),
@@ -191,5 +193,51 @@ describe('CommitGraph', () => {
     });
     renderWithQueryClient(<GraphHarness />);
     expect(await screen.findByText('The history cursor is not valid.')).toBeInTheDocument();
+  });
+
+  it('toggles commit history scope between all branches and current branch', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<GraphHarness />);
+
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    await within(graph).findByText('Merge feature');
+    expect(repositoryLog).toHaveBeenCalledWith('repo-1', null, 50, 'all');
+
+    await user.click(within(graph).getByRole('button', { name: 'Current' }));
+    await waitFor(() => expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', null, 50, 'head'));
+
+    await user.click(within(graph).getByRole('button', { name: 'All branches' }));
+    await waitFor(() => expect(repositoryLog).toHaveBeenLastCalledWith('repo-1', null, 50, 'all'));
+  });
+
+  it('opens enriched commit context menu with branch, tag, and copy message actions', async () => {
+    const user = userEvent.setup();
+    const onCreateBranch = vi.fn();
+    const onCreateTag = vi.fn();
+    renderWithQueryClient(
+      <CommitGraph
+        repoId="repo-1"
+        selection={{ kind: 'commit', oid: mergeCommit.oid }}
+        onSelectCommit={vi.fn()}
+        onCreateBranch={onCreateBranch}
+        onCreateTag={onCreateTag}
+      />,
+    );
+
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    const options = await within(graph).findAllByRole('option');
+    fireEvent.contextMenu(options[0]!);
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Create branch here…' }));
+    expect(onCreateBranch).toHaveBeenCalledWith(mergeCommit.oid);
+
+    fireEvent.contextMenu(options[0]!);
+    await user.click(await screen.findByRole('menuitem', { name: 'Create tag here…' }));
+    expect(onCreateTag).toHaveBeenCalledWith(mergeCommit.oid);
+
+    fireEvent.contextMenu(options[0]!);
+    expect(
+      await screen.findByRole('menuitem', { name: 'Copy commit message' }),
+    ).toBeInTheDocument();
   });
 });

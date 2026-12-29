@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ColorPaletteDto, DensityDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type {
+  ColorPaletteDto,
+  DensityDto,
+  InspectorLayoutDto,
+  ThemePreferenceDto,
+  UiLocaleDto,
+} from '@/lib/bindings';
 import { detectLocale, i18n } from '@/lib/i18n';
 
 import { defaultPreferences, fetchAppSettings, persistAppSettings, type Preferences } from './api';
@@ -102,6 +108,18 @@ export function usePreferences(): PreferencesController {
     (checkForUpdates: boolean | null) => update({ checkForUpdates }),
     [update],
   );
+  const setInspectorLayout = useCallback(
+    (inspectorLayout: InspectorLayoutDto | null) => update({ inspectorLayout }),
+    [update],
+  );
+  const setSidebarWidth = useCallback(
+    (sidebarWidth: number | null) => update({ sidebarWidth }),
+    [update],
+  );
+  const setGraphSplitPct = useCallback(
+    (graphSplitPct: number | null) => update({ graphSplitPct }),
+    [update],
+  );
   const toggleTheme = useCallback(() => {
     setPreferences((current) => {
       const nextTheme: ThemePreferenceDto =
@@ -123,6 +141,9 @@ export function usePreferences(): PreferencesController {
       setLocale,
       setPalette,
       setCheckForUpdates,
+      setInspectorLayout,
+      setSidebarWidth,
+      setGraphSplitPct,
     }),
     [
       preferences,
@@ -136,6 +157,9 @@ export function usePreferences(): PreferencesController {
       setLocale,
       setPalette,
       setCheckForUpdates,
+      setInspectorLayout,
+      setSidebarWidth,
+      setGraphSplitPct,
     ],
   );
 }

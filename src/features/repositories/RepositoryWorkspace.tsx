@@ -1,11 +1,18 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
-import type { RepositoryDto } from '@/lib/bindings';
+import { Textarea } from '@/components/ui/textarea';
+import type { RepositoryDto, ResetModeDto } from '@/lib/bindings';
+import { commandErrorMessageKey } from '@/lib/errors';
 
+import { createBranch, createTag, openInEditor, openInTerminal, revealInFileManager } from './api';
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
 import { OperationBanner } from './OperationBanner';
@@ -14,8 +21,11 @@ import { ReflogDialog } from './ReflogDialog';
 import { RefsSidebar } from './RefsSidebar';
 import { RepositoryHeader } from './RepositoryHeader';
 import type { Selection } from './selection';
+import { StashDetail } from './StashDetail';
 import { useHistoryOperations } from './use-history-operations';
+import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { useSyncOperations } from './use-sync-operations';
+import { usePreferencesContext } from '../settings/preferences-context';
 
 const CommitGraph = lazy(() => import('./CommitGraph'));
 const WorkingTreeChanges = lazy(() =>
@@ -38,15 +48,27 @@ export function RepositoryWorkspace({
   onOpenRepository,
 }: RepositoryWorkspaceProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const preferences = usePreferencesContext();
   const [selection, setSelection] = useState<Selection>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [reflogOpen, setReflogOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
-  const [layout, setLayout] = useState<'bottom' | 'right'>('bottom');
-  const [sidebarWidth, setSidebarWidth] = useState(236);
-  const [graphPct, setGraphPct] = useState(52);
+  const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
+  const [tagAtOid, setTagAtOid] = useState<{ oid: string; name: string; message: string } | null>(
+    null,
+  );
+  const [resetAtOid, setResetAtOid] = useState<{ oid: string; mode: ResetModeDto } | null>(null);
+  const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
+  const [dragGraphPct, setDragGraphPct] = useState<number | null>(null);
+  const latestSidebarWidthRef = useRef<number | null>(null);
+  const latestGraphPctRef = useRef<number | null>(null);
   const commitsAreaRef = useRef<HTMLDivElement>(null);
+
+  const layout = preferences.preferences.inspectorLayout ?? 'bottom';
+  const sidebarWidth = dragSidebarWidth ?? preferences.preferences.sidebarWidth ?? 236;
+  const graphPct = dragGraphPct ?? preferences.preferences.graphSplitPct ?? 52;
 
   const stateQuery = useRepositoryState(repository.repoId);
   const statusQuery = useRepositoryStatus(repository.repoId);
@@ -59,7 +81,25 @@ export function RepositoryWorkspace({
   const effectiveSelection: Selection =
     selection ?? (firstCommitOid ? { kind: 'commit', oid: firstCommitOid } : null);
   const selectedCommitOid = effectiveSelection?.kind === 'commit' ? effectiveSelection.oid : null;
+  const selectedStash = effectiveSelection?.kind === 'stash' ? effectiveSelection : null;
   const isChangesMode = effectiveSelection?.kind === 'changes';
+
+  const createBranchMutation = useMutation({
+    mutationFn: (args: { name: string; targetOid: string }) =>
+      createBranch(repository.repoId, args),
+    onSuccess: () => {
+      setBranchAtOid(null);
+      invalidateRepositoryScopesFor(queryClient, repository.repoId, ['head', 'refs']);
+    },
+  });
+  const createTagMutation = useMutation({
+    mutationFn: (args: { name: string; targetOid: string; message: string | null }) =>
+      createTag(repository.repoId, args),
+    onSuccess: () => {
+      setTagAtOid(null);
+      invalidateRepositoryScopesFor(queryClient, repository.repoId, ['refs']);
+    },
+  });
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -85,6 +125,9 @@ export function RepositoryWorkspace({
         !paletteOpen &&
         !reflogOpen &&
         !shortcutsOpen &&
+        !branchAtOid &&
+        !tagAtOid &&
+        !resetAtOid &&
         !isChangesMode &&
         selectedCommitOid
       ) {
@@ -94,7 +137,32 @@ export function RepositoryWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isChangesMode, paletteOpen, reflogOpen, selectedCommitOid, shortcutsOpen]);
+  }, [
+    branchAtOid,
+    isChangesMode,
+    paletteOpen,
+    reflogOpen,
+    resetAtOid,
+    selectedCommitOid,
+    shortcutsOpen,
+    tagAtOid,
+  ]);
+
+  const handleSidebarResize = (deltaPx: number) => {
+    const base = latestSidebarWidthRef.current ?? sidebarWidth;
+    const next = Math.max(176, Math.min(380, base + deltaPx));
+    latestSidebarWidthRef.current = next;
+    setDragSidebarWidth(next);
+  };
+
+  const handleSidebarResizeEnd = () => {
+    const value = latestSidebarWidthRef.current;
+    latestSidebarWidthRef.current = null;
+    setDragSidebarWidth(null);
+    if (value !== null) {
+      preferences.setSidebarWidth(Math.round(value));
+    }
+  };
 
   const handleInspectorResize = (deltaPx: number) => {
     const container = commitsAreaRef.current;
@@ -106,8 +174,23 @@ export function RepositoryWorkspace({
     if (total <= 0) {
       return;
     }
-    setGraphPct((current) => Math.max(24, Math.min(78, current + (deltaPx / total) * 100)));
+    const base = latestGraphPctRef.current ?? graphPct;
+    const next = Math.max(24, Math.min(78, base + (deltaPx / total) * 100));
+    latestGraphPctRef.current = next;
+    setDragGraphPct(next);
   };
+
+  const handleInspectorResizeEnd = () => {
+    const value = latestGraphPctRef.current;
+    latestGraphPctRef.current = null;
+    setDragGraphPct(null);
+    if (value !== null) {
+      preferences.setGraphSplitPct(Math.round(value));
+    }
+  };
+
+  const branchErrorKey = commandErrorMessageKey(createBranchMutation.error);
+  const tagErrorKey = commandErrorMessageKey(createTagMutation.error);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -134,12 +217,21 @@ export function RepositoryWorkspace({
             <RefsSidebar
               repoId={repository.repoId}
               selectedCommitOid={selectedCommitOid}
+              selectedStashIndex={selectedStash?.index ?? null}
               activeView={isChangesMode ? 'changes' : 'commits'}
               onSelectChanges={() => setSelection({ kind: 'changes' })}
               onSelectCommits={() =>
                 setSelection(firstCommitOid ? { kind: 'commit', oid: firstCommitOid } : null)
               }
               onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+              onSelectStash={(entry) =>
+                setSelection({
+                  kind: 'stash',
+                  index: entry.index,
+                  oid: entry.oid,
+                  message: entry.message,
+                })
+              }
               onFetchRemote={(remoteName) =>
                 void sync.runFetch({ remote: remoteName, prune: false, tags: false })
               }
@@ -154,9 +246,8 @@ export function RepositoryWorkspace({
         <SplitHandle
           orientation="vertical"
           label={t('workspace.resizeSidebar')}
-          onDelta={(delta) =>
-            setSidebarWidth((current) => Math.max(176, Math.min(380, current + delta)))
-          }
+          onDelta={handleSidebarResize}
+          onDragEnd={handleSidebarResizeEnd}
         />
 
         {isChangesMode ? (
@@ -172,7 +263,10 @@ export function RepositoryWorkspace({
                   </p>
                 }
               >
-                <WorkingTreeChanges repoId={repository.repoId} />
+                <WorkingTreeChanges
+                  repoId={repository.repoId}
+                  repoRootDisplay={repository.root.display}
+                />
               </Suspense>
             </ErrorBoundary>
           </div>
@@ -209,8 +303,16 @@ export function RepositoryWorkspace({
                     selection={effectiveSelection}
                     onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
                     layout={layout}
-                    onLayoutChange={setLayout}
+                    onLayoutChange={(next) => preferences.setInspectorLayout(next)}
                     onPeekCommit={(oid) => setPeekOid(oid)}
+                    onCreateBranch={(oid) => {
+                      createBranchMutation.reset();
+                      setBranchAtOid({ oid, name: '' });
+                    }}
+                    onCreateTag={(oid) => {
+                      createTagMutation.reset();
+                      setTagAtOid({ oid, name: '', message: '' });
+                    }}
                     onCherryPick={(oid) =>
                       void history.runCherryPick({
                         commitOid: oid,
@@ -221,7 +323,10 @@ export function RepositoryWorkspace({
                     onRevert={(oid) =>
                       void history.runRevert({ commitOid: oid, noCommit: false, mainline: null })
                     }
-                    onResetCommit={(oid) => void history.runReset({ target: oid, mode: 'mixed' })}
+                    onResetCommit={(oid) => {
+                      history.clearError();
+                      setResetAtOid({ oid, mode: 'mixed' });
+                    }}
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -231,6 +336,7 @@ export function RepositoryWorkspace({
               orientation={layout === 'right' ? 'vertical' : 'horizontal'}
               label={t('workspace.resizeInspector')}
               onDelta={handleInspectorResize}
+              onDragEnd={handleInspectorResizeEnd}
             />
 
             <aside
@@ -238,10 +344,19 @@ export function RepositoryWorkspace({
               className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
             >
               <ErrorBoundary>
-                {selectedCommitOid ? (
+                {selectedStash ? (
+                  <StashDetail
+                    repoId={repository.repoId}
+                    stash={selectedStash}
+                    repoRootDisplay={repository.root.display}
+                    onSelectChanges={() => setSelection({ kind: 'changes' })}
+                    onStashMutated={() => setSelection(null)}
+                  />
+                ) : selectedCommitOid ? (
                   <CommitDetail
                     repoId={repository.repoId}
                     oid={selectedCommitOid}
+                    repoRootDisplay={repository.root.display}
                     onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
                     history={history}
                   />
@@ -265,6 +380,12 @@ export function RepositoryWorkspace({
         onOpenRepository={() => onOpenRepository?.()}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
+        onOpenInTerminal={() => void openInTerminal(repository.repoId).catch(() => undefined)}
+        onOpenInEditor={() => void openInEditor(repository.repoId).catch(() => undefined)}
+        onRevealInFileManager={() =>
+          void revealInFileManager(repository.repoId).catch(() => undefined)
+        }
+        onCopyRepoPath={() => void navigator.clipboard?.writeText(repository.root.display)}
         onContinueOperation={
           operation && operation !== 'bisect' ? () => void history.runContinue() : undefined
         }
@@ -306,6 +427,7 @@ export function RepositoryWorkspace({
             <CommitDetail
               repoId={repository.repoId}
               oid={peekOid}
+              repoRootDisplay={repository.root.display}
               onSelectCommit={(oid) => {
                 setPeekOid(null);
                 setSelection({ kind: 'commit', oid });
@@ -313,6 +435,209 @@ export function RepositoryWorkspace({
             />
           </div>
         ) : null}
+      </Dialog>
+
+      <Dialog
+        open={branchAtOid !== null}
+        onOpenChange={(open) => {
+          if (!open && !createBranchMutation.isPending) {
+            setBranchAtOid(null);
+            createBranchMutation.reset();
+          }
+        }}
+        title={t('refs.createBranchTitle')}
+        description={
+          branchAtOid ? t('refs.targetSelected', { oid: branchAtOid.oid.slice(0, 7) }) : ''
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={createBranchMutation.isPending}
+              onClick={() => setBranchAtOid(null)}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={createBranchMutation.isPending || !branchAtOid?.name.trim()}
+              onClick={() => {
+                if (branchAtOid) {
+                  createBranchMutation.mutate({
+                    name: branchAtOid.name.trim(),
+                    targetOid: branchAtOid.oid,
+                  });
+                }
+              }}
+            >
+              {createBranchMutation.isPending ? t('dialog.working') : t('refs.createBranchAction')}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span>{t('refs.branchNameLabel')}</span>
+          <Input
+            autoFocus
+            value={branchAtOid?.name ?? ''}
+            placeholder={t('refs.branchNamePlaceholder')}
+            onChange={(event) => {
+              if (branchAtOid) {
+                setBranchAtOid({ ...branchAtOid, name: event.target.value });
+              }
+            }}
+          />
+        </label>
+        {createBranchMutation.isError ? (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {t(branchErrorKey ?? 'refs.actionError')}
+          </p>
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={tagAtOid !== null}
+        onOpenChange={(open) => {
+          if (!open && !createTagMutation.isPending) {
+            setTagAtOid(null);
+            createTagMutation.reset();
+          }
+        }}
+        title={t('refs.createTagTitle')}
+        description={tagAtOid ? t('refs.targetSelected', { oid: tagAtOid.oid.slice(0, 7) }) : ''}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={createTagMutation.isPending}
+              onClick={() => setTagAtOid(null)}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={createTagMutation.isPending || !tagAtOid?.name.trim()}
+              onClick={() => {
+                if (tagAtOid) {
+                  createTagMutation.mutate({
+                    name: tagAtOid.name.trim(),
+                    targetOid: tagAtOid.oid,
+                    message: tagAtOid.message.trim() ? tagAtOid.message.trim() : null,
+                  });
+                }
+              }}
+            >
+              {createTagMutation.isPending ? t('dialog.working') : t('refs.createTagAction')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>{t('refs.tagNameLabel')}</span>
+            <Input
+              autoFocus
+              value={tagAtOid?.name ?? ''}
+              placeholder={t('refs.tagNamePlaceholder')}
+              onChange={(event) => {
+                if (tagAtOid) {
+                  setTagAtOid({ ...tagAtOid, name: event.target.value });
+                }
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>{t('refs.tagMessageLabel')}</span>
+            <Textarea
+              value={tagAtOid?.message ?? ''}
+              placeholder={t('refs.tagMessagePlaceholder')}
+              onChange={(event) => {
+                if (tagAtOid) {
+                  setTagAtOid({ ...tagAtOid, message: event.target.value });
+                }
+              }}
+            />
+          </label>
+        </div>
+        {createTagMutation.isError ? (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {t(tagErrorKey ?? 'refs.actionError')}
+          </p>
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={resetAtOid !== null}
+        onOpenChange={(open) => {
+          if (!open && !history.busy) {
+            setResetAtOid(null);
+          }
+        }}
+        title={t('history.resetTitle')}
+        description={t('history.resetDescription', { oid: resetAtOid?.oid.slice(0, 7) ?? '' })}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={history.busy}
+              onClick={() => setResetAtOid(null)}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant={resetAtOid?.mode === 'hard' ? 'danger' : 'default'}
+              disabled={history.busy || !resetAtOid}
+              onClick={() => {
+                if (!resetAtOid) {
+                  return;
+                }
+                void history
+                  .runReset({ target: resetAtOid.oid, mode: resetAtOid.mode })
+                  .then(() => setResetAtOid(null))
+                  .catch(() => {
+                    /* error displayed via history.errorKey */
+                  });
+              }}
+            >
+              {history.busy ? t('dialog.working') : t('history.resetConfirm')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span>{t('history.resetModeLabel')}</span>
+            <Select
+              value={resetAtOid?.mode ?? 'mixed'}
+              onChange={(event) => {
+                if (resetAtOid) {
+                  setResetAtOid({ ...resetAtOid, mode: event.target.value as ResetModeDto });
+                }
+              }}
+            >
+              <option value="soft">{t('history.resetSoft')}</option>
+              <option value="mixed">{t('history.resetMixed')}</option>
+              <option value="hard">{t('history.resetHard')}</option>
+            </Select>
+          </label>
+          {resetAtOid?.mode === 'hard' ? (
+            <p
+              role="alert"
+              className="rounded-md bg-diff-deletion-bg px-2.5 py-1.5 text-xs text-diff-deletion-foreground"
+            >
+              {t('history.resetHardWarning')}
+            </p>
+          ) : null}
+          {history.errorKey ? (
+            <p role="alert" className="text-xs text-danger">
+              {t(history.errorKey)}
+            </p>
+          ) : null}
+        </div>
       </Dialog>
 
       <ReflogDialog

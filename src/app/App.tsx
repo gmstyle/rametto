@@ -66,6 +66,27 @@ function AppShell() {
   useFocusRefresh(activeRepository?.repoId ?? null);
 
   useEffect(() => {
+    const onContextMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest('input, textarea, [contenteditable="true"]') !== null
+      ) {
+        return;
+      }
+      if ((window.getSelection()?.toString().trim().length ?? 0) > 0) {
+        return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener('contextmenu', onContextMenu);
+    return () => window.removeEventListener('contextmenu', onContextMenu);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) {
         return;

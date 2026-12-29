@@ -41,6 +41,14 @@ interface CommandPaletteProps {
   onAbortOperation?: () => void;
   /** Optional skip commit in active operation handler. */
   onSkipOperation?: () => void;
+  /** Optional external terminal launcher. */
+  onOpenInTerminal?: () => void;
+  /** Optional external editor launcher. */
+  onOpenInEditor?: () => void;
+  /** Optional file manager launcher. */
+  onRevealInFileManager?: () => void;
+  /** Optional copy repository path action. */
+  onCopyRepoPath?: () => void;
 }
 
 interface PaletteCommand {
@@ -88,6 +96,10 @@ export function CommandPalette({
   onContinueOperation,
   onAbortOperation,
   onSkipOperation,
+  onOpenInTerminal,
+  onOpenInEditor,
+  onRevealInFileManager,
+  onCopyRepoPath,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const preferences = usePreferencesContext();
@@ -155,6 +167,42 @@ export function CommandPalette({
         label: t('palette.commands.openRepository'),
         run: onOpenRepository,
       },
+      ...(onOpenInTerminal
+        ? [
+            {
+              id: 'open-terminal',
+              label: t('palette.commands.openInTerminal'),
+              run: onOpenInTerminal,
+            },
+          ]
+        : []),
+      ...(onOpenInEditor
+        ? [
+            {
+              id: 'open-editor',
+              label: t('palette.commands.openInEditor'),
+              run: onOpenInEditor,
+            },
+          ]
+        : []),
+      ...(onRevealInFileManager
+        ? [
+            {
+              id: 'reveal-file-manager',
+              label: t('palette.commands.revealInFileManager'),
+              run: onRevealInFileManager,
+            },
+          ]
+        : []),
+      ...(onCopyRepoPath
+        ? [
+            {
+              id: 'copy-repo-path',
+              label: t('palette.commands.copyRepoPath'),
+              run: onCopyRepoPath,
+            },
+          ]
+        : []),
       {
         id: 'theme',
         label: t('palette.commands.toggleTheme'),
@@ -175,11 +223,15 @@ export function CommandPalette({
       density,
       onAbortOperation,
       onContinueOperation,
+      onCopyRepoPath,
       onFetch,
+      onOpenInEditor,
+      onOpenInTerminal,
       onOpenReflog,
       onOpenRepository,
       onPull,
       onPush,
+      onRevealInFileManager,
       onSelectChanges,
       onShowShortcuts,
       onSkipOperation,

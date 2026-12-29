@@ -141,7 +141,10 @@
     "deleteTagTitle": "Eliminare il tag?",
     "deleteTagDescription": "Il tag {{name}} verrà eliminato.",
     "deleteTagAction": "Elimina tag",
-    "actionError": "Impossibile completare l'operazione sul riferimento."
+    "actionError": "Impossibile completare l'operazione sul riferimento.",
+    "checkedOut": "Passato a {{name}}.",
+    "createBranchHere": "Crea branch qui…",
+    "createTagHere": "Crea tag qui…"
   },
   "graph": {
     "loading": "Caricamento del grafo dei commit…",
@@ -157,7 +160,10 @@
     "loadMore": "Carica altri commit",
     "loadingMore": "Caricamento…",
     "lane": "Corsia {{lane}}",
-    "byAuthor": "di {{author}}"
+    "byAuthor": "di {{author}}",
+    "scopeLabel": "Ambito cronologia commit",
+    "scopeAll": "Tutti i branch",
+    "scopeHead": "Corrente"
   },
   "fileStatus": {
     "added": "Aggiunto",
@@ -197,7 +203,10 @@
     "conflictNotice": "Questo file contiene conflitti non risolti. Risolvili prima di visualizzare un diff.",
     "diffLoading": "Caricamento del diff…",
     "diffError": "Impossibile caricare il diff.",
-    "fileNotFound": "Questo file non ha un diff sul lato selezionato."
+    "fileNotFound": "Questo file non ha un diff sul lato selezionato.",
+    "copyRelativePath": "Copia percorso relativo",
+    "copyFullPath": "Copia percorso completo",
+    "pathCopied": "Percorso copiato."
   },
   "diff": {
     "loading": "Caricamento del visualizzatore di diff…",
@@ -289,7 +298,11 @@
     "error": "Impossibile aggiornare le modifiche in stage.",
     "discardTitle": "Scartare le modifiche?",
     "discardDescription": "Tutte le modifiche fuori stage a {{path}} andranno perse definitivamente.",
-    "discardConfirm": "Scarta modifiche"
+    "discardConfirm": "Scarta modifiche",
+    "stageAll": "Stage tutto",
+    "unstageAll": "Unstage tutto",
+    "stagedAll": "Tutte le modifiche messe in stage.",
+    "unstagedAll": "Tutte le modifiche rimosse dallo stage."
   },
   "commit": {
     "title": "Commit",
@@ -325,7 +338,17 @@
     "pushAction": "Metti in stash",
     "dropTitle": "Eliminare lo stash?",
     "dropDescription": "Lo stash {{index}} verrà rimosso definitivamente.",
-    "dropConfirm": "Elimina stash"
+    "dropConfirm": "Elimina stash",
+    "applied": "Stash applicato.",
+    "popped": "Stash estratto.",
+    "dropped": "Stash eliminato.",
+    "quickStash": "Stash rapido (includi non tracciati)",
+    "pushWithOptions": "Metti in stash…",
+    "pushed": "Modifiche salvate in stash.",
+    "inspectTitle": "Anteprima stash",
+    "inspectLoading": "Caricamento diff dello stash…",
+    "inspectError": "Impossibile caricare il diff dello stash.",
+    "filesEmpty": "Questo stash non contiene modifiche ai file."
   },
   "palette": {
     "title": "Palette dei comandi",
@@ -343,6 +366,10 @@
       "abortOperation": "Annulla l'operazione in corso",
       "skipOperation": "Salta il commit corrente",
       "openRepository": "Apri repository",
+      "openInTerminal": "Apri nel terminale",
+      "openInEditor": "Apri nell'editor",
+      "revealInFileManager": "Mostra nel file manager",
+      "copyRepoPath": "Copia percorso repository",
       "toggleTheme": "Cambia tema chiaro/scuro",
       "toggleDensity": "Cambia densità comoda/compatta",
       "shortcuts": "Mostra scorciatoie da tastiera"
@@ -571,6 +598,8 @@
     "hideBody": "Nascondi",
     "copySha": "Copia SHA completo",
     "shaCopied": "SHA copiato",
+    "copyCommitMessage": "Copia messaggio del commit",
+    "messageCopied": "Messaggio del commit copiato",
     "moreActions": "Altre azioni",
     "stepResolve": "1. Risolvi conflitti ({{count}})",
     "stepResolved": "1. Conflitti risolti",
@@ -613,5 +642,14 @@
     "managedByPackageManager": "Gli aggiornamenti sono gestiti dal package manager di sistema.",
     "unconfigured": "Nessun feed di aggiornamento firmato configurato per questa build.",
     "error": "Impossibile controllare gli aggiornamenti."
+  },
+  "external": {
+    "openMenu": "Apri repository esternamente",
+    "openInTerminal": "Apri nel terminale",
+    "openInEditor": "Apri nell'editor",
+    "openFile": "Apri nell'editor",
+    "revealInFileManager": "Mostra nel file manager",
+    "copyRepoPath": "Copia percorso repository",
+    "openError": "Impossibile aprire l'applicazione esterna."
   }
 }

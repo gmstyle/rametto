@@ -11,8 +11,9 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::diagnostics::DiagnosticLogger;
 use crate::persistence::{
-    RecentRepository, Session, SessionLoad, Settings, SettingsLoad, load_session, load_settings,
-    save_session, save_settings, session_path as session_file_path, settings_path,
+    PreferencesUpdate, RecentRepository, Session, SessionLoad, Settings, SettingsLoad,
+    load_session, load_settings, save_session, save_settings, session_path as session_file_path,
+    settings_path,
 };
 use crate::watcher::RepositoryWatcher;
 
@@ -432,16 +433,10 @@ impl AppState {
     #[must_use]
     pub fn update_preferences(
         &self,
-        locale: Option<String>,
-        theme: Option<String>,
-        density: Option<String>,
-        palette: Option<String>,
-        check_for_updates: Option<bool>,
+        update: PreferencesUpdate,
     ) -> (Settings, Option<SettingsSnapshot>) {
         let mut inner = self.write_inner();
-        inner
-            .settings
-            .set_preferences(locale, theme, density, palette, check_for_updates);
+        inner.settings.set_preferences(update);
         let snapshot = inner.settings_writable.then(|| SettingsSnapshot {
             path: self.settings_path.clone(),
             settings: inner.settings.clone(),
@@ -482,17 +477,9 @@ impl AppState {
     }
 
     /// Saves updated preferences atomically when writable.
-    pub async fn save_preferences_persisted(
-        &self,
-        locale: Option<String>,
-        theme: Option<String>,
-        density: Option<String>,
-        palette: Option<String>,
-        check_for_updates: Option<bool>,
-    ) -> Settings {
+    pub async fn save_preferences_persisted(&self, update: PreferencesUpdate) -> Settings {
         let _guard = self.settings_write_gate.lock().await;
-        let (settings, snapshot) =
-            self.update_preferences(locale, theme, density, palette, check_for_updates);
+        let (settings, snapshot) = self.update_preferences(update);
         if let Some(snapshot) = snapshot {
             self.write_settings_snapshot(snapshot).await;
         }
@@ -689,13 +676,13 @@ mod tests {
 
         let (state, diagnostic) = AppState::load(settings_file.clone());
         assert!(diagnostic.is_some());
-        let (settings, settings_snapshot) = state.update_preferences(
-            Some("it".to_owned()),
-            Some("dark".to_owned()),
-            None,
-            Some("teal".to_owned()),
-            Some(true),
-        );
+        let (settings, settings_snapshot) = state.update_preferences(PreferencesUpdate {
+            locale: Some("it".to_owned()),
+            theme: Some("dark".to_owned()),
+            palette: Some("teal".to_owned()),
+            check_for_updates: Some(true),
+            ..PreferencesUpdate::default()
+        });
         assert_eq!(settings.locale.as_deref(), Some("it"));
         assert!(settings_snapshot.is_none());
         let (session, session_snapshot) = state.update_session(Session {

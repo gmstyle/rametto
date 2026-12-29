@@ -1,10 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { Textarea } from '@/components/ui/textarea';
 import type {
   ChangeKindDto,
@@ -15,7 +19,17 @@ import type {
 import { BackendCommandError, commandErrorMessageKey, type CommandMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import { commitChanges, discardChanges, loadFullFileDiff, stagePatch } from './api';
+import {
+  commitChanges,
+  discardChanges,
+  loadFullFileDiff,
+  openInEditor,
+  revealInFileManager,
+  stageAll,
+  stagePatch,
+  stashPush,
+  unstageAll,
+} from './api';
 import { ConflictResolver } from './ConflictResolver';
 import { useRepositoryLog, useRepositoryStatus, useWorktreeDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
@@ -26,6 +40,13 @@ const DiffViewer = lazy(() => import('./DiffViewer'));
 interface WorkingTreeChangesProps {
   /** Repository identifier. */
   repoId: string;
+  /** Repository root path used when copying full file paths. */
+  repoRootDisplay?: string;
+}
+
+interface StashDialogState {
+  message: string;
+  includeUntracked: boolean;
 }
 
 type WorktreeGroup = 'staged' | 'unstaged' | 'conflicted';
@@ -122,7 +143,7 @@ function kindClass(kind: WorktreeKind): string {
 }
 
 /** Fork-style two-column Local Changes view with anchored Commit Composer and ConflictResolver. */
-export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
+export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const statusQuery = useRepositoryStatus(repoId);
@@ -130,10 +151,13 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
   const unstagedQuery = useWorktreeDiff(repoId, 'unstaged');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [discardTarget, setDiscardTarget] = useState<WorktreeItem | null>(null);
+  const [stashDialog, setStashDialog] = useState<StashDialogState | null>(null);
+  const [noticeText, setNoticeText] = useState<string | null>(null);
+  const [actionErrorText, setActionErrorText] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState<string | null>(null);
   const [amend, setAmend] = useState(false);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
-  const logQuery = useRepositoryLog(repoId, amend);
+  const logQuery = useRepositoryLog(repoId, amend, 'head');
   const items = useMemo(() => buildItems(statusQuery.data?.entries ?? []), [statusQuery.data]);
   const selectedItem = items.find((item) => item.key === selectedKey) ?? items[0];
   const selectedSide: Exclude<DiffSideDto, 'commit'> | null =
@@ -152,7 +176,48 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
 
   const stageMutation = useMutation({
     mutationFn: (request: Parameters<typeof stagePatch>[1]) => stagePatch(repoId, request),
-    onSuccess: () => invalidateRepositoryScopesFor(queryClient, repoId, ['status']),
+    onSuccess: () => {
+      setActionErrorText(null);
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+  });
+  const stageAllMutation = useMutation({
+    mutationFn: () => stageAll(repoId),
+    onSuccess: () => {
+      setActionErrorText(null);
+      setNoticeText(t('staging.stagedAll'));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(commandErrorMessageKey(error) ?? 'staging.error'));
+    },
+  });
+  const unstageAllMutation = useMutation({
+    mutationFn: () => unstageAll(repoId),
+    onSuccess: () => {
+      setActionErrorText(null);
+      setNoticeText(t('staging.unstagedAll'));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(commandErrorMessageKey(error) ?? 'staging.error'));
+    },
+  });
+  const stashMutation = useMutation({
+    mutationFn: (request: { message: string | null; includeUntracked: boolean }) =>
+      stashPush(repoId, request),
+    onSuccess: () => {
+      setStashDialog(null);
+      setActionErrorText(null);
+      setNoticeText(t('stashes.pushed'));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status', 'head', 'refs', 'stash']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(commandErrorMessageKey(error) ?? 'stashes.error'));
+    },
   });
   const discardMutation = useMutation({
     mutationFn: (item: WorktreeItem) => discardChanges(repoId, item.entry.path),
@@ -281,16 +346,185 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
   };
 
   const canCommit = effectiveMessage.trim().length > 0 && !commitMutation.isPending;
+  const batchBusy =
+    stageMutation.isPending ||
+    stageAllMutation.isPending ||
+    unstageAllMutation.isPending ||
+    stashMutation.isPending;
+
+  const fullPathFor = (relative: string): string => {
+    if (!repoRootDisplay) {
+      return relative;
+    }
+    const base = repoRootDisplay.replace(/\/+$/, '');
+    return `${base}/${relative}`;
+  };
+
+  const buildFileContextMenu = (item: WorktreeItem): MenuEntry[] => {
+    const entries: MenuEntry[] = [];
+    if (item.group === 'unstaged') {
+      entries.push(
+        {
+          kind: 'item',
+          key: 'stage',
+          label: t('staging.stage'),
+          disabled: batchBusy || tokenFor('unstaged', item) === null,
+          onSelect: () => runWholeFile('unstaged', item),
+        },
+        {
+          kind: 'item',
+          key: 'stage-all',
+          label: t('staging.stageAll'),
+          disabled: batchBusy,
+          onSelect: () => stageAllMutation.mutate(),
+        },
+        { kind: 'separator', key: 'sep-stash' },
+        {
+          kind: 'item',
+          key: 'quick-stash',
+          label: t('stashes.quickStash'),
+          disabled: batchBusy,
+          onSelect: () => stashMutation.mutate({ message: null, includeUntracked: true }),
+        },
+        {
+          kind: 'item',
+          key: 'stash-dialog',
+          label: t('stashes.pushWithOptions'),
+          disabled: batchBusy,
+          onSelect: () => {
+            setActionErrorText(null);
+            setStashDialog({ message: '', includeUntracked: item.kind === 'untracked' });
+          },
+        },
+        { kind: 'separator', key: 'sep-open' },
+      );
+    } else if (item.group === 'staged') {
+      entries.push(
+        {
+          kind: 'item',
+          key: 'unstage',
+          label: t('staging.unstage'),
+          disabled: batchBusy || tokenFor('staged', item) === null,
+          onSelect: () => runWholeFile('staged', item),
+        },
+        {
+          kind: 'item',
+          key: 'unstage-all',
+          label: t('staging.unstageAll'),
+          disabled: batchBusy,
+          onSelect: () => unstageAllMutation.mutate(),
+        },
+        { kind: 'separator', key: 'sep-stash' },
+        {
+          kind: 'item',
+          key: 'quick-stash',
+          label: t('stashes.quickStash'),
+          disabled: batchBusy,
+          onSelect: () => stashMutation.mutate({ message: null, includeUntracked: true }),
+        },
+        {
+          kind: 'item',
+          key: 'stash-dialog',
+          label: t('stashes.pushWithOptions'),
+          disabled: batchBusy,
+          onSelect: () => {
+            setActionErrorText(null);
+            setStashDialog({ message: '', includeUntracked: false });
+          },
+        },
+        { kind: 'separator', key: 'sep-open' },
+      );
+    }
+
+    entries.push(
+      {
+        kind: 'item',
+        key: 'open-editor',
+        label: t('external.openFile'),
+        onSelect: () => {
+          void openInEditor(repoId, item.entry.path).catch((error) => {
+            setNoticeText(null);
+            setActionErrorText(t(commandErrorMessageKey(error) ?? 'external.openError'));
+          });
+        },
+      },
+      {
+        kind: 'item',
+        key: 'reveal',
+        label: t('external.revealInFileManager'),
+        onSelect: () => {
+          void revealInFileManager(repoId, item.entry.path).catch((error) => {
+            setNoticeText(null);
+            setActionErrorText(t(commandErrorMessageKey(error) ?? 'external.openError'));
+          });
+        },
+      },
+      {
+        kind: 'item',
+        key: 'copy-rel',
+        label: t('changes.copyRelativePath'),
+        onSelect: () => {
+          void navigator.clipboard?.writeText(item.pathDisplay);
+          setNoticeText(t('changes.pathCopied'));
+        },
+      },
+      {
+        kind: 'item',
+        key: 'copy-full',
+        label: t('changes.copyFullPath'),
+        onSelect: () => {
+          void navigator.clipboard?.writeText(fullPathFor(item.pathDisplay));
+          setNoticeText(t('changes.pathCopied'));
+        },
+      },
+    );
+
+    if (item.group === 'unstaged') {
+      entries.push(
+        { kind: 'separator', key: 'sep-discard' },
+        {
+          kind: 'item',
+          key: 'discard',
+          label: t('staging.discard'),
+          destructive: true,
+          disabled: batchBusy,
+          onSelect: () => {
+            discardMutation.reset();
+            setDiscardTarget(item);
+          },
+        },
+      );
+    }
+
+    return entries;
+  };
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* Left column: scrollable status groups + anchored Commit Composer */}
       <div className="flex w-80 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
         <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-background px-3 py-2">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {t('changes.title')}
-          </p>
-          <StatusSummary repoId={repoId} />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {t('changes.title')}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-[0.6875rem]"
+              disabled={batchBusy || items.length === 0}
+              aria-label={t('stashes.push')}
+              onClick={() => {
+                setActionErrorText(null);
+                setStashDialog({ message: '', includeUntracked: true });
+              }}
+            >
+              <Plus aria-hidden className="size-3" />
+              {t('stashes.pushShort')}
+            </Button>
+          </div>
+          <StatusSummary repoId={repoId} compact />
         </div>
 
         <div className="r-scroll min-h-0 flex-1 overflow-auto p-2">
@@ -315,6 +549,40 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
             </p>
           ) : null}
 
+          {actionErrorText && stashDialog === null ? (
+            <div
+              role="alert"
+              className="mb-2 flex items-center justify-between gap-2 rounded-md bg-diff-deletion-bg px-2 py-1.5 text-xs text-diff-deletion-foreground"
+            >
+              <span className="min-w-0 break-words">{actionErrorText}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                onClick={() => setActionErrorText(null)}
+              >
+                {t('history.dismiss')}
+              </Button>
+            </div>
+          ) : noticeText ? (
+            <div
+              role="status"
+              className="mb-2 flex items-center justify-between gap-2 rounded-md bg-surface-muted px-2 py-1 text-xs text-foreground"
+            >
+              <span className="min-w-0 truncate">{noticeText}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                onClick={() => setNoticeText(null)}
+              >
+                {t('history.dismiss')}
+              </Button>
+            </div>
+          ) : null}
+
           {statusQuery.isSuccess && items.length === 0 ? (
             <p className="p-2 text-xs text-muted-foreground">{t('changes.clean')}</p>
           ) : null}
@@ -329,63 +597,94 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
                 const headingId = `worktree-group-${group}`;
                 return (
                   <section key={group} aria-labelledby={headingId}>
-                    <h3
-                      id={headingId}
-                      className="flex items-center justify-between px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-                    >
-                      <span>{t(groupLabelKeys[group])}</span>
-                      <span className="font-mono tabular-nums">{groupItems.length}</span>
-                    </h3>
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <h3
+                        id={headingId}
+                        className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                      >
+                        <span>{t(groupLabelKeys[group])}</span>
+                        <span className="font-mono tabular-nums">{groupItems.length}</span>
+                      </h3>
+                      {group === 'unstaged' ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 px-1.5 text-[0.6875rem]"
+                          disabled={batchBusy}
+                          onClick={() => stageAllMutation.mutate()}
+                        >
+                          {t('staging.stageAll')}
+                        </Button>
+                      ) : group === 'staged' ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 px-1.5 text-[0.6875rem]"
+                          disabled={batchBusy}
+                          onClick={() => unstageAllMutation.mutate()}
+                        >
+                          {t('staging.unstageAll')}
+                        </Button>
+                      ) : null}
+                    </div>
                     <ul className="mt-1 space-y-0.5">
                       {groupItems.map((item) => {
                         const selected = selectedItem?.key === item.key;
                         return (
-                          <li key={item.key} className="group flex items-center gap-1 rounded-md">
-                            <button
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => setSelectedKey(item.key)}
-                              className={cn(
-                                'flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
-                                selected && 'bg-accent text-accent-foreground',
-                              )}
-                            >
-                              <Badge className={kindClass(item.kind)}>
-                                {t(changeLabelKeys[item.kind])}
-                              </Badge>
-                              <span className="min-w-0 truncate font-mono">{item.pathDisplay}</span>
-                              {item.originalPathDisplay &&
-                              item.originalPathDisplay !== item.pathDisplay ? (
-                                <span className="min-w-0 truncate font-mono text-muted-foreground">
-                                  ← {item.originalPathDisplay}
-                                </span>
-                              ) : null}
-                            </button>
-                            {item.group === 'staged' ? (
-                              <Button
+                          <li
+                            key={item.key}
+                            className="group relative flex items-center rounded-md"
+                          >
+                            <RowContextMenu items={buildFileContextMenu(item)}>
+                              <button
                                 type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-6 px-1.5 text-[0.6875rem] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                                disabled={
-                                  stageMutation.isPending || tokenFor('staged', item) === null
-                                }
-                                aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
-                                onClick={() => runWholeFile('staged', item)}
+                                aria-pressed={selected}
+                                title={item.pathDisplay}
+                                onClick={() => setSelectedKey(item.key)}
+                                className={cn(
+                                  'flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
+                                  selected && 'bg-accent text-accent-foreground',
+                                )}
                               >
-                                {t('staging.unstage')}
-                              </Button>
-                            ) : null}
-                            {item.group === 'unstaged' ? (
-                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                                <Badge className={kindClass(item.kind)}>
+                                  {t(changeLabelKeys[item.kind])}
+                                </Badge>
+                                <span className="min-w-0 truncate font-mono">
+                                  {item.pathDisplay}
+                                </span>
+                                {item.originalPathDisplay &&
+                                item.originalPathDisplay !== item.pathDisplay ? (
+                                  <span className="min-w-0 truncate font-mono text-muted-foreground">
+                                    ← {item.originalPathDisplay}
+                                  </span>
+                                ) : null}
+                              </button>
+                            </RowContextMenu>
+                            {item.group === 'staged' ? (
+                              <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
                                   className="h-6 px-1.5 text-[0.6875rem]"
-                                  disabled={
-                                    stageMutation.isPending || tokenFor('unstaged', item) === null
-                                  }
+                                  disabled={batchBusy || tokenFor('staged', item) === null}
+                                  aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
+                                  onClick={() => runWholeFile('staged', item)}
+                                >
+                                  {t('staging.unstage')}
+                                </Button>
+                              </div>
+                            ) : null}
+                            {item.group === 'unstaged' ? (
+                              <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 px-1.5 text-[0.6875rem]"
+                                  disabled={batchBusy || tokenFor('unstaged', item) === null}
                                   aria-label={t('staging.stageFile', { path: item.pathDisplay })}
                                   onClick={() => runWholeFile('unstaged', item)}
                                 >
@@ -396,7 +695,7 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
                                   variant="ghost"
                                   size="sm"
                                   className="h-6 px-1.5 text-[0.6875rem] text-danger"
-                                  disabled={stageMutation.isPending}
+                                  disabled={batchBusy}
                                   aria-label={t('staging.discardFile', { path: item.pathDisplay })}
                                   onClick={() => {
                                     discardMutation.reset();
@@ -547,6 +846,81 @@ export function WorkingTreeChanges({ repoId }: WorkingTreeChangesProps) {
           <p className="text-sm text-muted-foreground">{t('changes.clean')}</p>
         ) : null}
       </div>
+
+      <Dialog
+        open={stashDialog !== null}
+        onOpenChange={(open) => {
+          if (!open && !stashMutation.isPending) {
+            setStashDialog(null);
+            setActionErrorText(null);
+          }
+        }}
+        title={t('stashes.pushTitle')}
+        description={t('stashes.pushDescription')}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={stashMutation.isPending}
+              onClick={() => {
+                setStashDialog(null);
+                setActionErrorText(null);
+              }}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={stashMutation.isPending}
+              onClick={() => {
+                if (!stashDialog) {
+                  return;
+                }
+                stashMutation.mutate({
+                  message: stashDialog.message.trim() ? stashDialog.message.trim() : null,
+                  includeUntracked: stashDialog.includeUntracked,
+                });
+              }}
+            >
+              {stashMutation.isPending ? t('dialog.working') : t('stashes.pushAction')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>{t('stashes.messageLabel')}</span>
+            <Input
+              autoFocus
+              value={stashDialog?.message ?? ''}
+              placeholder={t('stashes.messagePlaceholder')}
+              onChange={(event) => {
+                if (stashDialog) {
+                  setStashDialog({ ...stashDialog, message: event.target.value });
+                }
+              }}
+            />
+          </label>
+          <label className="inline-flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={stashDialog?.includeUntracked ?? false}
+              onChange={(event) => {
+                if (stashDialog) {
+                  setStashDialog({ ...stashDialog, includeUntracked: event.target.checked });
+                }
+              }}
+            />
+            {t('stashes.includeUntracked')}
+          </label>
+        </div>
+        {actionErrorText ? (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {actionErrorText}
+          </p>
+        ) : null}
+      </Dialog>
 
       <ConfirmDialog
         open={discardTarget !== null}

@@ -141,7 +141,10 @@
     "deleteTagTitle": "Delete tag?",
     "deleteTagDescription": "Tag {{name}} will be deleted.",
     "deleteTagAction": "Delete tag",
-    "actionError": "Unable to complete the reference action."
+    "actionError": "Unable to complete the reference action.",
+    "checkedOut": "Switched to {{name}}.",
+    "createBranchHere": "Create branch here…",
+    "createTagHere": "Create tag here…"
   },
   "graph": {
     "loading": "Loading commit graph…",
@@ -157,7 +160,10 @@
     "loadMore": "Load more commits",
     "loadingMore": "Loading more…",
     "lane": "Lane {{lane}}",
-    "byAuthor": "by {{author}}"
+    "byAuthor": "by {{author}}",
+    "scopeLabel": "Commit history scope",
+    "scopeAll": "All branches",
+    "scopeHead": "Current"
   },
   "fileStatus": {
     "added": "Added",
@@ -197,7 +203,10 @@
     "conflictNotice": "This file has unresolved conflicts. Resolve them before viewing a diff.",
     "diffLoading": "Loading diff…",
     "diffError": "Unable to load the diff.",
-    "fileNotFound": "This file has no diff on the selected side."
+    "fileNotFound": "This file has no diff on the selected side.",
+    "copyRelativePath": "Copy relative path",
+    "copyFullPath": "Copy full path",
+    "pathCopied": "Path copied."
   },
   "diff": {
     "loading": "Loading diff viewer…",
@@ -289,7 +298,11 @@
     "error": "Unable to update the staged changes.",
     "discardTitle": "Discard changes?",
     "discardDescription": "All unstaged changes to {{path}} will be permanently lost.",
-    "discardConfirm": "Discard changes"
+    "discardConfirm": "Discard changes",
+    "stageAll": "Stage all",
+    "unstageAll": "Unstage all",
+    "stagedAll": "All changes staged.",
+    "unstagedAll": "All changes unstaged."
   },
   "commit": {
     "title": "Commit",
@@ -325,7 +338,17 @@
     "pushAction": "Stash changes",
     "dropTitle": "Drop stash?",
     "dropDescription": "Stash {{index}} will be permanently removed.",
-    "dropConfirm": "Drop stash"
+    "dropConfirm": "Drop stash",
+    "applied": "Stash applied.",
+    "popped": "Stash popped.",
+    "dropped": "Stash dropped.",
+    "quickStash": "Quick stash (include untracked)",
+    "pushWithOptions": "Stash changes…",
+    "pushed": "Changes stashed.",
+    "inspectTitle": "Stash preview",
+    "inspectLoading": "Loading stash diff…",
+    "inspectError": "Unable to load stash diff.",
+    "filesEmpty": "This stash has no file changes."
   },
   "palette": {
     "title": "Command palette",
@@ -343,6 +366,10 @@
       "abortOperation": "Abort in-progress operation",
       "skipOperation": "Skip current commit",
       "openRepository": "Open repository",
+      "openInTerminal": "Open in terminal",
+      "openInEditor": "Open in editor",
+      "revealInFileManager": "Reveal in file manager",
+      "copyRepoPath": "Copy repository path",
       "toggleTheme": "Toggle light/dark theme",
       "toggleDensity": "Toggle comfortable/compact density",
       "shortcuts": "Show keyboard shortcuts"
@@ -571,6 +598,8 @@
     "hideBody": "Hide",
     "copySha": "Copy full SHA",
     "shaCopied": "SHA copied",
+    "copyCommitMessage": "Copy commit message",
+    "messageCopied": "Commit message copied",
     "moreActions": "More actions",
     "stepResolve": "1. Resolve conflicts ({{count}})",
     "stepResolved": "1. Conflicts resolved",
@@ -613,5 +642,14 @@
     "managedByPackageManager": "Updates are managed by your system package manager.",
     "unconfigured": "No signed update feed is configured for this build.",
     "error": "Unable to check for updates."
+  },
+  "external": {
+    "openMenu": "Open repository externally",
+    "openInTerminal": "Open in terminal",
+    "openInEditor": "Open in editor",
+    "openFile": "Open in editor",
+    "revealInFileManager": "Reveal in file manager",
+    "copyRepoPath": "Copy repository path",
+    "openError": "Unable to open external application."
   }
 }

@@ -585,6 +585,7 @@ fn log_paginates_with_stable_cursor_and_lanes() {
     let query = rametto_core::LogQuery {
         cursor: rametto_core::LogCursor::start(),
         limit: 2,
+        scope: rametto_core::LogScope::All,
     };
     let page1 = assert_same("log page 1", |engine| engine.log(&fixture.path, &query));
     assert_eq!(page1.commits.len(), 2);
@@ -592,6 +593,7 @@ fn log_paginates_with_stable_cursor_and_lanes() {
     let query2 = rametto_core::LogQuery {
         cursor: cursor.clone(),
         limit: 2,
+        scope: rametto_core::LogScope::All,
     };
     let page2 = assert_same("log page 2", |engine| engine.log(&fixture.path, &query2));
     assert_eq!(page2.commits.len(), 2);
@@ -614,11 +616,21 @@ fn log_paginates_with_stable_cursor_and_lanes() {
 
     let service = RepositoryService::new();
     let service_page = service
-        .log(&fixture.path, Some(&cursor.encode()), Some(2))
+        .log(
+            &fixture.path,
+            Some(&cursor.encode()),
+            Some(2),
+            rametto_core::LogScope::All,
+        )
         .expect("service log");
     assert_eq!(service_page.commits, page2.commits);
     let invalid = service
-        .log(&fixture.path, Some("not-a-cursor"), Some(2))
+        .log(
+            &fixture.path,
+            Some("not-a-cursor"),
+            Some(2),
+            rametto_core::LogScope::All,
+        )
         .expect_err("invalid cursor");
     assert!(matches!(invalid, EngineError::InvalidCursor(_)));
 }

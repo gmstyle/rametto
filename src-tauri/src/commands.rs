@@ -15,17 +15,19 @@ use crate::{
         CommitDiffDto, CommitLogPageDto, CommitRequestDto, CommitSummaryDto, ConflictFileDto,
         CreateBranchDto, CreateTagDto, DensityDto, DiagnosticsSummaryDto, DiffSideDto,
         EngineAvailabilityDto, EngineStatusDto, FetchRequestDto, FileDiffDto,
-        HistoryOperationResultDto, MergeRequestDto, PatchRequestDto, PullRequestDto,
-        PushRequestDto, RawPathDto, RebaseRequestDto, RecentRepositoryDto, ReflogEntryDto,
-        RemoteDto, RenameBranchDto, RenameRemoteDto, RepoChangeOrigin, RepoChangeScope,
-        RepoChangedEvent, RepositoryDto, RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto,
-        ResetRequestDto, ResolveConflictRequestDto, RevertRequestDto, SearchPageDto, SessionDto,
-        SessionTabDto, SetRemoteUrlDto, SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto,
-        SyncProgressDto, SyncSummaryDto, ThemePreferenceDto, UiLocaleDto, UpdateStatusDto,
-        WorktreeDiffDto,
+        HistoryOperationResultDto, InspectorLayoutDto, LogScopeDto, MergeRequestDto,
+        PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto, RebaseRequestDto,
+        RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto, RenameRemoteDto,
+        RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto,
+        RepositoryStateDto, RepositoryStatusDto, ResetRequestDto, ResolveConflictRequestDto,
+        RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto, SetRemoteUrlDto,
+        SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto, SyncProgressDto, SyncSummaryDto,
+        ThemePreferenceDto, UiLocaleDto, UpdateStatusDto, WorktreeDiffDto,
     },
     error::CommandError,
-    persistence::{RecentRepository, SESSION_SCHEMA_VERSION, Session, SessionTab, Settings},
+    persistence::{
+        PreferencesUpdate, RecentRepository, SESSION_SCHEMA_VERSION, Session, SessionTab, Settings,
+    },
     state::{AppState, OpenRepository},
     watcher::start_repository_watcher,
 };
@@ -186,6 +188,50 @@ pub async fn stage_patch(
         "stage patch",
         vec![RepoChangeScope::Status],
         move |service, root| service.stage_patch(&root, &request),
+    )
+    .await
+}
+
+/// Stages all non-conflicted unstaged and untracked working-tree paths.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when the index cannot be updated.
+#[tauri::command]
+pub async fn stage_all(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stage all",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.stage_all(&root),
+    )
+    .await
+}
+
+/// Unstages all non-conflicted staged paths back to `HEAD`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when the index cannot be updated.
+#[tauri::command]
+pub async fn unstage_all(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "unstage all",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.unstage_all(&root),
     )
     .await
 }
@@ -414,6 +460,86 @@ pub async fn stash_list(
     Ok(entries.into_iter().map(StashEntryDto::from).collect())
 }
 
+/// Reads the commit metadata and per-file diff for a stash entry.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found` or an engine error when
+/// the stash diff cannot be read.
+#[tauri::command]
+pub async fn stash_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    index: u32,
+) -> Result<CommitDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let limits = DiffLimits::default();
+    let diff = run_blocking("stash diff", move || {
+        service.stash_diff(&root, index, &limits)
+    })
+    .await?;
+    Ok(CommitDiffDto::from(diff))
+}
+
+/// Opens the repository root in the first available terminal emulator.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path` or `invalid_operation` when no
+/// terminal emulator can be launched.
+#[tauri::command]
+pub async fn open_in_terminal(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    run_blocking("open in terminal", move || {
+        crate::external::open_in_terminal(&root)
+    })
+    .await
+}
+
+/// Opens the repository root or a relative file inside it in an external editor.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path` or `invalid_operation` when the
+/// editor cannot be launched.
+#[tauri::command]
+pub async fn open_in_editor(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: Option<RawPathDto>,
+) -> Result<(), CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let decoded = path.map(|raw| raw.decode()).transpose()?;
+    run_blocking("open in editor", move || {
+        crate::external::open_in_editor(&root, decoded.as_ref())
+    })
+    .await
+}
+
+/// Reveals the repository root or a file's parent directory in the file manager.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path` or `invalid_operation` when the
+/// file manager cannot be launched.
+#[tauri::command]
+pub async fn reveal_in_file_manager(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: Option<RawPathDto>,
+) -> Result<(), CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let decoded = path.map(|raw| raw.decode()).transpose()?;
+    run_blocking("reveal in file manager", move || {
+        crate::external::reveal_in_file_manager(&root, decoded.as_ref())
+    })
+    .await
+}
+
 /// Pushes working-tree changes to the stash stack.
 ///
 /// # Errors
@@ -456,15 +582,27 @@ pub async fn stash_apply(
     repo_id: String,
     index: u32,
 ) -> Result<(), CommandError> {
-    run_mutation(
+    let result = run_mutation(
         &state,
         &app,
-        repo_id,
+        repo_id.clone(),
         "stash apply",
-        vec![RepoChangeScope::Status],
+        vec![RepoChangeScope::Status, RepoChangeScope::Stash],
         move |service, root| service.stash_apply(&root, index),
     )
-    .await
+    .await;
+    if matches!(&result, Err(err) if err.code == crate::error::CommandErrorCode::UnresolvedConflicts)
+    {
+        emit_changed(
+            &app,
+            &RepoChangedEvent {
+                repo_id,
+                scopes: vec![RepoChangeScope::Status, RepoChangeScope::Stash],
+                origin: RepoChangeOrigin::Operation,
+            },
+        );
+    }
+    result
 }
 
 /// Applies and removes a stash entry.
@@ -480,10 +618,10 @@ pub async fn stash_pop(
     repo_id: String,
     index: u32,
 ) -> Result<(), CommandError> {
-    run_mutation(
+    let result = run_mutation(
         &state,
         &app,
-        repo_id,
+        repo_id.clone(),
         "stash pop",
         vec![
             RepoChangeScope::Status,
@@ -493,7 +631,19 @@ pub async fn stash_pop(
         ],
         move |service, root| service.stash_pop(&root, index),
     )
-    .await
+    .await;
+    if matches!(&result, Err(err) if err.code == crate::error::CommandErrorCode::UnresolvedConflicts)
+    {
+        emit_changed(
+            &app,
+            &RepoChangedEvent {
+                repo_id,
+                scopes: vec![RepoChangeScope::Status, RepoChangeScope::Stash],
+                origin: RepoChangeOrigin::Operation,
+            },
+        );
+    }
+    result
 }
 
 /// Drops a stash entry from the stack.
@@ -1148,7 +1298,18 @@ pub async fn save_app_settings(
     let density = settings.density.map(|value| value.as_str().to_owned());
     let palette = settings.palette.map(|value| value.as_str().to_owned());
     let updated = state
-        .save_preferences_persisted(locale, theme, density, palette, settings.check_for_updates)
+        .save_preferences_persisted(PreferencesUpdate {
+            locale,
+            theme,
+            density,
+            palette,
+            check_for_updates: settings.check_for_updates,
+            inspector_layout: settings
+                .inspector_layout
+                .map(|value| value.as_str().to_owned()),
+            sidebar_width: settings.sidebar_width,
+            graph_split_pct: settings.graph_split_pct,
+        })
         .await;
     Ok(app_settings_dto(&updated))
 }
@@ -1331,11 +1492,13 @@ pub async fn repository_log(
     repo_id: String,
     cursor: Option<String>,
     limit: Option<u32>,
+    scope: Option<LogScopeDto>,
 ) -> Result<CommitLogPageDto, CommandError> {
     let root = open_repository_root(&state, &repo_id)?;
     let service = state.service();
+    let log_scope = scope.map_or(rametto_core::LogScope::All, Into::into);
     let page = run_blocking("repository log", move || {
-        service.log(&root, cursor.as_deref(), limit)
+        service.log(&root, cursor.as_deref(), limit, log_scope)
     })
     .await?;
     Ok(CommitLogPageDto::from(page))
@@ -1503,6 +1666,12 @@ fn app_settings_dto(settings: &Settings) -> AppSettingsDto {
         density: settings.density.as_deref().and_then(DensityDto::parse),
         palette: settings.palette.as_deref().and_then(ColorPaletteDto::parse),
         check_for_updates: settings.check_for_updates,
+        inspector_layout: settings
+            .inspector_layout
+            .as_deref()
+            .and_then(InspectorLayoutDto::parse),
+        sidebar_width: settings.sidebar_width,
+        graph_split_pct: settings.graph_split_pct,
     }
 }
 

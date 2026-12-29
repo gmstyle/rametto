@@ -467,6 +467,26 @@ pub struct LogRowDto {
     pub graph: GraphGeometryDto,
 }
 
+/// Which refs seed a paginated commit log walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LogScopeDto {
+    /// Walk commits reachable from all local branches, remote branches, tags and `HEAD`.
+    #[default]
+    All,
+    /// Walk only commits reachable from the current `HEAD`.
+    Head,
+}
+
+impl From<LogScopeDto> for rametto_core::LogScope {
+    fn from(scope: LogScopeDto) -> Self {
+        match scope {
+            LogScopeDto::All => Self::All,
+            LogScopeDto::Head => Self::Head,
+        }
+    }
+}
+
 /// Paginated commit log response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1353,6 +1373,37 @@ impl ColorPaletteDto {
     }
 }
 
+/// Preferred commit inspector orientation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum InspectorLayoutDto {
+    /// Inspector below the commit graph.
+    Bottom,
+    /// Inspector to the right of the commit graph.
+    Right,
+}
+
+impl InspectorLayoutDto {
+    /// Canonical persisted identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bottom => "bottom",
+            Self::Right => "right",
+        }
+    }
+
+    /// Parses a persisted identifier.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "bottom" => Some(Self::Bottom),
+            "right" => Some(Self::Right),
+            _ => None,
+        }
+    }
+}
+
 /// Non-secret UI preferences exposed over IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1369,6 +1420,15 @@ pub struct AppSettingsDto {
     /// Opt-in automatic update check preference (defaults to `false`).
     #[serde(default)]
     pub check_for_updates: Option<bool>,
+    /// Preferred commit inspector layout (`bottom` or `right`).
+    #[serde(default)]
+    pub inspector_layout: Option<InspectorLayoutDto>,
+    /// Preferred left sidebar width in pixels (`176..=380`).
+    #[serde(default)]
+    pub sidebar_width: Option<u32>,
+    /// Preferred graph pane percentage (`24..=78`).
+    #[serde(default)]
+    pub graph_split_pct: Option<u32>,
 }
 
 /// Severity level for a local diagnostic log entry.
@@ -2162,6 +2222,9 @@ mod tests {
             density: Some(DensityDto::Compact),
             palette: Some(ColorPaletteDto::Cobalt),
             check_for_updates: Some(true),
+            inspector_layout: Some(InspectorLayoutDto::Right),
+            sidebar_width: Some(260),
+            graph_split_pct: Some(55),
         };
         let json = serde_json::to_value(&settings).expect("serialize");
         assert_eq!(json["locale"], "it");
@@ -2169,6 +2232,9 @@ mod tests {
         assert_eq!(json["density"], "compact");
         assert_eq!(json["palette"], "cobalt");
         assert_eq!(json["checkForUpdates"], true);
+        assert_eq!(json["inspectorLayout"], "right");
+        assert_eq!(json["sidebarWidth"], 260);
+        assert_eq!(json["graphSplitPct"], 55);
         assert_eq!(UiLocaleDto::parse("it"), Some(UiLocaleDto::It));
         assert_eq!(UiLocaleDto::parse("es"), Some(UiLocaleDto::Es));
         assert_eq!(UiLocaleDto::parse("fr"), Some(UiLocaleDto::Fr));

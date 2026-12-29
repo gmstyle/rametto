@@ -133,6 +133,7 @@ fn collect_pages(engine: &dyn GitEngine, path: &Path, pages: usize) -> Vec<Strin
                 &LogQuery {
                     cursor: cursor.clone(),
                     limit: 100,
+                    scope: rametto_core::LogScope::All,
                 },
             )
             .expect("log page");

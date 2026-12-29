@@ -6,6 +6,7 @@ import {
   type CherryPickRequestDto_Deserialize,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
+  type LogScopeDto,
   type CommitRequestDto,
   type CommitSummaryDto,
   type CommandError,
@@ -92,8 +93,9 @@ export function fetchRepositoryLog(
   repoId: string,
   cursor: string | null,
   limit = 50,
+  scope: LogScopeDto = 'all',
 ): Promise<CommitLogPageDto_Serialize> {
-  return unwrapCommand(commands.repositoryLog(repoId, cursor, limit));
+  return unwrapCommand(commands.repositoryLog(repoId, cursor, limit, scope));
 }
 
 /** Fetches commit metadata and per-file diffs against the first parent. */
@@ -140,6 +142,16 @@ export async function stagePatch(
   request: PatchRequestDto_Deserialize,
 ): Promise<void> {
   await unwrapCommand(commands.stagePatch(repoId, request));
+}
+
+/** Stages all non-conflicted unstaged and untracked paths. */
+export async function stageAll(repoId: string): Promise<void> {
+  await unwrapCommand(commands.stageAll(repoId));
+}
+
+/** Unstages all non-conflicted staged paths back to HEAD. */
+export async function unstageAll(repoId: string): Promise<void> {
+  await unwrapCommand(commands.unstageAll(repoId));
 }
 
 /** Discards unstaged changes for a path or removes an untracked file. */
@@ -191,6 +203,26 @@ export async function deleteTag(repoId: string, name: string): Promise<void> {
 /** Fetches the stash stack for a repository. */
 export function fetchStashes(repoId: string): Promise<StashEntryDto[]> {
   return unwrapCommand(commands.stashList(repoId));
+}
+
+/** Fetches commit metadata and per-file diff for a stash entry. */
+export function fetchStashDiff(repoId: string, index: number): Promise<CommitDiffDto_Serialize> {
+  return unwrapCommand(commands.stashDiff(repoId, index));
+}
+
+/** Opens the repository root in a terminal emulator. */
+export async function openInTerminal(repoId: string): Promise<void> {
+  await unwrapCommand(commands.openInTerminal(repoId));
+}
+
+/** Opens the repository root or a relative file in an external editor. */
+export async function openInEditor(repoId: string, path?: RawPathDto): Promise<void> {
+  await unwrapCommand(commands.openInEditor(repoId, path ?? null));
+}
+
+/** Reveals the repository root or a file's parent directory in the file manager. */
+export async function revealInFileManager(repoId: string, path?: RawPathDto): Promise<void> {
+  await unwrapCommand(commands.revealInFileManager(repoId, path ?? null));
 }
 
 /** Pushes working-tree changes to the stash stack. */

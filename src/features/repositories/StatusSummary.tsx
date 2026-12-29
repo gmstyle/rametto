@@ -7,10 +7,12 @@ import { useRepositoryStatus } from './queries';
 interface StatusSummaryProps {
   /** Repository identifier. */
   repoId: string;
+  /** Renders a slim single-row counter strip instead of the full card grid. */
+  compact?: boolean;
 }
 
 /** Working-tree staged, unstaged, untracked and conflicted counts. */
-export function StatusSummary({ repoId }: StatusSummaryProps) {
+export function StatusSummary({ repoId, compact = false }: StatusSummaryProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryStatus(repoId);
   const errorKey = commandErrorMessageKey(error);
@@ -21,6 +23,51 @@ export function StatusSummary({ repoId }: StatusSummaryProps) {
     summary.unstaged === 0 &&
     summary.untracked === 0 &&
     summary.conflicted === 0;
+
+  if (compact) {
+    return (
+      <section aria-label={t('status.title')} className="text-xs">
+        {isPending ? (
+          <p role="status" className="text-muted-foreground">
+            {t('status.loading')}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-danger">
+            {t(errorKey ?? 'status.error')}
+          </p>
+        ) : null}
+
+        {clean ? (
+          <p className="inline-flex items-center gap-1.5 rounded-md bg-diff-addition-bg px-2 py-0.5 font-medium text-diff-addition-foreground">
+            {t('status.clean')}
+          </p>
+        ) : summary ? (
+          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-muted-foreground">
+              <span>{t('status.staged')}</span>
+              <span className="font-mono font-semibold text-foreground">{summary.staged}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-muted-foreground">
+              <span>{t('status.unstaged')}</span>
+              <span className="font-mono font-semibold text-foreground">{summary.unstaged}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-muted-foreground">
+              <span>{t('status.untracked')}</span>
+              <span className="font-mono font-semibold text-foreground">{summary.untracked}</span>
+            </span>
+            {summary.conflicted > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded bg-diff-deletion-bg px-1.5 py-0.5 font-medium text-diff-deletion-foreground">
+                <span>{t('status.conflicted')}</span>
+                <span className="font-mono font-semibold">{summary.conflicted}</span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <section

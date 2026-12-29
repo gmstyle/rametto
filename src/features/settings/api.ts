@@ -4,6 +4,7 @@ import {
   type AppSettingsDto_Serialize,
   type ColorPaletteDto,
   type DensityDto,
+  type InspectorLayoutDto,
   type ThemePreferenceDto,
   type UiLocaleDto,
 } from '@/lib/bindings';
@@ -16,6 +17,9 @@ export interface Preferences {
   density: DensityDto | null;
   palette: ColorPaletteDto | null;
   checkForUpdates: boolean | null;
+  inspectorLayout: InspectorLayoutDto | null;
+  sidebarWidth: number | null;
+  graphSplitPct: number | null;
 }
 
 /** Defaults used before settings are loaded or when loading fails. */
@@ -25,6 +29,9 @@ export const defaultPreferences: Preferences = {
   density: null,
   palette: null,
   checkForUpdates: null,
+  inspectorLayout: null,
+  sidebarWidth: null,
+  graphSplitPct: null,
 };
 
 /** Loads persisted UI preferences. */
@@ -44,6 +51,9 @@ export async function persistAppSettings(preferences: Preferences): Promise<Pref
     density: preferences.density,
     palette: preferences.palette,
     checkForUpdates: preferences.checkForUpdates,
+    inspectorLayout: preferences.inspectorLayout,
+    sidebarWidth: preferences.sidebarWidth,
+    graphSplitPct: preferences.graphSplitPct,
   };
   const result = await commands.saveAppSettings(payload);
   if (result.status === 'error') {
@@ -59,5 +69,8 @@ function toPreferences(settings: AppSettingsDto_Serialize): Preferences {
     density: settings.density,
     palette: settings.palette ?? null,
     checkForUpdates: settings.checkForUpdates ?? null,
+    inspectorLayout: settings.inspectorLayout ?? null,
+    sidebarWidth: settings.sidebarWidth ?? null,
+    graphSplitPct: settings.graphSplitPct ?? null,
   };
 }

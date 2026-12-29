@@ -5,13 +5,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
+import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { Select } from '@/components/ui/select';
 import type { FileChangeKindDto, FileDiffDto_Serialize, ResetModeDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import { loadFullFileDiff } from './api';
+import { loadFullFileDiff, openInEditor, revealInFileManager } from './api';
 import { useCommitDiff } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
 
@@ -22,6 +22,8 @@ interface CommitDetailProps {
   repoId: string;
   /** Commit to inspect. */
   oid: string;
+  /** Repository root path used when copying full file paths. */
+  repoRootDisplay?: string;
   /** Selects another commit, for example a parent. */
   onSelectCommit: (oid: string) => void;
   /** Optional history controller enabling cherry-pick, revert, and reset actions. */
@@ -90,7 +92,13 @@ function fileStats(file: FileDiffDto_Serialize): { added: number; deleted: numbe
 }
 
 /** Editorial commit inspector with Flat/Tree changed-file list, +/- stats and DiffViewer. */
-export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDetailProps) {
+export function CommitDetail({
+  repoId,
+  oid,
+  repoRootDisplay,
+  onSelectCommit,
+  history,
+}: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
   const [fileSelection, setFileSelection] = useState<{ oid: string; key: string } | null>(null);
@@ -220,41 +228,81 @@ export function CommitDetail({ repoId, oid, onSelectCommit, history }: CommitDet
     const { added, deleted } = fileStats(file);
     const total = Math.max(1, added + deleted);
     const addPct = Math.round((added / total) * 100);
+    const fullPath = repoRootDisplay
+      ? `${repoRootDisplay.replace(/\/+$/, '')}/${file.path.display}`
+      : file.path.display;
+    const fileMenu: MenuEntry[] = [
+      {
+        kind: 'item',
+        key: 'open-editor',
+        label: t('external.openFile'),
+        onSelect: () => {
+          void openInEditor(repoId, file.path).catch(() => undefined);
+        },
+      },
+      {
+        kind: 'item',
+        key: 'reveal',
+        label: t('external.revealInFileManager'),
+        onSelect: () => {
+          void revealInFileManager(repoId, file.path).catch(() => undefined);
+        },
+      },
+      { kind: 'separator', key: 'sep' },
+      {
+        kind: 'item',
+        key: 'copy-rel',
+        label: t('changes.copyRelativePath'),
+        onSelect: () => {
+          void navigator.clipboard?.writeText(file.path.display);
+        },
+      },
+      {
+        kind: 'item',
+        key: 'copy-full',
+        label: t('changes.copyFullPath'),
+        onSelect: () => {
+          void navigator.clipboard?.writeText(fullPath);
+        },
+      },
+    ];
     return (
-      <button
-        key={file.path.bytesBase64}
-        type="button"
-        aria-pressed={selected}
-        onClick={() => setFileSelection({ oid, key: file.path.bytesBase64 })}
-        className={cn(
-          'flex w-full items-center justify-between gap-2 border-b border-border/50 py-1.5 pr-2 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
-          indented ? 'pl-5' : 'pl-2.5',
-          selected && 'bg-accent text-accent-foreground',
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            aria-label={t(`fileStatus.${file.status}`)}
-            className={cn('w-3 shrink-0 font-mono font-bold', statusLetterClass(file.status))}
-          >
-            {statusLetter(file.status)}
-          </span>
-          <span className="min-w-0 truncate font-mono">{label}</span>
-        </span>
-        {added > 0 || deleted > 0 ? (
-          <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-            {added > 0 ? <span className="font-mono text-success">+{added}</span> : null}
-            {deleted > 0 ? <span className="font-mono text-danger">-{deleted}</span> : null}
+      <RowContextMenu key={file.path.bytesBase64} items={fileMenu}>
+        <button
+          type="button"
+          aria-pressed={selected}
+          title={file.path.display}
+          onClick={() => setFileSelection({ oid, key: file.path.bytesBase64 })}
+          className={cn(
+            'flex w-full items-center justify-between gap-2 border-b border-border/50 py-1.5 pr-2 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
+            indented ? 'pl-5' : 'pl-2.5',
+            selected && 'bg-accent text-accent-foreground',
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
             <span
-              aria-hidden
-              className="hidden h-1 w-6 overflow-hidden rounded-full bg-surface-muted xl:inline-flex"
+              aria-label={t(`fileStatus.${file.status}`)}
+              className={cn('w-3 shrink-0 font-mono font-bold', statusLetterClass(file.status))}
             >
-              <span className="bg-success" style={{ width: `${String(addPct)}%` }} />
-              <span className="bg-danger" style={{ width: `${String(100 - addPct)}%` }} />
+              {statusLetter(file.status)}
             </span>
+            <span className="min-w-0 truncate font-mono">{label}</span>
           </span>
-        ) : null}
-      </button>
+          {added > 0 || deleted > 0 ? (
+            <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+              {added > 0 ? <span className="font-mono text-success">+{added}</span> : null}
+              {deleted > 0 ? <span className="font-mono text-danger">-{deleted}</span> : null}
+              <span
+                aria-hidden
+                className="hidden h-1 w-6 overflow-hidden rounded-full bg-surface-muted xl:inline-flex"
+              >
+                <span className="bg-success" style={{ width: `${String(addPct)}%` }} />
+                <span className="bg-danger" style={{ width: `${String(100 - addPct)}%` }} />
+              </span>
+            </span>
+          ) : null}
+        </button>
+      </RowContextMenu>
     );
   };
 

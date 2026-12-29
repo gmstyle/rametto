@@ -308,6 +308,18 @@ pub trait GitEngine: Send + Sync {
         path: &RawPath,
         old_path: Option<&RawPath>,
     ) -> Result<(), EngineError>;
+    /// Stages all non-conflicted unstaged and untracked working-tree paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn stage_all(&self, repository: &Path) -> Result<(), EngineError>;
+    /// Unstages all non-conflicted staged paths back to `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn unstage_all(&self, repository: &Path) -> Result<(), EngineError>;
     /// Discards unstaged changes for a path, or removes an untracked file.
     ///
     /// # Errors
@@ -424,6 +436,19 @@ pub trait GitEngine: Send + Sync {
     ///
     /// Returns an engine error when the stash cannot be dropped.
     fn stash_drop(&self, repository: &Path, index: u32) -> Result<(), EngineError>;
+    /// Reads the commit metadata and per-file diff for a stash entry,
+    /// including untracked files when present in the stash's third parent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::ReferenceNotFound`] when the stash index does not
+    /// exist or an engine error when the diff cannot be read.
+    fn stash_diff(
+        &self,
+        repository: &Path,
+        index: u32,
+        limits: &DiffLimits,
+    ) -> Result<CommitDiff, EngineError>;
     /// Lists configured Git remotes sorted by name.
     ///
     /// # Errors

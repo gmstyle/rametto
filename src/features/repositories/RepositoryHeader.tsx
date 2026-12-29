@@ -1,10 +1,13 @@
-import { History, Search, X } from 'lucide-react';
+import { ExternalLink, History, Search, X } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
+import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import type { RepositoryDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
+import { openInEditor, openInTerminal, revealInFileManager } from './api';
 import { useRepositoryState } from './queries';
 import { SyncToolbar } from './SyncToolbar';
 import type { SyncOperationsController } from './use-sync-operations';
@@ -32,7 +35,53 @@ export function RepositoryHeader({
 }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
+  const [externalError, setExternalError] = useState<string | null>(null);
   const errorKey = commandErrorMessageKey(error);
+
+  const openMenuItems: MenuEntry[] = [
+    {
+      kind: 'item',
+      key: 'terminal',
+      label: t('external.openInTerminal'),
+      onSelect: () => {
+        setExternalError(null);
+        void openInTerminal(repository.repoId).catch((err) => {
+          setExternalError(t(commandErrorMessageKey(err) ?? 'external.openError'));
+        });
+      },
+    },
+    {
+      kind: 'item',
+      key: 'editor',
+      label: t('external.openInEditor'),
+      onSelect: () => {
+        setExternalError(null);
+        void openInEditor(repository.repoId).catch((err) => {
+          setExternalError(t(commandErrorMessageKey(err) ?? 'external.openError'));
+        });
+      },
+    },
+    {
+      kind: 'item',
+      key: 'reveal',
+      label: t('external.revealInFileManager'),
+      onSelect: () => {
+        setExternalError(null);
+        void revealInFileManager(repository.repoId).catch((err) => {
+          setExternalError(t(commandErrorMessageKey(err) ?? 'external.openError'));
+        });
+      },
+    },
+    { kind: 'separator', key: 'sep' },
+    {
+      kind: 'item',
+      key: 'copy-path',
+      label: t('external.copyRepoPath'),
+      onSelect: () => {
+        void navigator.clipboard?.writeText(repository.root.display);
+      },
+    },
+  ];
 
   return (
     <header className="flex shrink-0 flex-col border-b border-border bg-surface">
@@ -107,6 +156,21 @@ export function RepositoryHeader({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {sync ? <SyncToolbar repoId={repository.repoId} state={data} sync={sync} inline /> : null}
+          <ActionMenu
+            trigger={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-7"
+                aria-label={t('external.openMenu')}
+                title={t('external.openMenu')}
+              >
+                <ExternalLink aria-hidden className="size-3.5" />
+              </Button>
+            }
+            items={openMenuItems}
+          />
           {onOpenReflog ? (
             <Button
               type="button"
@@ -147,6 +211,24 @@ export function RepositoryHeader({
           </Button>
         </div>
       </div>
+
+      {externalError ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 border-t border-danger/30 bg-diff-deletion-bg px-3 py-1 text-xs text-diff-deletion-foreground"
+        >
+          <span>{externalError}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-xs"
+            onClick={() => setExternalError(null)}
+          >
+            {t('history.dismiss')}
+          </Button>
+        </div>
+      ) : null}
 
       {sync ? (
         <SyncToolbar repoId={repository.repoId} state={data} sync={sync} feedbackOnly />

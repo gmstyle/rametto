@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import type { DiffSideDto, RawPathDto } from '@/lib/bindings';
+import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 
 import {
   fetchCommitDiff,
@@ -12,6 +12,7 @@ import {
   fetchRepositoryRemotes,
   fetchRepositoryState,
   fetchRepositoryStatus,
+  fetchStashDiff,
   fetchStashes,
   fetchWorktreeDiff,
   searchRepository,
@@ -24,11 +25,16 @@ export const repositoryKeys = {
   refs: (repoId: string) => ['repository', repoId, 'refs'] as const,
   remotes: (repoId: string) => ['repository', repoId, 'remotes'] as const,
   status: (repoId: string) => ['repository', repoId, 'status'] as const,
-  log: (repoId: string) => ['repository', repoId, 'log'] as const,
+  log: (repoId: string, scope?: LogScopeDto) =>
+    scope
+      ? (['repository', repoId, 'log', scope] as const)
+      : (['repository', repoId, 'log'] as const),
   diff: (repoId: string, oid: string) => ['repository', repoId, 'diff', oid] as const,
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
     ['repository', repoId, 'worktree-diff', side] as const,
   stashes: (repoId: string) => ['repository', repoId, 'stash'] as const,
+  stashDiff: (repoId: string, index: number) =>
+    ['repository', repoId, 'stash', 'diff', index] as const,
   reflog: (repoId: string, limit: number) => ['repository', repoId, 'reflog', limit] as const,
   conflict: (repoId: string, pathBase64: string) =>
     ['repository', repoId, 'conflict', pathBase64] as const,
@@ -69,10 +75,10 @@ export function useRepositoryStatus(repoId: string) {
 }
 
 /** Reads paginated commit history for an open repository. */
-export function useRepositoryLog(repoId: string, enabled = true) {
+export function useRepositoryLog(repoId: string, enabled = true, scope: LogScopeDto = 'all') {
   return useInfiniteQuery({
-    queryKey: repositoryKeys.log(repoId),
-    queryFn: ({ pageParam }) => fetchRepositoryLog(repoId, pageParam),
+    queryKey: repositoryKeys.log(repoId, scope),
+    queryFn: ({ pageParam }) => fetchRepositoryLog(repoId, pageParam, 50, scope),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled,
@@ -103,6 +109,15 @@ export function useRepositoryStashes(repoId: string | null) {
     queryKey: repositoryKeys.stashes(repoId ?? ''),
     queryFn: () => fetchStashes(repoId ?? ''),
     enabled: repoId !== null,
+  });
+}
+
+/** Reads commit metadata and per-file diff for one stash entry. */
+export function useStashDiff(repoId: string, index: number | null) {
+  return useQuery({
+    queryKey: repositoryKeys.stashDiff(repoId, index ?? -1),
+    queryFn: () => fetchStashDiff(repoId, index ?? 0),
+    enabled: index !== null,
   });
 }
 
