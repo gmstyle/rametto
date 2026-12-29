@@ -25,6 +25,9 @@ vi.mock('@/lib/bindings', () => ({
     stagePatch: vi.fn(),
     stageAll: vi.fn(),
     unstageAll: vi.fn(),
+    stagePaths: vi.fn(),
+    unstagePaths: vi.fn(),
+    discardPaths: vi.fn(),
     stashPush: vi.fn(),
     discardChanges: vi.fn(),
     commit: vi.fn(),
@@ -42,6 +45,9 @@ const repositoryLog = vi.mocked(commands.repositoryLog);
 const stagePatch = vi.mocked(commands.stagePatch);
 const stageAll = vi.mocked(commands.stageAll);
 const unstageAll = vi.mocked(commands.unstageAll);
+const stagePaths = vi.mocked(commands.stagePaths);
+const unstagePaths = vi.mocked(commands.unstagePaths);
+const discardPaths = vi.mocked(commands.discardPaths);
 const stashPush = vi.mocked(commands.stashPush);
 const discardChanges = vi.mocked(commands.discardChanges);
 const commit = vi.mocked(commands.commit);
@@ -88,6 +94,9 @@ describe('WorkingTreeChanges', () => {
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
+    stagePaths.mockResolvedValue({ status: 'ok', data: null });
+    unstagePaths.mockResolvedValue({ status: 'ok', data: null });
+    discardPaths.mockResolvedValue({ status: 'ok', data: null });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
     resolveConflict.mockResolvedValue({ status: 'ok', data: null });
@@ -323,6 +332,9 @@ describe('WorkingTreeChanges local write flows', () => {
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
+    stagePaths.mockResolvedValue({ status: 'ok', data: null });
+    unstagePaths.mockResolvedValue({ status: 'ok', data: null });
+    discardPaths.mockResolvedValue({ status: 'ok', data: null });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     discardChanges.mockResolvedValue({ status: 'ok', data: null });
     resolveConflict.mockResolvedValue({ status: 'ok', data: null });
@@ -627,14 +639,93 @@ describe('WorkingTreeChanges local write flows', () => {
         (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes('new.txt'),
       )!;
     fireEvent.contextMenu(untrackedButton);
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Quick stash (include untracked)' }),
-    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Quick stash file' }));
     await waitFor(() =>
       expect(stashPush).toHaveBeenCalledWith('repo-1', {
         message: null,
         includeUntracked: true,
+        paths: [rawPath('new.txt')],
       }),
     );
+  });
+
+  it('supports Ctrl+Click and Shift+Click multi-selection with batch stage, unstage, stash, and discard', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" repoRootDisplay="/tmp/demo" />);
+
+    const unstaged = await screen.findByRole('region', { name: /Unstaged and untracked/ });
+    const staged = screen.getByRole('region', { name: /Staged/ });
+    const unstagedButtons = within(unstaged)
+      .getAllByRole('button')
+      .filter((button) => button.hasAttribute('aria-pressed'));
+    const bothUnstaged = unstagedButtons.find((button) =>
+      button.textContent?.includes('both.txt'),
+    )!;
+    const newUnstaged = unstagedButtons.find((button) => button.textContent?.includes('new.txt'))!;
+
+    // Plain click selects first file, Ctrl+Click adds the second file.
+    await user.click(bothUnstaged);
+    fireEvent.click(newUnstaged, { ctrlKey: true });
+
+    let toolbar = screen.getByRole('toolbar', { name: '2 selected' });
+    expect(toolbar).toBeInTheDocument();
+
+    // Right-click on a selected file keeps multi-selection and offers batch quick stash.
+    fireEvent.contextMenu(newUnstaged);
+    await user.click(await screen.findByRole('menuitem', { name: 'Quick stash 2 files' }));
+    await waitFor(() =>
+      expect(stashPush).toHaveBeenCalledWith('repo-1', {
+        message: null,
+        includeUntracked: true,
+        paths: [rawPath('both.txt'), rawPath('new.txt')],
+      }),
+    );
+
+    // Re-select via Shift+Click and run batch Stage.
+    await user.click(bothUnstaged);
+    fireEvent.click(newUnstaged, { shiftKey: true });
+    toolbar = screen.getByRole('toolbar', { name: '2 selected' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Stage (2)' }));
+    await waitFor(() =>
+      expect(stagePaths).toHaveBeenCalledWith('repo-1', [rawPath('both.txt'), rawPath('new.txt')]),
+    );
+
+    // Re-select via Ctrl+Click and run batch Discard with confirmation.
+    await user.click(bothUnstaged);
+    fireEvent.click(newUnstaged, { ctrlKey: true });
+    toolbar = screen.getByRole('toolbar', { name: '2 selected' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Discard (2)' }));
+    const dialog = screen.getByRole('dialog', { name: 'Discard changes to 2 files?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() =>
+      expect(discardPaths).toHaveBeenCalledWith('repo-1', [
+        rawPath('both.txt'),
+        rawPath('new.txt'),
+      ]),
+    );
+
+    // Multi-select staged files and run batch Unstage.
+    const stagedButtons = within(staged)
+      .getAllByRole('button')
+      .filter((button) => button.hasAttribute('aria-pressed'));
+    const stagedOne = stagedButtons.find((button) => button.textContent?.includes('staged.txt'))!;
+    const stagedTwo = stagedButtons.find((button) => button.textContent?.includes('both.txt'))!;
+    await user.click(stagedOne);
+    fireEvent.click(stagedTwo, { ctrlKey: true });
+    toolbar = screen.getByRole('toolbar', { name: '2 selected' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Unstage (2)' }));
+    await waitFor(() =>
+      expect(unstagePaths).toHaveBeenCalledWith('repo-1', [
+        rawPath('staged.txt'),
+        rawPath('both.txt'),
+      ]),
+    );
+
+    // Clear selection hides the contextual toolbar.
+    await user.click(stagedOne);
+    fireEvent.click(stagedTwo, { ctrlKey: true });
+    toolbar = screen.getByRole('toolbar', { name: '2 selected' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Clear selection' }));
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
   });
 });

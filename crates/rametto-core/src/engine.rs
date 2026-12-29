@@ -320,6 +320,25 @@ pub trait GitEngine: Send + Sync {
     ///
     /// Returns an engine error when the index cannot be updated.
     fn unstage_all(&self, repository: &Path) -> Result<(), EngineError>;
+    /// Stages the selected non-conflicted unstaged or untracked paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn stage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError>;
+    /// Unstages the selected non-conflicted staged paths back to `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    fn unstage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError>;
+    /// Discards unstaged changes or removes untracked files for the selected paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidOperation`] if any requested path is
+    /// conflicted or has no unstaged/untracked changes, or an engine error on failure.
+    fn discard_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError>;
     /// Discards unstaged changes for a path, or removes an untracked file.
     ///
     /// # Errors

@@ -236,6 +236,90 @@ pub async fn unstage_all(
     .await
 }
 
+/// Stages the selected non-conflicted unstaged or untracked paths.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path` or an engine error when the
+/// index cannot be updated.
+#[tauri::command]
+pub async fn stage_paths(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    paths: Vec<RawPathDto>,
+) -> Result<(), CommandError> {
+    let mut decoded = Vec::with_capacity(paths.len());
+    for path in paths {
+        decoded.push(path.decode()?);
+    }
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "stage paths",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.stage_paths(&root, &decoded),
+    )
+    .await
+}
+
+/// Unstages the selected non-conflicted staged paths back to `HEAD`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path` or an engine error when the
+/// index cannot be updated.
+#[tauri::command]
+pub async fn unstage_paths(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    paths: Vec<RawPathDto>,
+) -> Result<(), CommandError> {
+    let mut decoded = Vec::with_capacity(paths.len());
+    for path in paths {
+        decoded.push(path.decode()?);
+    }
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "unstage paths",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.unstage_paths(&root, &decoded),
+    )
+    .await
+}
+
+/// Discards unstaged changes or removes untracked files for the selected paths.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path`, `invalid_operation` or an
+/// engine error when any path cannot be discarded.
+#[tauri::command]
+pub async fn discard_paths(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    paths: Vec<RawPathDto>,
+) -> Result<(), CommandError> {
+    let mut decoded = Vec::with_capacity(paths.len());
+    for path in paths {
+        decoded.push(path.decode()?);
+    }
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "discard paths",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.discard_paths(&root, &decoded),
+    )
+    .await
+}
+
 /// Discards unstaged changes for a path or removes an untracked file.
 ///
 /// # Errors
@@ -552,7 +636,7 @@ pub async fn stash_push(
     repo_id: String,
     request: StashPushDto,
 ) -> Result<(), CommandError> {
-    let request = request.into();
+    let request = request.into_core()?;
     run_mutation(
         &state,
         &app,

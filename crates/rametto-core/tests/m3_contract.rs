@@ -608,6 +608,7 @@ fn stash_push_list_apply_pop_and_drop_on_both_engines() {
         let request = StashPushRequest {
             message: None,
             include_untracked: false,
+            paths: Vec::new(),
         };
         let error = engine
             .stash_push(&fixture.path, &request)
@@ -619,6 +620,7 @@ fn stash_push_list_apply_pop_and_drop_on_both_engines() {
         let request = StashPushRequest {
             message: Some("work in progress".to_owned()),
             include_untracked: true,
+            paths: Vec::new(),
         };
         engine
             .stash_push(&fixture.path, &request)
@@ -664,6 +666,7 @@ fn stash_push_list_apply_pop_and_drop_on_both_engines() {
                 &StashPushRequest {
                     message: None,
                     include_untracked: false,
+                    paths: Vec::new(),
                 },
             )
             .expect("second stash");
@@ -1124,6 +1127,7 @@ fn cross_branch_stash_apply_succeeds_cleanly_and_reports_conflicts() {
             &StashPushRequest {
                 message: Some("cross-branch work".to_owned()),
                 include_untracked: false,
+                paths: Vec::new(),
             },
         )
         .expect("stash push");
@@ -1216,6 +1220,7 @@ fn stash_diff_includes_tracked_and_untracked_files() {
                 &StashPushRequest {
                     message: Some("preview test".to_owned()),
                     include_untracked: true,
+                    paths: Vec::new(),
                 },
             )
             .expect("stash push");
@@ -1240,4 +1245,104 @@ fn stash_diff_includes_tracked_and_untracked_files() {
             "engine {index}: missing stash must return ReferenceNotFound"
         );
     }
+}
+
+#[test]
+fn stage_unstage_and_discard_selected_paths_leave_unselected_files_untouched() {
+    for (index, engine) in engines().iter().enumerate() {
+        let fixture = Fixture::init_repo();
+        fixture.commit_file("a.txt", "a\n", "base a");
+        fixture.commit_file("b.txt", "b\n", "base b");
+        fixture.commit_file("c.txt", "c\n", "base c");
+
+        fixture.write("a.txt", "a-mod\n");
+        fixture.write("b.txt", "b-mod\n");
+        fixture.write("c.txt", "c-mod\n");
+        fixture.write("u1.txt", "u1\n");
+        fixture.write("u2.txt", "u2\n");
+
+        let a = rametto_core::RawPath::from_bytes(b"a.txt".to_vec());
+        let b = rametto_core::RawPath::from_bytes(b"b.txt".to_vec());
+        let u1 = rametto_core::RawPath::from_bytes(b"u1.txt".to_vec());
+
+        engine
+            .stage_paths(&fixture.path, &[a.clone(), u1.clone()])
+            .expect("stage_paths");
+        let after_stage = engine.status(&fixture.path).expect("status after stage");
+        assert_eq!(after_stage.summary.staged, 2, "engine {index}");
+        assert_eq!(after_stage.summary.unstaged, 2, "engine {index}");
+        assert_eq!(after_stage.summary.untracked, 1, "engine {index}");
+
+        engine
+            .unstage_paths(&fixture.path, std::slice::from_ref(&a))
+            .expect("unstage_paths");
+        let after_unstage = engine.status(&fixture.path).expect("status after unstage");
+        assert_eq!(after_unstage.summary.staged, 1, "engine {index}");
+        assert_eq!(after_unstage.summary.unstaged, 3, "engine {index}");
+
+        engine
+            .discard_paths(&fixture.path, &[a, b])
+            .expect("discard_paths");
+        assert_eq!(
+            fs::read_to_string(fixture.path.join("a.txt")).expect("read a"),
+            "a\n"
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.path.join("b.txt")).expect("read b"),
+            "b\n"
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.path.join("c.txt")).expect("read c"),
+            "c-mod\n"
+        );
+        assert!(fixture.path.join("u1.txt").exists());
+        assert!(fixture.path.join("u2.txt").exists());
+    }
+}
+
+#[test]
+fn stash_push_with_selected_paths_stashes_only_selected_tracked_and_untracked_files() {
+    let fixture = Fixture::init_repo();
+    fixture.commit_file("keep.txt", "keep\n", "base keep");
+    fixture.commit_file("stash_me.txt", "old\n", "base stash_me");
+
+    fixture.write("keep.txt", "keep-dirty\n");
+    fixture.write("stash_me.txt", "new\n");
+    fixture.write("new_keep.txt", "stay\n");
+    fixture.write("new_stash.txt", "go\n");
+
+    let service = RepositoryService::new();
+    let stash_me = rametto_core::RawPath::from_bytes(b"stash_me.txt".to_vec());
+    let new_stash = rametto_core::RawPath::from_bytes(b"new_stash.txt".to_vec());
+
+    service
+        .stash_push(
+            &fixture.path,
+            &StashPushRequest {
+                message: Some("partial stash".to_owned()),
+                include_untracked: true,
+                paths: vec![stash_me, new_stash],
+            },
+        )
+        .expect("partial stash_push");
+
+    assert_eq!(
+        fs::read_to_string(fixture.path.join("stash_me.txt")).expect("read stash_me"),
+        "old\n"
+    );
+    assert!(!fixture.path.join("new_stash.txt").exists());
+    assert_eq!(
+        fs::read_to_string(fixture.path.join("keep.txt")).expect("read keep"),
+        "keep-dirty\n"
+    );
+    assert!(fixture.path.join("new_keep.txt").exists());
+
+    let diff = service
+        .stash_diff(&fixture.path, 0, &DiffLimits::default())
+        .expect("stash_diff");
+    let names: Vec<String> = diff.files.iter().map(|f| f.path.display_lossy()).collect();
+    assert!(names.contains(&"stash_me.txt".to_owned()));
+    assert!(names.contains(&"new_stash.txt".to_owned()));
+    assert!(!names.contains(&"keep.txt".to_owned()));
+    assert!(!names.contains(&"new_keep.txt".to_owned()));
 }

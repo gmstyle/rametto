@@ -627,6 +627,151 @@ impl GitEngine for Git2Engine {
         Ok(())
     }
 
+    fn stage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        let status = self.status(repository)?;
+        let targets: Vec<_> = status
+            .entries
+            .into_iter()
+            .filter(|entry| {
+                !entry.conflicted
+                    && (entry.unstaged.is_some() || entry.untracked)
+                    && paths.contains(&entry.path)
+            })
+            .collect();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let mut index = repo.index().map_err(map_git2)?;
+        for entry in &targets {
+            if let Some(old) = &entry.original_path {
+                let old_rel = raw_path_os(old);
+                if index.get_path(&old_rel, 0).is_some() {
+                    index.remove_path(&old_rel).map_err(map_git2)?;
+                }
+            }
+            let rel = raw_path_os(&entry.path);
+            let full = workdir.join(&rel);
+            if std::fs::symlink_metadata(&full).is_ok() {
+                index.add_path(&rel).map_err(map_git2)?;
+            } else if index.get_path(&rel, 0).is_some() {
+                index.remove_path(&rel).map_err(map_git2)?;
+            }
+        }
+        index.write().map_err(map_git2)?;
+        Ok(())
+    }
+
+    fn unstage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let status = self.status(repository)?;
+        let mut os_paths = Vec::new();
+        for entry in status.entries {
+            if entry.conflicted || entry.staged.is_none() || !paths.contains(&entry.path) {
+                continue;
+            }
+            os_paths.push(raw_path_os(&entry.path));
+            if let Some(old) = &entry.original_path {
+                os_paths.push(raw_path_os(old));
+            }
+        }
+        if os_paths.is_empty() {
+            return Ok(());
+        }
+        let head = match repo.head() {
+            Ok(head) => Some(head.peel_to_commit().map_err(map_git2)?),
+            Err(error)
+                if error.code() == ErrorCode::UnbornBranch
+                    || error.code() == ErrorCode::NotFound =>
+            {
+                None
+            }
+            Err(error) => return Err(map_git2(error)),
+        };
+        if let Some(commit) = head {
+            repo.reset_default(
+                Some(commit.as_object()),
+                os_paths.iter().map(PathBuf::as_path),
+            )
+            .map_err(map_git2)?;
+        } else {
+            let mut index = repo.index().map_err(map_git2)?;
+            for rel in &os_paths {
+                if index.get_path(rel, 0).is_some() {
+                    index.remove_path(rel).map_err(map_git2)?;
+                }
+            }
+            index.write().map_err(map_git2)?;
+        }
+        Ok(())
+    }
+
+    fn discard_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        let status = self.status(repository)?;
+        let mut untracked = Vec::new();
+        let mut tracked = Vec::new();
+        for path in paths {
+            let Some(entry) = status.entries.iter().find(|entry| entry.path == *path) else {
+                return Err(EngineError::InvalidOperation(format!(
+                    "{} has no working-tree changes",
+                    path.display_lossy()
+                )));
+            };
+            if entry.conflicted || (!entry.untracked && entry.unstaged.is_none()) {
+                return Err(EngineError::InvalidOperation(format!(
+                    "{} has no unstaged changes to discard",
+                    path.display_lossy()
+                )));
+            }
+            if entry.untracked {
+                untracked.push(path);
+            } else {
+                tracked.push(path);
+            }
+        }
+        if !tracked.is_empty() && has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let workdir = repo.workdir().ok_or(EngineError::BareRepository)?;
+        for path in untracked {
+            let full = workdir.join(raw_path_os(path));
+            match std::fs::remove_file(&full) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(EngineError::Io(error)),
+            }
+        }
+        if !tracked.is_empty() {
+            let mut options = CheckoutBuilder::new();
+            options.force();
+            for path in tracked {
+                let rel = raw_path_os(path);
+                options.path(rel.as_path()).map_err(map_git2)?;
+            }
+            repo.checkout_index(None, Some(&mut options))
+                .map_err(map_checkout_conflict)?;
+        }
+        Ok(())
+    }
+
     fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
         let repo = Repository::open(repository).map_err(map_open_error)?;
         let status = self.status(repository)?;
@@ -1010,6 +1155,11 @@ impl GitEngine for Git2Engine {
     }
 
     fn stash_push(&self, repository: &Path, request: &StashPushRequest) -> Result<(), EngineError> {
+        if !request.paths.is_empty() {
+            return Err(EngineError::Unsupported(
+                "path-scoped stash push requires the Git CLI backend".to_owned(),
+            ));
+        }
         let mut repo = Repository::open(repository).map_err(map_open_error)?;
         let has_changes = {
             let mut options = StatusOptions::new();

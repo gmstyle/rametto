@@ -206,7 +206,11 @@
     "fileNotFound": "This file has no diff on the selected side.",
     "copyRelativePath": "Copy relative path",
     "copyFullPath": "Copy full path",
-    "pathCopied": "Path copied."
+    "pathCopied": "Path copied.",
+    "selectedCount": "{{count}} selected",
+    "clearSelection": "Clear selection",
+    "copySelectedRelativePaths": "Copy {{count}} relative paths",
+    "copySelectedFullPaths": "Copy {{count}} full paths"
   },
   "diff": {
     "loading": "Loading diff viewer…",
@@ -302,7 +306,14 @@
     "stageAll": "Stage all",
     "unstageAll": "Unstage all",
     "stagedAll": "All changes staged.",
-    "unstagedAll": "All changes unstaged."
+    "unstagedAll": "All changes unstaged.",
+    "stageSelected": "Stage ({{count}})",
+    "unstageSelected": "Unstage ({{count}})",
+    "discardSelected": "Discard ({{count}})",
+    "stagedSelected": "{{count}} files staged.",
+    "unstagedSelected": "{{count}} files unstaged.",
+    "discardSelectedTitle": "Discard changes to {{count}} files?",
+    "discardSelectedDescription": "All unstaged changes to the {{count}} selected files will be permanently lost."
   },
   "commit": {
     "title": "Commit",
@@ -345,6 +356,13 @@
     "quickStash": "Quick stash (include untracked)",
     "pushWithOptions": "Stash changes…",
     "pushed": "Changes stashed.",
+    "quickStashFile": "Quick stash file",
+    "stashFile": "Stash file…",
+    "quickStashSelected": "Quick stash {{count}} files",
+    "stashSelected": "Stash {{count}} files…",
+    "stashAllWithOptions": "Stash all changes…",
+    "pushSelectedDescription": "Save the {{count}} selected files on the stash stack.",
+    "pushedSelected": "{{count}} files stashed.",
     "inspectTitle": "Stash preview",
     "inspectLoading": "Loading stash diff…",
     "inspectError": "Unable to load stash diff.",

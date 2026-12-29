@@ -154,6 +154,21 @@ export async function unstageAll(repoId: string): Promise<void> {
   await unwrapCommand(commands.unstageAll(repoId));
 }
 
+/** Stages the selected non-conflicted unstaged or untracked paths. */
+export async function stagePaths(repoId: string, paths: RawPathDto[]): Promise<void> {
+  await unwrapCommand(commands.stagePaths(repoId, paths));
+}
+
+/** Unstages the selected non-conflicted staged paths back to HEAD. */
+export async function unstagePaths(repoId: string, paths: RawPathDto[]): Promise<void> {
+  await unwrapCommand(commands.unstagePaths(repoId, paths));
+}
+
+/** Discards unstaged changes or removes untracked files for the selected paths. */
+export async function discardPaths(repoId: string, paths: RawPathDto[]): Promise<void> {
+  await unwrapCommand(commands.discardPaths(repoId, paths));
+}
+
 /** Discards unstaged changes for a path or removes an untracked file. */
 export async function discardChanges(repoId: string, path: RawPathDto): Promise<void> {
   await unwrapCommand(commands.discardChanges(repoId, path));

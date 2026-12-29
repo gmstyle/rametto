@@ -993,6 +993,122 @@ impl GitEngine for GitCliEngine {
         }
     }
 
+    fn stage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let status = self.status(repository)?;
+        let mut args: Vec<OsString> = vec!["add".into(), "--all".into(), "--".into()];
+        let before = args.len();
+        for entry in status.entries {
+            if entry.conflicted
+                || (entry.unstaged.is_none() && !entry.untracked)
+                || !paths.contains(&entry.path)
+            {
+                continue;
+            }
+            args.push(entry.path.to_os_string());
+            if let Some(old) = entry.original_path {
+                args.push(old.to_os_string());
+            }
+        }
+        if args.len() == before {
+            return Ok(());
+        }
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn unstage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let status = self.status(repository)?;
+        let mut target_paths: Vec<OsString> = Vec::new();
+        for entry in status.entries {
+            if entry.conflicted || entry.staged.is_none() || !paths.contains(&entry.path) {
+                continue;
+            }
+            target_paths.push(entry.path.to_os_string());
+            if let Some(old) = entry.original_path {
+                target_paths.push(old.to_os_string());
+            }
+        }
+        if target_paths.is_empty() {
+            return Ok(());
+        }
+        let has_head = self.head_commit_oid(repository)?.is_some();
+        let mut args: Vec<OsString> = if has_head {
+            vec!["reset".into(), "-q".into(), "HEAD".into(), "--".into()]
+        } else {
+            vec![
+                "rm".into(),
+                "-q".into(),
+                "--cached".into(),
+                "--ignore-unmatch".into(),
+                "--".into(),
+            ]
+        };
+        args.extend(target_paths);
+        let output = self.run(repository, &args)?;
+        if output.success {
+            Ok(())
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    fn discard_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let status = self.status(repository)?;
+        let mut untracked = Vec::new();
+        let mut tracked = Vec::new();
+        for path in paths {
+            let Some(entry) = status.entries.iter().find(|entry| entry.path == *path) else {
+                return Err(EngineError::InvalidOperation(format!(
+                    "{} has no working-tree changes",
+                    path.display_lossy()
+                )));
+            };
+            if entry.conflicted || (!entry.untracked && entry.unstaged.is_none()) {
+                return Err(EngineError::InvalidOperation(format!(
+                    "{} has no unstaged changes to discard",
+                    path.display_lossy()
+                )));
+            }
+            if entry.untracked {
+                untracked.push(path);
+            } else {
+                tracked.push(path);
+            }
+        }
+        for path in untracked {
+            let full = repository.join(path.to_os_string());
+            match std::fs::remove_file(&full) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(EngineError::Io(error)),
+            }
+        }
+        if !tracked.is_empty() {
+            let mut args: Vec<OsString> = vec!["checkout".into(), "--".into()];
+            for path in tracked {
+                args.push(path.to_os_string());
+            }
+            let output = self.run(repository, &args)?;
+            if !output.success {
+                return Err(command_failed(&output));
+            }
+        }
+        Ok(())
+    }
+
     fn discard_path(
         &self,
         repository: &Path,
@@ -1278,10 +1394,12 @@ impl GitEngine for GitCliEngine {
     fn stash_push(&self, repository: &Path, request: &StashPushRequest) -> Result<(), EngineError> {
         let status = self.status(repository)?;
         let has_changes = status.entries.iter().any(|entry| {
-            entry.staged.is_some()
-                || entry.unstaged.is_some()
-                || entry.conflicted
-                || (request.include_untracked && entry.untracked)
+            let matches_path = request.paths.is_empty() || request.paths.contains(&entry.path);
+            matches_path
+                && (entry.staged.is_some()
+                    || entry.unstaged.is_some()
+                    || entry.conflicted
+                    || (request.include_untracked && entry.untracked))
         });
         if !has_changes {
             return Err(EngineError::StashEmpty);
@@ -1298,6 +1416,12 @@ impl GitEngine for GitCliEngine {
         {
             args.push("-m".into());
             args.push(message.into());
+        }
+        if !request.paths.is_empty() {
+            args.push("--".into());
+            for path in &request.paths {
+                args.push(path.to_os_string());
+            }
         }
         let output = self.run(repository, &args)?;
         if output.success {

@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -14,6 +21,7 @@ import type {
   ChangeKindDto,
   DiffSideDto,
   FileDiffDto_Serialize,
+  RawPathDto,
   StatusEntryDto_Serialize,
 } from '@/lib/bindings';
 import { BackendCommandError, commandErrorMessageKey, type CommandMessageKey } from '@/lib/errors';
@@ -22,13 +30,16 @@ import { cn } from '@/lib/utils';
 import {
   commitChanges,
   discardChanges,
+  discardPaths,
   loadFullFileDiff,
   openInEditor,
   revealInFileManager,
   stageAll,
   stagePatch,
+  stagePaths,
   stashPush,
   unstageAll,
+  unstagePaths,
 } from './api';
 import { ConflictResolver } from './ConflictResolver';
 import { useRepositoryLog, useRepositoryStatus, useWorktreeDiff } from './queries';
@@ -47,6 +58,7 @@ interface WorkingTreeChangesProps {
 interface StashDialogState {
   message: string;
   includeUntracked: boolean;
+  paths: RawPathDto[];
 }
 
 type WorktreeGroup = 'staged' | 'unstaged' | 'conflicted';
@@ -142,15 +154,29 @@ function kindClass(kind: WorktreeKind): string {
   }
 }
 
-/** Fork-style two-column Local Changes view with anchored Commit Composer and ConflictResolver. */
+function uniqueRawPaths(items: readonly WorktreeItem[]): RawPathDto[] {
+  const seen = new Set<string>();
+  const result: RawPathDto[] = [];
+  for (const item of items) {
+    if (!seen.has(item.pathBase64)) {
+      seen.add(item.pathBase64);
+      result.push(item.entry.path);
+    }
+  }
+  return result;
+}
+
+/** Fork-style two-column Local Changes view with multi-selection, Commit Composer, and ConflictResolver. */
 export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const statusQuery = useRepositoryStatus(repoId);
   const stagedQuery = useWorktreeDiff(repoId, 'staged');
   const unstagedQuery = useWorktreeDiff(repoId, 'unstaged');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [discardTarget, setDiscardTarget] = useState<WorktreeItem | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [anchorKey, setAnchorKey] = useState<string | null>(null);
+  const [discardTargets, setDiscardTargets] = useState<WorktreeItem[] | null>(null);
   const [stashDialog, setStashDialog] = useState<StashDialogState | null>(null);
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const [actionErrorText, setActionErrorText] = useState<string | null>(null);
@@ -159,7 +185,50 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
   const logQuery = useRepositoryLog(repoId, amend, 'head');
   const items = useMemo(() => buildItems(statusQuery.data?.entries ?? []), [statusQuery.data]);
-  const selectedItem = items.find((item) => item.key === selectedKey) ?? items[0];
+  const grouped = useMemo(() => {
+    const map = new Map<WorktreeGroup, WorktreeItem[]>();
+    for (const group of groupOrder) {
+      map.set(group, []);
+    }
+    for (const item of items) {
+      map.get(item.group)?.push(item);
+    }
+    return map;
+  }, [items]);
+  const orderedItems = useMemo(
+    () => groupOrder.flatMap((group) => grouped.get(group) ?? []),
+    [grouped],
+  );
+  const itemByKey = useMemo(() => {
+    const map = new Map<string, WorktreeItem>();
+    for (const item of orderedItems) {
+      map.set(item.key, item);
+    }
+    return map;
+  }, [orderedItems]);
+  const effectiveSelectedKeys = useMemo(
+    () => selectedKeys.filter((key) => itemByKey.has(key)),
+    [selectedKeys, itemByKey],
+  );
+  const selectedSet = useMemo(() => new Set(effectiveSelectedKeys), [effectiveSelectedKeys]);
+  const selectedItems = useMemo(
+    () => orderedItems.filter((item) => selectedSet.has(item.key)),
+    [orderedItems, selectedSet],
+  );
+  const selectedItem =
+    (activeKey ? itemByKey.get(activeKey) : undefined) ?? selectedItems[0] ?? items[0];
+  const selectedUnstaged = useMemo(
+    () => selectedItems.filter((item) => item.group === 'unstaged'),
+    [selectedItems],
+  );
+  const selectedStaged = useMemo(
+    () => selectedItems.filter((item) => item.group === 'staged'),
+    [selectedItems],
+  );
+  const selectedStashablePaths = useMemo(
+    () => uniqueRawPaths(selectedItems.filter((item) => item.group !== 'conflicted')),
+    [selectedItems],
+  );
   const selectedSide: Exclude<DiffSideDto, 'commit'> | null =
     selectedItem?.group === 'staged'
       ? 'staged'
@@ -205,13 +274,47 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
       setActionErrorText(t(commandErrorMessageKey(error) ?? 'staging.error'));
     },
   });
+  const stagePathsMutation = useMutation({
+    mutationFn: (paths: RawPathDto[]) => stagePaths(repoId, paths),
+    onSuccess: (_data, paths) => {
+      setActionErrorText(null);
+      setSelectedKeys([]);
+      setNoticeText(t('staging.stagedSelected', { count: paths.length }));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(commandErrorMessageKey(error) ?? 'staging.error'));
+    },
+  });
+  const unstagePathsMutation = useMutation({
+    mutationFn: (paths: RawPathDto[]) => unstagePaths(repoId, paths),
+    onSuccess: (_data, paths) => {
+      setActionErrorText(null);
+      setSelectedKeys([]);
+      setNoticeText(t('staging.unstagedSelected', { count: paths.length }));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(commandErrorMessageKey(error) ?? 'staging.error'));
+    },
+  });
   const stashMutation = useMutation({
-    mutationFn: (request: { message: string | null; includeUntracked: boolean }) =>
-      stashPush(repoId, request),
-    onSuccess: () => {
+    mutationFn: (request: {
+      message: string | null;
+      includeUntracked: boolean;
+      paths: RawPathDto[];
+    }) => stashPush(repoId, request),
+    onSuccess: (_data, request) => {
       setStashDialog(null);
       setActionErrorText(null);
-      setNoticeText(t('stashes.pushed'));
+      setSelectedKeys([]);
+      setNoticeText(
+        request.paths.length > 0
+          ? t('stashes.pushedSelected', { count: request.paths.length })
+          : t('stashes.pushed'),
+      );
       invalidateRepositoryScopesFor(queryClient, repoId, ['status', 'head', 'refs', 'stash']);
     },
     onError: (error) => {
@@ -220,9 +323,16 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
     },
   });
   const discardMutation = useMutation({
-    mutationFn: (item: WorktreeItem) => discardChanges(repoId, item.entry.path),
+    mutationFn: (targets: WorktreeItem[]) => {
+      const first = targets[0];
+      if (targets.length === 1 && first) {
+        return discardChanges(repoId, first.entry.path);
+      }
+      return discardPaths(repoId, uniqueRawPaths(targets));
+    },
     onSuccess: () => {
-      setDiscardTarget(null);
+      setDiscardTargets(null);
+      setSelectedKeys([]);
       invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
     },
   });
@@ -289,17 +399,6 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
     effectiveSelectedFile.status !== 'copied' &&
     effectiveSelectedFile.status !== 'typeChange';
 
-  const grouped = useMemo(() => {
-    const map = new Map<WorktreeGroup, WorktreeItem[]>();
-    for (const group of groupOrder) {
-      map.set(group, []);
-    }
-    for (const item of items) {
-      map.get(item.group)?.push(item);
-    }
-    return map;
-  }, [items]);
-
   const tokenFor = (side: Exclude<DiffSideDto, 'commit'>, item: WorktreeItem): string | null => {
     const files = side === 'staged' ? stagedQuery.data?.files : unstagedQuery.data?.files;
     return files?.find((file) => file.path.bytesBase64 === item.pathBase64)?.stateToken ?? null;
@@ -350,7 +449,76 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
     stageMutation.isPending ||
     stageAllMutation.isPending ||
     unstageAllMutation.isPending ||
+    stagePathsMutation.isPending ||
+    unstagePathsMutation.isPending ||
     stashMutation.isPending;
+
+  const toggleItemKey = (item: WorktreeItem) => {
+    setSelectedKeys((current) => {
+      const pruned = current.filter((key) => itemByKey.has(key));
+      if (pruned.length === 0) {
+        if (selectedItem && selectedItem.key !== item.key) {
+          return [selectedItem.key, item.key];
+        }
+        return [item.key];
+      }
+      if (pruned.includes(item.key)) {
+        return pruned.filter((key) => key !== item.key);
+      }
+      return [...pruned, item.key];
+    });
+    setActiveKey(item.key);
+    setAnchorKey(item.key);
+  };
+
+  const handleItemClick = (item: WorktreeItem, event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (event.shiftKey) {
+      const anchor = anchorKey ?? selectedItem?.key ?? item.key;
+      const startIndex = orderedItems.findIndex((entry) => entry.key === anchor);
+      const endIndex = orderedItems.findIndex((entry) => entry.key === item.key);
+      if (startIndex !== -1 && endIndex !== -1) {
+        const from = Math.min(startIndex, endIndex);
+        const to = Math.max(startIndex, endIndex);
+        setSelectedKeys(orderedItems.slice(from, to + 1).map((entry) => entry.key));
+        setActiveKey(item.key);
+        if (!anchorKey) {
+          setAnchorKey(anchor);
+        }
+        return;
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      toggleItemKey(item);
+      return;
+    }
+    setSelectedKeys([item.key]);
+    setActiveKey(item.key);
+    setAnchorKey(item.key);
+  };
+
+  const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.closest('input, textarea, [contenteditable="true"]') !== null
+    ) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      const groupItems = selectedItem ? (grouped.get(selectedItem.group) ?? []) : orderedItems;
+      const next = groupItems.length > 0 ? groupItems : orderedItems;
+      setSelectedKeys(next.map((entry) => entry.key));
+      if (!activeKey && next[0]) {
+        setActiveKey(next[0].key);
+        setAnchorKey(next[0].key);
+      }
+    } else if (event.key === 'Escape' && selectedItems.length > 1) {
+      event.preventDefault();
+      const keep = selectedItem?.key ?? selectedItems[0]?.key ?? null;
+      setSelectedKeys(keep ? [keep] : []);
+    }
+  };
 
   const fullPathFor = (relative: string): string => {
     if (!repoRootDisplay) {
@@ -361,7 +529,113 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
   };
 
   const buildFileContextMenu = (item: WorktreeItem): MenuEntry[] => {
+    const targetItems =
+      selectedSet.has(item.key) && selectedItems.length > 1 ? selectedItems : [item];
+    const isMulti = targetItems.length > 1;
+    const count = targetItems.length;
+    const targetUnstaged = targetItems.filter((entry) => entry.group === 'unstaged');
+    const targetStaged = targetItems.filter((entry) => entry.group === 'staged');
+    const targetStashable = targetItems.filter((entry) => entry.group !== 'conflicted');
+    const uniqueTargetPaths = uniqueRawPaths(targetStashable);
+    const hasUntracked = targetStashable.some((entry) => entry.kind === 'untracked');
     const entries: MenuEntry[] = [];
+
+    if (isMulti) {
+      if (targetUnstaged.length > 0) {
+        entries.push({
+          kind: 'item',
+          key: 'stage-selected',
+          label: t('staging.stageSelected', { count: targetUnstaged.length }),
+          disabled: batchBusy,
+          onSelect: () => stagePathsMutation.mutate(uniqueRawPaths(targetUnstaged)),
+        });
+      }
+      if (targetStaged.length > 0) {
+        entries.push({
+          kind: 'item',
+          key: 'unstage-selected',
+          label: t('staging.unstageSelected', { count: targetStaged.length }),
+          disabled: batchBusy,
+          onSelect: () => unstagePathsMutation.mutate(uniqueRawPaths(targetStaged)),
+        });
+      }
+      if (uniqueTargetPaths.length > 0) {
+        if (entries.length > 0) {
+          entries.push({ kind: 'separator', key: 'sep-stash' });
+        }
+        entries.push(
+          {
+            kind: 'item',
+            key: 'quick-stash-selected',
+            label: t('stashes.quickStashSelected', { count: uniqueTargetPaths.length }),
+            disabled: batchBusy,
+            onSelect: () =>
+              stashMutation.mutate({
+                message: null,
+                includeUntracked: true,
+                paths: uniqueTargetPaths,
+              }),
+          },
+          {
+            kind: 'item',
+            key: 'stash-selected',
+            label: t('stashes.stashSelected', { count: uniqueTargetPaths.length }),
+            disabled: batchBusy,
+            onSelect: () => {
+              setActionErrorText(null);
+              setStashDialog({
+                message: '',
+                includeUntracked: hasUntracked,
+                paths: uniqueTargetPaths,
+              });
+            },
+          },
+        );
+      }
+      entries.push(
+        { kind: 'separator', key: 'sep-copy' },
+        {
+          kind: 'item',
+          key: 'copy-rel-multi',
+          label: t('changes.copySelectedRelativePaths', { count }),
+          onSelect: () => {
+            void navigator.clipboard?.writeText(
+              targetItems.map((entry) => entry.pathDisplay).join('\n'),
+            );
+            setNoticeText(t('changes.pathCopied'));
+          },
+        },
+        {
+          kind: 'item',
+          key: 'copy-full-multi',
+          label: t('changes.copySelectedFullPaths', { count }),
+          onSelect: () => {
+            void navigator.clipboard?.writeText(
+              targetItems.map((entry) => fullPathFor(entry.pathDisplay)).join('\n'),
+            );
+            setNoticeText(t('changes.pathCopied'));
+          },
+        },
+      );
+      if (targetUnstaged.length > 0) {
+        entries.push(
+          { kind: 'separator', key: 'sep-discard' },
+          {
+            kind: 'item',
+            key: 'discard-selected',
+            label: t('staging.discardSelected', { count: targetUnstaged.length }),
+            destructive: true,
+            disabled: batchBusy,
+            onSelect: () => {
+              discardMutation.reset();
+              setDiscardTargets(targetUnstaged);
+            },
+          },
+        );
+      }
+      return entries;
+    }
+
     if (item.group === 'unstaged') {
       entries.push(
         {
@@ -382,18 +656,37 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
         {
           kind: 'item',
           key: 'quick-stash',
-          label: t('stashes.quickStash'),
+          label: t('stashes.quickStashFile'),
           disabled: batchBusy,
-          onSelect: () => stashMutation.mutate({ message: null, includeUntracked: true }),
+          onSelect: () =>
+            stashMutation.mutate({
+              message: null,
+              includeUntracked: true,
+              paths: [item.entry.path],
+            }),
         },
         {
           kind: 'item',
-          key: 'stash-dialog',
-          label: t('stashes.pushWithOptions'),
+          key: 'stash-file',
+          label: t('stashes.stashFile'),
           disabled: batchBusy,
           onSelect: () => {
             setActionErrorText(null);
-            setStashDialog({ message: '', includeUntracked: item.kind === 'untracked' });
+            setStashDialog({
+              message: '',
+              includeUntracked: item.kind === 'untracked',
+              paths: [item.entry.path],
+            });
+          },
+        },
+        {
+          kind: 'item',
+          key: 'stash-all-dialog',
+          label: t('stashes.stashAllWithOptions'),
+          disabled: batchBusy,
+          onSelect: () => {
+            setActionErrorText(null);
+            setStashDialog({ message: '', includeUntracked: true, paths: [] });
           },
         },
         { kind: 'separator', key: 'sep-open' },
@@ -418,18 +711,37 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
         {
           kind: 'item',
           key: 'quick-stash',
-          label: t('stashes.quickStash'),
+          label: t('stashes.quickStashFile'),
           disabled: batchBusy,
-          onSelect: () => stashMutation.mutate({ message: null, includeUntracked: true }),
+          onSelect: () =>
+            stashMutation.mutate({
+              message: null,
+              includeUntracked: true,
+              paths: [item.entry.path],
+            }),
         },
         {
           kind: 'item',
-          key: 'stash-dialog',
-          label: t('stashes.pushWithOptions'),
+          key: 'stash-file',
+          label: t('stashes.stashFile'),
           disabled: batchBusy,
           onSelect: () => {
             setActionErrorText(null);
-            setStashDialog({ message: '', includeUntracked: false });
+            setStashDialog({
+              message: '',
+              includeUntracked: false,
+              paths: [item.entry.path],
+            });
+          },
+        },
+        {
+          kind: 'item',
+          key: 'stash-all-dialog',
+          label: t('stashes.stashAllWithOptions'),
+          disabled: batchBusy,
+          onSelect: () => {
+            setActionErrorText(null);
+            setStashDialog({ message: '', includeUntracked: true, paths: [] });
           },
         },
         { kind: 'separator', key: 'sep-open' },
@@ -490,7 +802,7 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
           disabled: batchBusy,
           onSelect: () => {
             discardMutation.reset();
-            setDiscardTarget(item);
+            setDiscardTargets([item]);
           },
         },
       );
@@ -517,7 +829,7 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
               aria-label={t('stashes.push')}
               onClick={() => {
                 setActionErrorText(null);
-                setStashDialog({ message: '', includeUntracked: true });
+                setStashDialog({ message: '', includeUntracked: true, paths: [] });
               }}
             >
               <Plus aria-hidden className="size-3" />
@@ -527,7 +839,91 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
           <StatusSummary repoId={repoId} compact />
         </div>
 
-        <div className="r-scroll min-h-0 flex-1 overflow-auto p-2">
+        {selectedItems.length > 1 ? (
+          <div
+            role="toolbar"
+            aria-label={t('changes.selectedCount', { count: selectedItems.length })}
+            className="flex shrink-0 flex-wrap items-center gap-1 border-b border-primary/25 bg-accent px-2 py-1.5 text-xs text-accent-foreground"
+          >
+            <span className="mr-auto font-semibold tabular-nums">
+              {t('changes.selectedCount', { count: selectedItems.length })}
+            </span>
+            {selectedUnstaged.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-1.5 text-[0.6875rem]"
+                disabled={batchBusy}
+                onClick={() => stagePathsMutation.mutate(uniqueRawPaths(selectedUnstaged))}
+              >
+                {t('staging.stageSelected', { count: selectedUnstaged.length })}
+              </Button>
+            ) : null}
+            {selectedStaged.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-1.5 text-[0.6875rem]"
+                disabled={batchBusy}
+                onClick={() => unstagePathsMutation.mutate(uniqueRawPaths(selectedStaged))}
+              >
+                {t('staging.unstageSelected', { count: selectedStaged.length })}
+              </Button>
+            ) : null}
+            {selectedStashablePaths.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-1.5 text-[0.6875rem]"
+                disabled={batchBusy}
+                onClick={() => {
+                  setActionErrorText(null);
+                  setStashDialog({
+                    message: '',
+                    includeUntracked: selectedItems.some((entry) => entry.kind === 'untracked'),
+                    paths: selectedStashablePaths,
+                  });
+                }}
+              >
+                {t('stashes.stashSelected', { count: selectedStashablePaths.length })}
+              </Button>
+            ) : null}
+            {selectedUnstaged.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[0.6875rem] text-danger"
+                disabled={batchBusy}
+                onClick={() => {
+                  discardMutation.reset();
+                  setDiscardTargets(selectedUnstaged);
+                }}
+              >
+                {t('staging.discardSelected', { count: selectedUnstaged.length })}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              aria-label={t('changes.clearSelection')}
+              title={t('changes.clearSelection')}
+              onClick={() => setSelectedKeys([])}
+            >
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        ) : null}
+
+        <div
+          className="r-scroll min-h-0 flex-1 overflow-auto p-2 select-none"
+          onKeyDown={handleListKeyDown}
+        >
           {statusQuery.isPending ? (
             <p role="status" className="p-2 text-xs text-muted-foreground">
               {t('changes.loading')}
@@ -631,22 +1027,33 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
                     </div>
                     <ul className="mt-1 space-y-0.5">
                       {groupItems.map((item) => {
-                        const selected = selectedItem?.key === item.key;
+                        const isChecked = selectedSet.has(item.key);
+                        const isFocused = selectedItem?.key === item.key;
                         return (
                           <li
                             key={item.key}
-                            className="group relative flex items-center rounded-md"
+                            className={cn(
+                              'group relative flex items-center rounded-md transition-colors hover:bg-surface-muted',
+                              (isChecked || (selectedItems.length === 0 && isFocused)) &&
+                                'bg-accent text-accent-foreground',
+                            )}
+                            onContextMenu={() => {
+                              if (!selectedSet.has(item.key)) {
+                                setSelectedKeys([item.key]);
+                                setActiveKey(item.key);
+                                setAnchorKey(item.key);
+                              }
+                            }}
                           >
                             <RowContextMenu items={buildFileContextMenu(item)}>
                               <button
                                 type="button"
-                                aria-pressed={selected}
+                                aria-pressed={
+                                  isChecked || (selectedItems.length === 0 && isFocused)
+                                }
                                 title={item.pathDisplay}
-                                onClick={() => setSelectedKey(item.key)}
-                                className={cn(
-                                  'flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-muted focus-visible:bg-accent',
-                                  selected && 'bg-accent text-accent-foreground',
-                                )}
+                                onClick={(event) => handleItemClick(item, event)}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-primary"
                               >
                                 <Badge className={kindClass(item.kind)}>
                                   {t(changeLabelKeys[item.kind])}
@@ -699,7 +1106,7 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
                                   aria-label={t('staging.discardFile', { path: item.pathDisplay })}
                                   onClick={() => {
                                     discardMutation.reset();
-                                    setDiscardTarget(item);
+                                    setDiscardTargets([item]);
                                   }}
                                 >
                                   {t('staging.discard')}
@@ -856,7 +1263,11 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
           }
         }}
         title={t('stashes.pushTitle')}
-        description={t('stashes.pushDescription')}
+        description={
+          stashDialog && stashDialog.paths.length > 0
+            ? t('stashes.pushSelectedDescription', { count: stashDialog.paths.length })
+            : t('stashes.pushDescription')
+        }
         footer={
           <>
             <Button
@@ -880,6 +1291,7 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
                 stashMutation.mutate({
                   message: stashDialog.message.trim() ? stashDialog.message.trim() : null,
                   includeUntracked: stashDialog.includeUntracked,
+                  paths: stashDialog.paths,
                 });
               }}
             >
@@ -923,24 +1335,32 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
       </Dialog>
 
       <ConfirmDialog
-        open={discardTarget !== null}
-        title={t('staging.discardTitle')}
-        description={t('staging.discardDescription', {
-          path: discardTarget?.pathDisplay ?? '',
-        })}
+        open={discardTargets !== null && discardTargets.length > 0}
+        title={
+          discardTargets && discardTargets.length > 1
+            ? t('staging.discardSelectedTitle', { count: discardTargets.length })
+            : t('staging.discardTitle')
+        }
+        description={
+          discardTargets && discardTargets.length > 1
+            ? t('staging.discardSelectedDescription', { count: discardTargets.length })
+            : t('staging.discardDescription', {
+                path: discardTargets?.[0]?.pathDisplay ?? '',
+              })
+        }
         confirmLabel={t('staging.discardConfirm')}
         destructive
         pending={discardMutation.isPending}
         error={visibleDiscardError ? <span>{t(visibleDiscardError)}</span> : undefined}
         onCancel={() => {
           if (!discardMutation.isPending) {
-            setDiscardTarget(null);
+            setDiscardTargets(null);
             discardMutation.reset();
           }
         }}
         onConfirm={() => {
-          if (discardTarget) {
-            discardMutation.mutate(discardTarget);
+          if (discardTargets && discardTargets.length > 0) {
+            discardMutation.mutate(discardTargets);
           }
         }}
       />

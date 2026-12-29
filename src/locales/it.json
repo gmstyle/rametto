@@ -206,7 +206,11 @@
     "fileNotFound": "Questo file non ha un diff sul lato selezionato.",
     "copyRelativePath": "Copia percorso relativo",
     "copyFullPath": "Copia percorso completo",
-    "pathCopied": "Percorso copiato."
+    "pathCopied": "Percorso copiato.",
+    "selectedCount": "{{count}} selezionati",
+    "clearSelection": "Annulla selezione",
+    "copySelectedRelativePaths": "Copia {{count}} percorsi relativi",
+    "copySelectedFullPaths": "Copia {{count}} percorsi completi"
   },
   "diff": {
     "loading": "Caricamento del visualizzatore di diff…",
@@ -302,7 +306,14 @@
     "stageAll": "Stage tutto",
     "unstageAll": "Unstage tutto",
     "stagedAll": "Tutte le modifiche messe in stage.",
-    "unstagedAll": "Tutte le modifiche rimosse dallo stage."
+    "unstagedAll": "Tutte le modifiche rimosse dallo stage.",
+    "stageSelected": "Stage ({{count}})",
+    "unstageSelected": "Unstage ({{count}})",
+    "discardSelected": "Scarta ({{count}})",
+    "stagedSelected": "{{count}} file messi in stage.",
+    "unstagedSelected": "{{count}} file rimossi dallo stage.",
+    "discardSelectedTitle": "Scartare le modifiche a {{count}} file?",
+    "discardSelectedDescription": "Tutte le modifiche fuori stage dei {{count}} file selezionati andranno perse definitivamente."
   },
   "commit": {
     "title": "Commit",
@@ -345,6 +356,13 @@
     "quickStash": "Stash rapido (includi non tracciati)",
     "pushWithOptions": "Metti in stash…",
     "pushed": "Modifiche salvate in stash.",
+    "quickStashFile": "Stash rapido del file",
+    "stashFile": "Metti file in stash…",
+    "quickStashSelected": "Stash rapido di {{count}} file",
+    "stashSelected": "Metti {{count}} file in stash…",
+    "stashAllWithOptions": "Metti tutto in stash…",
+    "pushSelectedDescription": "Salva i {{count}} file selezionati nello stack degli stash.",
+    "pushedSelected": "{{count}} file salvati in stash.",
     "inspectTitle": "Anteprima stash",
     "inspectLoading": "Caricamento diff dello stash…",
     "inspectError": "Impossibile caricare il diff dello stash.",

@@ -873,14 +873,27 @@ pub struct StashPushDto {
     pub message: Option<String>,
     /// Whether to include untracked files.
     pub include_untracked: bool,
+    /// Optional subset of paths to stash. When empty, all changes are stashed.
+    #[serde(default)]
+    pub paths: Vec<RawPathDto>,
 }
 
-impl From<StashPushDto> for StashPushRequest {
-    fn from(request: StashPushDto) -> Self {
-        Self {
-            message: request.message,
-            include_untracked: request.include_untracked,
+impl StashPushDto {
+    /// Decodes the raw path bytes and converts into the core stash request.
+    ///
+    /// # Errors
+    ///
+    /// Returns `invalid_path` when any entry in `paths` has malformed base64.
+    pub fn into_core(self) -> Result<StashPushRequest, CommandError> {
+        let mut paths = Vec::with_capacity(self.paths.len());
+        for path in self.paths {
+            paths.push(path.decode()?);
         }
+        Ok(StashPushRequest {
+            message: self.message,
+            include_untracked: self.include_untracked,
+            paths,
+        })
     }
 }
 

@@ -31,6 +31,8 @@ pub struct StashPushRequest {
     pub message: Option<String>,
     /// Whether untracked files are included in the stash.
     pub include_untracked: bool,
+    /// Optional subset of paths to stash. When empty, all working-tree changes are stashed.
+    pub paths: Vec<RawPath>,
 }
 
 /// One entry in the stash stack.

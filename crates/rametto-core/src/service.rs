@@ -211,6 +211,33 @@ impl GitRouter {
         self.execute(|engine| engine.unstage_all(repository))
     }
 
+    /// Stages the selected non-conflicted unstaged or untracked paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn stage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.execute(|engine| engine.stage_paths(repository, paths))
+    }
+
+    /// Unstages the selected non-conflicted staged paths back to `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn unstage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.execute(|engine| engine.unstage_paths(repository, paths))
+    }
+
+    /// Discards unstaged changes or removes untracked files for the selected paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when any path cannot be discarded.
+    pub fn discard_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.execute(|engine| engine.discard_paths(repository, paths))
+    }
+
     /// Discards unstaged changes for a path.
     ///
     /// # Errors
@@ -1093,6 +1120,33 @@ impl RepositoryService {
     /// Returns an engine error when the index cannot be updated.
     pub fn unstage_all(&self, repository: &Path) -> Result<(), EngineError> {
         self.router.unstage_all(repository)
+    }
+
+    /// Stages the selected non-conflicted unstaged or untracked paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn stage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.router.stage_paths(repository, paths)
+    }
+
+    /// Unstages the selected non-conflicted staged paths back to `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the index cannot be updated.
+    pub fn unstage_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.router.unstage_paths(repository, paths)
+    }
+
+    /// Discards unstaged changes or removes untracked files for the selected paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when any path cannot be discarded.
+    pub fn discard_paths(&self, repository: &Path, paths: &[RawPath]) -> Result<(), EngineError> {
+        self.router.discard_paths(repository, paths)
     }
 
     /// Lists configured Git remotes sorted by name.

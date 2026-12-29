@@ -206,7 +206,11 @@
     "fileNotFound": "Este archivo no tiene diff en el lado seleccionado.",
     "copyRelativePath": "Copiar ruta relativa",
     "copyFullPath": "Copiar ruta completa",
-    "pathCopied": "Ruta copiada."
+    "pathCopied": "Ruta copiada.",
+    "selectedCount": "{{count}} seleccionados",
+    "clearSelection": "Limpiar selección",
+    "copySelectedRelativePaths": "Copiar {{count}} rutas relativas",
+    "copySelectedFullPaths": "Copiar {{count}} rutas completas"
   },
   "diff": {
     "loading": "Cargando visor de diff…",
@@ -302,7 +306,14 @@
     "stageAll": "Preparar todo",
     "unstageAll": "Despreparar todo",
     "stagedAll": "Todos los cambios preparados.",
-    "unstagedAll": "Todos los cambios despreparados."
+    "unstagedAll": "Todos los cambios despreparados.",
+    "stageSelected": "Preparar ({{count}})",
+    "unstageSelected": "Despreparar ({{count}})",
+    "discardSelected": "Descartar ({{count}})",
+    "stagedSelected": "{{count}} archivos preparados.",
+    "unstagedSelected": "{{count}} archivos despreparados.",
+    "discardSelectedTitle": "¿Descartar cambios de {{count}} archivos?",
+    "discardSelectedDescription": "Todos los cambios sin preparar de los {{count}} archivos seleccionados se perderán permanentemente."
   },
   "commit": {
     "title": "Confirmar",
@@ -345,6 +356,13 @@
     "quickStash": "Stash rápido (incluir sin seguimiento)",
     "pushWithOptions": "Guardar en stash…",
     "pushed": "Cambios guardados en stash.",
+    "quickStashFile": "Stash rápido del archivo",
+    "stashFile": "Guardar archivo en stash…",
+    "quickStashSelected": "Stash rápido de {{count}} archivos",
+    "stashSelected": "Guardar {{count}} archivos en stash…",
+    "stashAllWithOptions": "Guardar todo en stash…",
+    "pushSelectedDescription": "Guarda los {{count}} archivos seleccionados en la pila de stashes.",
+    "pushedSelected": "{{count}} archivos guardados en stash.",
     "inspectTitle": "Vista previa del stash",
     "inspectLoading": "Cargando diff del stash…",
     "inspectError": "No se pudo cargar el diff del stash.",
