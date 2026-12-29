@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "typecheck": "cargo run --quiet --manifest-path src-tauri/Cargo.toml --bin export_bindings && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "lint": "eslint .",
+    "lint": "cargo run --quiet --manifest-path src-tauri/Cargo.toml --bin export_bindings && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "cargo run --quiet --manifest-path src-tauri/Cargo.toml --bin export_bindings && vitest run",
