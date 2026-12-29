@@ -38,6 +38,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   between the SVG commit graph rail and commit selection cards, Diff Peek
   (`Space`), and five persisted light/dark color palettes (`cobalt` default,
   `teal`, `ink`, `copper`, `forest`).
+- **UX polish & desktop workflows**:
+  - All-branches vs current-branch commit log scope toggle, seamless SVG
+    graph curves, and automatic scroll-to-commit when selecting branches,
+    tags, remotes, reflog entries, or search results (with automatic scope
+    switching, filter clearing, and pagination).
+  - Cross-branch stash apply/pop with conflict recovery and clickable stash
+    diff inspection (including untracked files) with direct Apply/Pop/Drop
+    actions.
+  - Rich right-click context menus across working-tree files, Local Changes,
+    commit graph rows, and changed-file lists, native WebKitGTK context-menu
+    suppression on non-editable shell areas, compact working-tree header
+    with `Stage all`/`Unstage all`, and `Ctrl/Shift+Click` multi-selection
+    for batch stage, unstage, discard, and path-scoped stash push.
+  - Persisted workspace split sizes and inspector layout (`bottom`/`right`),
+    shell-free desktop launchers to open repositories or files in the
+    terminal, editor, or file manager, and refined WebKitGTK focus rings and
+    dark-mode contrast.
 - **Hardening & distribution (M6)**:
   - Local-first rotating diagnostics logger (`rametto.log`, 2 MiB cap,
     200-entry ring buffer) and panic crash hook (`last-crash.log`) with zero
