@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Releases & downloads
+    url: https://github.com/gmstyle/rametto/releases
+    about: Check if your issue is already fixed in the latest release.
+  - name: Changelog
+    url: https://github.com/gmstyle/rametto/blob/main/CHANGELOG.md
+    about: Review recent changes and release notes.
