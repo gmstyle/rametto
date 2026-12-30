@@ -60,6 +60,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::open_in_terminal,
             commands::open_in_editor,
             commands::reveal_in_file_manager,
+            commands::open_external_url,
             commands::repository_remotes,
             commands::add_remote,
             commands::rename_remote,

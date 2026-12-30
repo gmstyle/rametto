@@ -1,13 +1,14 @@
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { RepositoryDto, SyncProgressDto_Serialize } from '@/lib/bindings';
-import { BackendCommandError, commandErrorMessageKey } from '@/lib/errors';
+import { commandErrorMessageKey, extractCommandErrorDetails } from '@/lib/errors';
 
 import { cancelJob, cloneRepository } from './api';
 import { deriveRepoNameFromUrl, joinRepositoryPath } from './clone-utils';
@@ -67,8 +68,19 @@ function CloneRepositoryForm({ onClose, onCloned }: CloneRepositoryFormProps) {
   const [isPending, setIsPending] = useState(false);
   const [progress, setProgress] = useState<SyncProgressDto_Serialize | null>(null);
   const [error, setError] = useState<{ message: string; details: string | null } | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
   const activeJobIdRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (activeJobIdRef.current) {
+        void cancelJob(activeJobIdRef.current).catch(() => undefined);
+        activeJobIdRef.current = null;
+      }
+    };
+  }, []);
 
   const destinationPreview = joinRepositoryPath(parentDir, folderName);
   const canSubmit =
@@ -115,7 +127,6 @@ function CloneRepositoryForm({ onClose, onCloned }: CloneRepositoryFormProps) {
     }
     setIsPending(true);
     setError(null);
-    setShowDetails(false);
     setProgress(null);
     activeJobIdRef.current = null;
     try {
@@ -128,24 +139,30 @@ function CloneRepositoryForm({ onClose, onCloned }: CloneRepositoryFormProps) {
           depth: shallow ? 1 : null,
         },
         (next) => {
+          if (!mountedRef.current) {
+            void cancelJob(next.jobId).catch(() => undefined);
+            return;
+          }
           activeJobIdRef.current = next.jobId;
           setProgress(next);
         },
       );
+      if (!mountedRef.current) {
+        return;
+      }
       onCloned(repo);
     } catch (err) {
+      if (!mountedRef.current) {
+        return;
+      }
       const key = commandErrorMessageKey(err);
       const message = key ? t(key) : t('clone.failed');
-      const details =
-        err instanceof BackendCommandError
-          ? err.details
-            ? Object.values(err.details).join('\n')
-            : err.message
-          : null;
-      setError({ message, details });
+      setError({ message, details: extractCommandErrorDetails(err) });
     } finally {
       activeJobIdRef.current = null;
-      setIsPending(false);
+      if (mountedRef.current) {
+        setIsPending(false);
+      }
     }
   };
 
@@ -279,30 +296,7 @@ function CloneRepositoryForm({ onClose, onCloned }: CloneRepositoryFormProps) {
         </div>
       ) : null}
 
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-danger/40 bg-diff-deletion-bg px-3 py-2 text-xs text-diff-deletion-foreground"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span>{error.message}</span>
-            {error.details ? (
-              <button
-                type="button"
-                className="shrink-0 underline underline-offset-2"
-                onClick={() => setShowDetails((value) => !value)}
-              >
-                {showDetails ? t('sync.hideDetails') : t('sync.showDetails')}
-              </button>
-            ) : null}
-          </div>
-          {showDetails && error.details ? (
-            <pre className="mt-2 max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-              {error.details}
-            </pre>
-          ) : null}
-        </div>
-      ) : null}
+      {error ? <CommandErrorAlert message={error.message} details={error.details} /> : null}
 
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="outline" size="sm" onClick={handleCancel}>

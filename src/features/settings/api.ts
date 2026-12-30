@@ -62,6 +62,14 @@ export async function persistAppSettings(preferences: Preferences): Promise<Pref
   return toPreferences(result.data);
 }
 
+/** Opens an external `https://` URL in the system default browser. */
+export async function openExternalUrl(url: string): Promise<void> {
+  const result = await commands.openExternalUrl(url);
+  if (result.status === 'error') {
+    throw new BackendCommandError(result.error);
+  }
+}
+
 function toPreferences(settings: AppSettingsDto_Serialize): Preferences {
   return {
     locale: settings.locale,

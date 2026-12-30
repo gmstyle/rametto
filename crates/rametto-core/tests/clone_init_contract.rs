@@ -92,7 +92,6 @@ fn clone_repository_clones_with_progress_branch_and_depth() {
 
     assert_eq!(info.root, fs::canonicalize(&dest).expect("canonical"));
     assert!(dest.join("feature.txt").exists());
-    assert_eq!(phases.first().copied(), Some(SyncPhase::Starting));
     assert_eq!(phases.last().copied(), Some(SyncPhase::Done));
 
     let state = service

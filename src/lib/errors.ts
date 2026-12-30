@@ -79,3 +79,17 @@ export function commandErrorMessageKey(error: unknown): ErrorMessageKey | null {
   }
   return null;
 }
+
+/** Extracts human-readable diagnostic details from a backend command error. */
+export function extractCommandErrorDetails(error: unknown): string | null {
+  if (!(error instanceof BackendCommandError)) {
+    return null;
+  }
+  if (error.details) {
+    const values = Object.values(error.details).filter((value) => value.length > 0);
+    if (values.length > 0) {
+      return values.join('\n');
+    }
+  }
+  return error.message || null;
+}

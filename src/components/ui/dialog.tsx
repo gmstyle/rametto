@@ -41,7 +41,7 @@ export function Dialog({
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
           <RadixDialog.Content
-            aria-describedby={description ? undefined : undefined}
+            {...(description ? {} : { 'aria-describedby': undefined })}
             className={cn(
               'pointer-events-auto flex max-h-[min(42rem,calc(100vh-2rem))] w-[min(34rem,calc(100vw-2rem))] flex-col rounded-lg border border-border-strong/80 bg-surface p-5 text-foreground shadow-xl focus:outline-none',
               className,

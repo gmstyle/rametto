@@ -68,6 +68,7 @@ vi.mock('@/lib/bindings', () => ({
     openInTerminal: vi.fn(),
     openInEditor: vi.fn(),
     revealInFileManager: vi.fn(),
+    openExternalUrl: vi.fn(),
     repositoryRemotes: vi.fn(),
     mergeRef: vi.fn(),
     rebaseOnto: vi.fn(),

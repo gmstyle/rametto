@@ -152,6 +152,24 @@ pub fn reveal_in_file_manager(
     })
 }
 
+/// Opens an external `https://` URL in the system default browser via `xdg-open`.
+///
+/// # Errors
+///
+/// Returns [`EngineError::InvalidRemoteUrl`] when the URL is not a valid
+/// `https://` URL or contains whitespace/control characters, or
+/// [`EngineError::InvalidOperation`] if the browser launcher cannot start.
+pub fn open_external_url(url: &str) -> Result<(), EngineError> {
+    let valid_host = url
+        .strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
+    if !valid_host || url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return Err(EngineError::InvalidRemoteUrl(url.to_owned()));
+    }
+    spawn_detached("xdg-open", &[std::ffi::OsStr::new(url)], None)
+        .map_err(|error| EngineError::InvalidOperation(format!("unable to open URL: {error}")))
+}
+
 fn spawn_detached(
     program: &str,
     args: &[&std::ffi::OsStr],
@@ -202,5 +220,25 @@ mod tests {
         let err = resolve_repo_target(repo, Some(&RawPath::from_bytes(traversal.as_bytes())))
             .expect_err("must reject traversal");
         assert!(matches!(err, EngineError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn open_external_url_rejects_invalid_schemes_and_whitespace() {
+        for bad in [
+            "",
+            "http://example.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://example.com/a b",
+            "https://example.com\n",
+        ] {
+            let err = open_external_url(bad).expect_err("must reject invalid URL");
+            assert!(
+                matches!(err, EngineError::InvalidRemoteUrl(_)),
+                "expected InvalidRemoteUrl for {bad:?}, got {err:?}"
+            );
+        }
     }
 }

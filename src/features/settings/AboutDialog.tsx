@@ -4,7 +4,10 @@ import { RamettoLogo } from '@/components/RamettoLogo';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 
+import { openExternalUrl } from './api';
 import packageJson from '../../../package.json';
+
+const REPOSITORY_URL = 'https://github.com/gmstyle/rametto';
 
 interface AboutDialogProps {
   /** Whether the dialog is open. */
@@ -16,6 +19,14 @@ interface AboutDialogProps {
 /** About dialog displaying application version, license and repository link. */
 export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
   const { t } = useTranslation();
+
+  const handleOpenRepo = () => {
+    if ('__TAURI_INTERNALS__' in window) {
+      void openExternalUrl(REPOSITORY_URL).catch(() => undefined);
+    } else {
+      window.open(REPOSITORY_URL, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
     <Dialog
@@ -40,14 +51,13 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
         <p className="max-w-xs text-sm text-muted-foreground">{t('about.description')}</p>
         <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           <span>{t('about.license')}</span>
-          <a
-            href="https://github.com/gmstyle/rametto"
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary underline-offset-4 hover:underline"
+          <button
+            type="button"
+            onClick={handleOpenRepo}
+            className="cursor-pointer text-primary underline-offset-4 hover:underline"
           >
             github.com/gmstyle/rametto
-          </a>
+          </button>
         </div>
       </div>
     </Dialog>

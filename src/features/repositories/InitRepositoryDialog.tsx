@@ -3,11 +3,12 @@ import { FolderOpen } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { RepositoryDto } from '@/lib/bindings';
-import { BackendCommandError, commandErrorMessageKey } from '@/lib/errors';
+import { commandErrorMessageKey, extractCommandErrorDetails } from '@/lib/errors';
 
 import { initRepository } from './api';
 import { rawPathFromString } from './paths';
@@ -60,7 +61,6 @@ function InitRepositoryForm({ onCancel, onInitialized }: InitRepositoryFormProps
   const [initialBranch, setInitialBranch] = useState('main');
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string | null } | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
 
   const pickDirectory = async () => {
     try {
@@ -86,7 +86,6 @@ function InitRepositoryForm({ onCancel, onInitialized }: InitRepositoryFormProps
     }
     setIsPending(true);
     setError(null);
-    setShowDetails(false);
     try {
       const trimmedBranch = initialBranch.trim();
       const repo = await initRepository({
@@ -97,13 +96,7 @@ function InitRepositoryForm({ onCancel, onInitialized }: InitRepositoryFormProps
     } catch (err) {
       const key = commandErrorMessageKey(err);
       const message = key ? t(key) : t('init.failed');
-      const details =
-        err instanceof BackendCommandError
-          ? err.details
-            ? Object.values(err.details).join('\n')
-            : err.message
-          : null;
-      setError({ message, details });
+      setError({ message, details: extractCommandErrorDetails(err) });
     } finally {
       setIsPending(false);
     }
@@ -151,30 +144,7 @@ function InitRepositoryForm({ onCancel, onInitialized }: InitRepositoryFormProps
         />
       </label>
 
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-danger/40 bg-diff-deletion-bg px-3 py-2 text-xs text-diff-deletion-foreground"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span>{error.message}</span>
-            {error.details ? (
-              <button
-                type="button"
-                className="shrink-0 underline underline-offset-2"
-                onClick={() => setShowDetails((value) => !value)}
-              >
-                {showDetails ? t('sync.hideDetails') : t('sync.showDetails')}
-              </button>
-            ) : null}
-          </div>
-          {showDetails && error.details ? (
-            <pre className="mt-2 max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-              {error.details}
-            </pre>
-          ) : null}
-        </div>
-      ) : null}
+      {error ? <CommandErrorAlert message={error.message} details={error.details} /> : null}
 
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="outline" size="sm" disabled={isPending} onClick={onCancel}>

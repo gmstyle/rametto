@@ -50,6 +50,8 @@ interface RepositoryWorkspaceProps {
   onPaletteOpenChange?: (open: boolean) => void;
   /** Optional callback to open the global keyboard shortcuts dialog. */
   onOpenShortcuts?: () => void;
+  /** Whether a shell-level modal dialog is currently open. */
+  globalDialogOpen?: boolean;
 }
 
 /** Fork-style viewport-locked repository workspace with resizable splits and Diff Peek. */
@@ -62,6 +64,7 @@ export function RepositoryWorkspace({
   paletteOpen: controlledPaletteOpen,
   onPaletteOpenChange,
   onOpenShortcuts,
+  globalDialogOpen = false,
 }: RepositoryWorkspaceProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -144,11 +147,15 @@ export function RepositoryWorkspace({
       const target = event.target;
       const typing =
         target instanceof HTMLElement &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((open) => !open);
       } else if (
+        !onOpenShortcuts &&
         event.key === '?' &&
         !typing &&
         !event.ctrlKey &&
@@ -160,6 +167,7 @@ export function RepositoryWorkspace({
       } else if (
         event.code === 'Space' &&
         !typing &&
+        !globalDialogOpen &&
         !paletteOpen &&
         !reflogOpen &&
         !shortcutsOpen &&
@@ -177,7 +185,9 @@ export function RepositoryWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     branchAtOid,
+    globalDialogOpen,
     isChangesMode,
+    onOpenShortcuts,
     paletteOpen,
     reflogOpen,
     resetAtOid,
