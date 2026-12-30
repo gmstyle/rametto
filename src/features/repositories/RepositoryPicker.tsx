@@ -1,4 +1,4 @@
-import { FolderGit2, FolderOpen, History } from 'lucide-react';
+import { Download, FolderGit2, FolderOpen, FolderPlus, History } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -11,10 +11,14 @@ import { useRecentRepositories } from './queries';
 interface RepositoryPickerProps {
   /** Called with the repository identity after a successful open. */
   onOpened: (repository: RepositoryDto) => void;
+  /** Opens the clone repository dialog. */
+  onClone?: () => void;
+  /** Opens the initialize repository dialog. */
+  onInit?: () => void;
 }
 
 /** Empty workspace state with folder picker and recent repositories. */
-export function RepositoryPicker({ onOpened }: RepositoryPickerProps) {
+export function RepositoryPicker({ onOpened, onClone, onInit }: RepositoryPickerProps) {
   const { t } = useTranslation();
   const recentQuery = useRecentRepositories();
   const opener = useOpenRepository({ onOpened });
@@ -42,15 +46,28 @@ export function RepositoryPicker({ onOpened }: RepositoryPickerProps) {
       </h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{t('emptyState.description')}</p>
 
-      <Button
-        type="button"
-        className="mt-6"
-        disabled={opener.isPending}
-        onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
-      >
-        <FolderOpen aria-hidden className="size-4" />
-        {opener.isPending ? t('picker.opening') : t('picker.openButton')}
-      </Button>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+        <Button
+          type="button"
+          disabled={opener.isPending}
+          onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
+        >
+          <FolderOpen aria-hidden className="size-4" />
+          {opener.isPending ? t('picker.opening') : t('picker.openButton')}
+        </Button>
+        {onClone ? (
+          <Button type="button" variant="outline" disabled={opener.isPending} onClick={onClone}>
+            <Download aria-hidden className="size-4" />
+            {t('picker.cloneButton')}
+          </Button>
+        ) : null}
+        {onInit ? (
+          <Button type="button" variant="outline" disabled={opener.isPending} onClick={onInit}>
+            <FolderPlus aria-hidden className="size-4" />
+            {t('picker.initButton')}
+          </Button>
+        ) : null}
+      </div>
 
       {openErrorKey ? (
         <p role="alert" className="mt-3 text-sm text-danger">

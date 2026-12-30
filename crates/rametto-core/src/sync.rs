@@ -1,6 +1,21 @@
 //! Synchronization domain models, validation, progress parsing and redaction.
 
+use std::path::PathBuf;
+
 use crate::EngineError;
+
+/// Request to clone a Git repository into a destination directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneRequest {
+    /// Remote URL or local repository path to clone from.
+    pub url: String,
+    /// Destination directory where the repository will be cloned.
+    pub destination: PathBuf,
+    /// Optional branch or tag name to check out (`--branch`).
+    pub branch: Option<String>,
+    /// Optional shallow clone depth (`--depth`).
+    pub depth: Option<u32>,
+}
 
 /// Configured Git remote metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]

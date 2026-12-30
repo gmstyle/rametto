@@ -11,18 +11,19 @@ use tauri_specta::Event as _;
 
 use crate::{
     dto::{
-        AddRemoteDto, AppSettingsDto, BackendDto, CherryPickRequestDto, ColorPaletteDto,
-        CommitDiffDto, CommitLogPageDto, CommitRequestDto, CommitSummaryDto, ConflictFileDto,
-        CreateBranchDto, CreateTagDto, DensityDto, DiagnosticsSummaryDto, DiffSideDto,
-        EngineAvailabilityDto, EngineStatusDto, FetchRequestDto, FileDiffDto,
-        HistoryOperationResultDto, InspectorLayoutDto, LogScopeDto, MergeRequestDto,
-        PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto, RebaseRequestDto,
-        RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto, RenameRemoteDto,
-        RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto, RepositoryRefDto,
-        RepositoryStateDto, RepositoryStatusDto, ResetRequestDto, ResolveConflictRequestDto,
-        RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto, SetRemoteUrlDto,
-        SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto, SyncProgressDto, SyncSummaryDto,
-        ThemePreferenceDto, UiLocaleDto, UpdateStatusDto, WorktreeDiffDto,
+        AddRemoteDto, AppSettingsDto, BackendDto, CherryPickRequestDto, CloneRepositoryDto,
+        ColorPaletteDto, CommitDiffDto, CommitLogPageDto, CommitRequestDto, CommitSummaryDto,
+        ConflictFileDto, CreateBranchDto, CreateTagDto, DensityDto, DiagnosticsSummaryDto,
+        DiffSideDto, EngineAvailabilityDto, EngineStatusDto, FetchRequestDto, FileDiffDto,
+        HistoryOperationResultDto, InitRepositoryDto, InspectorLayoutDto, LogScopeDto,
+        MergeRequestDto, PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto,
+        RebaseRequestDto, RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto,
+        RenameRemoteDto, RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto,
+        RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto, ResetRequestDto,
+        ResolveConflictRequestDto, RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto,
+        SetRemoteUrlDto, SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto,
+        SyncProgressDto, SyncSummaryDto, ThemePreferenceDto, UiLocaleDto, UpdateStatusDto,
+        WorktreeDiffDto,
     },
     error::CommandError,
     persistence::{
@@ -78,6 +79,88 @@ pub async fn open_repository(
     let service = state.service();
     let info: RepositoryInfo =
         run_blocking("repository open", move || service.open_repository(&path)).await?;
+    register_opened_repository(&state, &app, info).await
+}
+
+/// Initializes a new Git repository, registers it and opens its watcher.
+///
+/// # Errors
+///
+/// Returns `invalid_path`, `invalid_operation`, `cli_unavailable` or an I/O/Git
+/// error when initialization fails.
+#[tauri::command]
+pub async fn init_repository(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: InitRepositoryDto,
+) -> Result<RepositoryDto, CommandError> {
+    let path = decoded_os_path(&request.path)?;
+    let initial_branch = request.initial_branch;
+    let service = state.service();
+    let info: RepositoryInfo = run_blocking("repository init", move || {
+        service.init_repository(&path, initial_branch.as_deref())
+    })
+    .await?;
+    register_opened_repository(&state, &app, info).await
+}
+
+/// Clones a Git repository with live progress and cooperative cancellation, then opens it.
+///
+/// # Errors
+///
+/// Returns `invalid_remote_url`, `invalid_path`, `cancelled`,
+/// `authentication_failed`, `network_error`, `cli_unavailable` or a Git error.
+#[tauri::command]
+pub async fn clone_repository(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: CloneRepositoryDto,
+    on_progress: tauri::ipc::Channel<SyncProgressDto>,
+) -> Result<RepositoryDto, CommandError> {
+    let destination = decoded_os_path(&request.destination)?;
+    let core_request = rametto_core::CloneRequest {
+        url: request.url,
+        destination,
+        branch: request.branch,
+        depth: request.depth,
+    };
+    let (job_id, cancel) = state.register_job("clone");
+    let _ = on_progress.send(SyncProgressDto {
+        job_id: job_id.clone(),
+        phase: SyncPhaseDto::Starting,
+        message: "clone starting".to_owned(),
+        current: None,
+        total: None,
+        percent: None,
+    });
+    let service = state.service();
+    let job_id_worker = job_id.clone();
+    let progress_channel = on_progress.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        let mut forward = |progress: rametto_core::SyncProgress| {
+            let _ = progress_channel.send(SyncProgressDto::from_core(&job_id_worker, progress));
+        };
+        service.clone_repository(&core_request, &cancel, &mut forward)
+    })
+    .await;
+    state.finish_job(&job_id);
+    let info = match joined {
+        Ok(Ok(info)) => info,
+        Ok(Err(error)) => return Err(CommandError::from_engine(error)),
+        Err(error) => {
+            return Err(CommandError::from_engine(EngineError::Io(
+                std::io::Error::other(format!("clone task failed: {error}")),
+            )));
+        }
+    };
+    register_opened_repository(&state, &app, info).await
+}
+
+async fn register_opened_repository(
+    state: &State<'_, AppState>,
+    app: &AppHandle,
+    info: RepositoryInfo,
+) -> Result<RepositoryDto, CommandError> {
     let now = current_unix_seconds();
     let repository = state.register_repository_persisted(info, now).await;
     let emit_app = app.clone();
@@ -103,7 +186,7 @@ pub async fn open_repository(
         ],
         origin: RepoChangeOrigin::Operation,
     };
-    emit_changed(&app, &event);
+    emit_changed(app, &event);
     Ok(repository_dto(&repository))
 }
 

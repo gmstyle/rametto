@@ -3,7 +3,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Activity,
   ChevronDown,
+  Download,
   FolderOpen,
+  FolderPlus,
   Info,
   Keyboard,
   LogOut,
@@ -24,7 +26,9 @@ import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { DiagnosticsDialog } from '@/features/diagnostics/DiagnosticsDialog';
 import { EngineStatus } from '@/features/engine-status/EngineStatus';
+import { CloneRepositoryDialog } from '@/features/repositories/CloneRepositoryDialog';
 import { FooterStatus } from '@/features/repositories/FooterStatus';
+import { InitRepositoryDialog } from '@/features/repositories/InitRepositoryDialog';
 import { RepositoryPicker } from '@/features/repositories/RepositoryPicker';
 import { RepositoryWorkspace } from '@/features/repositories/RepositoryWorkspace';
 import {
@@ -71,6 +75,8 @@ function AppShell() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [initOpen, setInitOpen] = useState(false);
   const skipInitialSessionSave = useRef(true);
   const windowShownRef = useRef(false);
   const bootReady = preferences.loaded && sessionReady;
@@ -278,6 +284,20 @@ function AppShell() {
     },
     {
       kind: 'item',
+      key: 'clone-repo',
+      label: t('menu.cloneRepository'),
+      icon: <Download aria-hidden className="size-3.5" />,
+      onSelect: () => setCloneOpen(true),
+    },
+    {
+      kind: 'item',
+      key: 'init-repo',
+      label: t('menu.initRepository'),
+      icon: <FolderPlus aria-hidden className="size-3.5" />,
+      onSelect: () => setInitOpen(true),
+    },
+    {
+      kind: 'item',
       key: 'close-tab',
       label: t('menu.closeTab'),
       icon: <X aria-hidden className="size-3.5" />,
@@ -348,6 +368,7 @@ function AppShell() {
           <ActionMenu
             align="start"
             contentClassName="w-60"
+            onCloseAutoFocus={(event) => event.preventDefault()}
             items={appMenuItems}
             trigger={
               <button
@@ -364,66 +385,97 @@ function AppShell() {
           />
 
           {tabs.length > 0 ? (
-            <div
-              role="tablist"
-              aria-label={t('tabs.label')}
-              className="r-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-            >
-              {tabs.map((tab, index) => {
-                const active = tab.repoId === activeRepoId;
-                return (
-                  <div
-                    key={tab.repoId}
-                    role="presentation"
-                    className={`flex h-7 shrink-0 items-center rounded-md border transition-colors ${
-                      active
-                        ? 'border-border-strong bg-accent text-accent-foreground'
-                        : 'border-transparent text-muted-foreground hover:bg-surface-muted hover:text-foreground'
-                    }`}
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <div
+                role="tablist"
+                aria-label={t('tabs.label')}
+                className="r-scroll flex min-w-0 items-center gap-1 overflow-x-auto"
+              >
+                {tabs.map((tab, index) => {
+                  const active = tab.repoId === activeRepoId;
+                  return (
+                    <div
+                      key={tab.repoId}
+                      role="presentation"
+                      className={`flex h-7 shrink-0 items-center rounded-md border transition-colors ${
+                        active
+                          ? 'border-border-strong bg-accent text-accent-foreground'
+                          : 'border-transparent text-muted-foreground hover:bg-surface-muted hover:text-foreground'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        id={`repo-tab-${tab.repoId}`}
+                        tabIndex={active ? 0 : -1}
+                        aria-selected={active}
+                        title={tab.root.display}
+                        onClick={() => activateTab(tab.repoId)}
+                        onKeyDown={(event) => handleTabKeyDown(event, index)}
+                        className="flex max-w-44 items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
+                      >
+                        <span
+                          aria-hidden
+                          className={`size-1.5 shrink-0 rounded-full ${
+                            active ? 'bg-primary' : 'bg-muted-foreground/50'
+                          }`}
+                        />
+                        <span className="truncate">{tab.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('tabs.closeTab', { name: tab.name })}
+                        onClick={() => handleCloseTab(tab.repoId)}
+                        className="mr-1 grid size-4 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
+                      >
+                        <X aria-hidden className="size-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <ActionMenu
+                align="start"
+                contentClassName="w-52"
+                onCloseAutoFocus={(event) => event.preventDefault()}
+                items={[
+                  {
+                    kind: 'item',
+                    key: 'tab-open',
+                    label: t('menu.openRepository'),
+                    icon: <FolderOpen aria-hidden className="size-3.5" />,
+                    shortcut: 'Ctrl+O',
+                    onSelect: () => void opener.pickAndOpen(t('picker.dialogTitle')),
+                  },
+                  {
+                    kind: 'item',
+                    key: 'tab-clone',
+                    label: t('menu.cloneRepository'),
+                    icon: <Download aria-hidden className="size-3.5" />,
+                    onSelect: () => setCloneOpen(true),
+                  },
+                  {
+                    kind: 'item',
+                    key: 'tab-init',
+                    label: t('menu.initRepository'),
+                    icon: <FolderPlus aria-hidden className="size-3.5" />,
+                    onSelect: () => setInitOpen(true),
+                  },
+                ]}
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 shrink-0 focus-visible:ring-inset data-[state=open]:bg-surface-muted"
+                    aria-label={t('picker.openButton')}
+                    title={t('picker.openButton')}
+                    disabled={opener.isPending}
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      id={`repo-tab-${tab.repoId}`}
-                      tabIndex={active ? 0 : -1}
-                      aria-selected={active}
-                      title={tab.root.display}
-                      onClick={() => activateTab(tab.repoId)}
-                      onKeyDown={(event) => handleTabKeyDown(event, index)}
-                      className="flex max-w-44 items-center gap-1.5 truncate px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
-                    >
-                      <span
-                        aria-hidden
-                        className={`size-1.5 shrink-0 rounded-full ${
-                          active ? 'bg-primary' : 'bg-muted-foreground/50'
-                        }`}
-                      />
-                      <span className="truncate">{tab.name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={t('tabs.closeTab', { name: tab.name })}
-                      onClick={() => handleCloseTab(tab.repoId)}
-                      className="mr-1 grid size-4 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none focus-visible:ring-inset"
-                    >
-                      <X aria-hidden className="size-3" />
-                    </button>
-                  </div>
-                );
-              })}
-              <Tooltip content={t('picker.openButton')}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0"
-                  aria-label={t('picker.openButton')}
-                  disabled={opener.isPending}
-                  onClick={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
-                >
-                  <Plus aria-hidden className="size-4" />
-                </Button>
-              </Tooltip>
+                    <Plus aria-hidden className="size-4" />
+                  </Button>
+                }
+              />
             </div>
           ) : (
             <div className="min-w-0 flex-1" />
@@ -438,6 +490,8 @@ function AppShell() {
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
         <DiagnosticsDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
+        <CloneRepositoryDialog open={cloneOpen} onOpenChange={setCloneOpen} onCloned={openTab} />
+        <InitRepositoryDialog open={initOpen} onOpenChange={setInitOpen} onInitialized={openTab} />
 
         {tabs.length > 0 && pickerOpenErrorKey ? (
           <p
@@ -471,13 +525,19 @@ function AppShell() {
               repository={activeRepository}
               onClose={() => handleCloseTab(activeRepository.repoId)}
               onOpenRepository={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
+              onCloneRepository={() => setCloneOpen(true)}
+              onInitRepository={() => setInitOpen(true)}
               paletteOpen={paletteOpen}
               onPaletteOpenChange={setPaletteOpen}
               onOpenShortcuts={() => setShortcutsOpen(true)}
             />
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
-              <RepositoryPicker onOpened={openTab} />
+              <RepositoryPicker
+                onOpened={openTab}
+                onClone={() => setCloneOpen(true)}
+                onInit={() => setInitOpen(true)}
+              />
             </div>
           )}
           {isDraggingOver ? (

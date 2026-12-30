@@ -35,6 +35,8 @@ vi.mock('@/lib/bindings', () => ({
     engineStatus: vi.fn(),
     recentRepositories: vi.fn(),
     openRepository: vi.fn(),
+    initRepository: vi.fn(),
+    cloneRepository: vi.fn(),
     closeRepository: vi.fn(),
     repositoryState: vi.fn(),
     repositoryRefs: vi.fn(),
@@ -101,6 +103,12 @@ vi.mock('@/lib/bindings', () => ({
   },
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  Channel: class {
+    onmessage: ((message: unknown) => void) | null = null;
+  },
+}));
+
 vi.mock('@tauri-apps/plugin-dialog', () => ({
   open: dialogMocks.open,
 }));
@@ -108,6 +116,8 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 const engineStatus = vi.mocked(commands.engineStatus);
 const recentRepositories = vi.mocked(commands.recentRepositories);
 const openRepository = vi.mocked(commands.openRepository);
+const initRepository = vi.mocked(commands.initRepository);
+const cloneRepository = vi.mocked(commands.cloneRepository);
 const closeRepository = vi.mocked(commands.closeRepository);
 const repositoryState = vi.mocked(commands.repositoryState);
 const repositoryRefs = vi.mocked(commands.repositoryRefs);
@@ -534,6 +544,7 @@ describe('App shell', () => {
     await screen.findByRole('heading', { name: 'demo' });
 
     await user.click(screen.getByRole('button', { name: 'Open repository' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Open repository/ }));
     await waitFor(() => expect(openRepository).toHaveBeenCalledWith(otherPath));
     expect(await screen.findByRole('heading', { name: 'other' })).toBeInTheDocument();
 
@@ -783,6 +794,52 @@ describe('App shell', () => {
     const shortcutsDialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(within(shortcutsDialog).getByText('Ctrl/Cmd+,')).toBeInTheDocument();
     expect(within(shortcutsDialog).getByText('Ctrl/Cmd+Q')).toBeInTheDocument();
+  });
+
+  it('initializes and clones repositories from the empty picker dialogs', async () => {
+    const user = userEvent.setup();
+    initRepository.mockResolvedValue({ status: 'ok', data: demoRepository });
+    cloneRepository.mockResolvedValue({ status: 'ok', data: otherRepository });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'No repository open' });
+
+    await user.click(screen.getByRole('button', { name: 'Initialize repository' }));
+    const initDialog = await screen.findByRole('dialog', { name: 'Initialize repository' });
+    await user.type(within(initDialog).getByLabelText('Folder'), '/tmp/demo');
+    await user.click(within(initDialog).getByRole('button', { name: 'Initialize' }));
+    await waitFor(() =>
+      expect(initRepository).toHaveBeenCalledWith({
+        path: demoPath,
+        initialBranch: 'main',
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'demo' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Close repository' }));
+    await screen.findByRole('heading', { name: 'No repository open' });
+
+    await user.click(screen.getByRole('button', { name: 'Clone repository' }));
+    const cloneDialog = await screen.findByRole('dialog', { name: 'Clone repository' });
+    await user.type(
+      within(cloneDialog).getByLabelText('Repository URL'),
+      'https://github.com/gmstyle/other.git',
+    );
+    expect(within(cloneDialog).getByLabelText('Folder name')).toHaveValue('other');
+    await user.type(within(cloneDialog).getByLabelText('Parent folder'), '/tmp');
+    expect(within(cloneDialog).getByText('Will clone into /tmp/other')).toBeInTheDocument();
+    await user.click(within(cloneDialog).getByRole('button', { name: 'Clone' }));
+    await waitFor(() =>
+      expect(cloneRepository).toHaveBeenCalledWith(
+        {
+          url: 'https://github.com/gmstyle/other.git',
+          destination: otherPath,
+          branch: null,
+          depth: null,
+        },
+        expect.anything(),
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeInTheDocument();
   });
 
   it('does not close the active tab when Ctrl+W is pressed inside an editable field', async () => {

@@ -25,6 +25,10 @@ interface CommandPaletteProps {
   onSelectCommit: (oid: string) => void;
   /** Opens the repository picker. */
   onOpenRepository: () => void;
+  /** Opens the clone repository dialog. */
+  onCloneRepository?: () => void;
+  /** Opens the initialize repository dialog. */
+  onInitRepository?: () => void;
   /** Opens the keyboard shortcuts dialog. */
   onShowShortcuts: () => void;
   /** Optional fetch command handler. */
@@ -102,6 +106,8 @@ function CommandPaletteContent({
   onSelectChanges,
   onSelectCommit,
   onOpenRepository,
+  onCloneRepository,
+  onInitRepository,
   onShowShortcuts,
   onFetch,
   onPull,
@@ -217,6 +223,24 @@ function CommandPaletteContent({
             },
           ]
         : []),
+      ...(onCloneRepository
+        ? [
+            {
+              id: 'clone-repository',
+              label: t('palette.commands.cloneRepository'),
+              run: onCloneRepository,
+            },
+          ]
+        : []),
+      ...(onInitRepository
+        ? [
+            {
+              id: 'init-repository',
+              label: t('palette.commands.initRepository'),
+              run: onInitRepository,
+            },
+          ]
+        : []),
       {
         id: 'theme',
         label: t('palette.commands.toggleTheme'),
@@ -236,9 +260,11 @@ function CommandPaletteContent({
     [
       density,
       onAbortOperation,
+      onCloneRepository,
       onContinueOperation,
       onCopyRepoPath,
       onFetch,
+      onInitRepository,
       onOpenInEditor,
       onOpenInTerminal,
       onOpenReflog,

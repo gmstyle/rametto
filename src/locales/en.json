@@ -5,6 +5,8 @@
   "menu": {
     "open": "Application menu",
     "openRepository": "Open repository…",
+    "cloneRepository": "Clone repository…",
+    "initRepository": "Initialize repository…",
     "closeTab": "Close current tab",
     "commandPalette": "Command palette…",
     "settings": "Settings…",
@@ -85,6 +87,8 @@
   },
   "picker": {
     "openButton": "Open repository",
+    "cloneButton": "Clone repository",
+    "initButton": "Initialize repository",
     "opening": "Opening…",
     "dialogTitle": "Choose a Git repository",
     "recentTitle": "Recent repositories",
@@ -93,6 +97,37 @@
     "recentError": "Unable to load recent repositories.",
     "openFailed": "Unable to open the repository.",
     "dropOverlay": "Drop a repository folder to open it"
+  },
+  "clone": {
+    "title": "Clone repository",
+    "description": "Clone a remote or local Git repository into a new folder.",
+    "urlLabel": "Repository URL",
+    "destinationLabel": "Parent folder",
+    "destinationPlaceholder": "/path/to/projects",
+    "browseTitle": "Choose a parent folder",
+    "browseButton": "Browse…",
+    "folderNameLabel": "Folder name",
+    "folderNamePlaceholder": "my-repository",
+    "destinationPreview": "Will clone into {{path}}",
+    "advancedOptions": "Advanced options",
+    "branchLabel": "Branch or tag (optional)",
+    "branchPlaceholder": "main",
+    "shallowLabel": "Shallow clone (--depth 1)",
+    "submit": "Clone",
+    "cloning": "Cloning…",
+    "failed": "Unable to clone repository."
+  },
+  "init": {
+    "title": "Initialize repository",
+    "description": "Create a new Git repository in a local folder.",
+    "directoryLabel": "Folder",
+    "directoryPlaceholder": "/path/to/new-project",
+    "browseTitle": "Choose a folder to initialize",
+    "browseButton": "Browse…",
+    "initialBranchLabel": "Initial branch",
+    "submit": "Initialize",
+    "submitting": "Initializing…",
+    "failed": "Unable to initialize repository."
   },
   "repository": {
     "close": "Close repository",
@@ -412,7 +447,9 @@
       "copyRepoPath": "Copy repository path",
       "toggleTheme": "Toggle light/dark theme",
       "toggleDensity": "Toggle comfortable/compact density",
-      "shortcuts": "Show keyboard shortcuts"
+      "shortcuts": "Show keyboard shortcuts",
+      "cloneRepository": "Clone repository…",
+      "initRepository": "Initialize repository…"
     },
     "kinds": {
       "commit": "Commit",

@@ -5,6 +5,8 @@
   "menu": {
     "open": "Menu applicazione",
     "openRepository": "Apri repository…",
+    "cloneRepository": "Clona repository…",
+    "initRepository": "Inizializza repository…",
     "closeTab": "Chiudi scheda corrente",
     "commandPalette": "Palette dei comandi…",
     "settings": "Impostazioni…",
@@ -85,6 +87,8 @@
   },
   "picker": {
     "openButton": "Apri repository",
+    "cloneButton": "Clona repository",
+    "initButton": "Inizializza repository",
     "opening": "Apertura…",
     "dialogTitle": "Scegli un repository Git",
     "recentTitle": "Repository recenti",
@@ -93,6 +97,37 @@
     "recentError": "Impossibile caricare i repository recenti.",
     "openFailed": "Impossibile aprire il repository.",
     "dropOverlay": "Rilascia una cartella repository per aprirla"
+  },
+  "clone": {
+    "title": "Clona repository",
+    "description": "Clona un repository Git remoto o locale in una nuova cartella.",
+    "urlLabel": "URL del repository",
+    "destinationLabel": "Cartella padre",
+    "destinationPlaceholder": "/percorso/progetti",
+    "browseTitle": "Scegli una cartella padre",
+    "browseButton": "Sfoglia…",
+    "folderNameLabel": "Nome cartella",
+    "folderNamePlaceholder": "mio-repository",
+    "destinationPreview": "Verrà clonato in {{path}}",
+    "advancedOptions": "Opzioni avanzate",
+    "branchLabel": "Branch o tag (opzionale)",
+    "branchPlaceholder": "main",
+    "shallowLabel": "Clone superficiale (--depth 1)",
+    "submit": "Clona",
+    "cloning": "Clonazione…",
+    "failed": "Impossibile clonare il repository."
+  },
+  "init": {
+    "title": "Inizializza repository",
+    "description": "Crea un nuovo repository Git in una cartella locale.",
+    "directoryLabel": "Cartella",
+    "directoryPlaceholder": "/percorso/nuovo-progetto",
+    "browseTitle": "Scegli una cartella da inizializzare",
+    "browseButton": "Sfoglia…",
+    "initialBranchLabel": "Branch iniziale",
+    "submit": "Inizializza",
+    "submitting": "Inizializzazione…",
+    "failed": "Impossibile inizializzare il repository."
   },
   "repository": {
     "close": "Chiudi repository",
@@ -412,7 +447,9 @@
       "copyRepoPath": "Copia percorso repository",
       "toggleTheme": "Cambia tema chiaro/scuro",
       "toggleDensity": "Cambia densità comoda/compatta",
-      "shortcuts": "Mostra scorciatoie da tastiera"
+      "shortcuts": "Mostra scorciatoie da tastiera",
+      "cloneRepository": "Clona repository…",
+      "initRepository": "Inizializza repository…"
     },
     "kinds": {
       "commit": "Commit",

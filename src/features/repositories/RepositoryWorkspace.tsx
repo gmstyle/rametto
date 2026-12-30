@@ -40,6 +40,10 @@ interface RepositoryWorkspaceProps {
   onClose: () => void;
   /** Opens the global repository picker from the command palette. */
   onOpenRepository?: () => void;
+  /** Opens the clone repository dialog from the command palette. */
+  onCloneRepository?: () => void;
+  /** Opens the initialize repository dialog from the command palette. */
+  onInitRepository?: () => void;
   /** Optional controlled open state for the command palette. */
   paletteOpen?: boolean;
   /** Optional callback updating the controlled command palette open state. */
@@ -53,6 +57,8 @@ export function RepositoryWorkspace({
   repository,
   onClose,
   onOpenRepository,
+  onCloneRepository,
+  onInitRepository,
   paletteOpen: controlledPaletteOpen,
   onPaletteOpenChange,
   onOpenShortcuts,
@@ -417,6 +423,8 @@ export function RepositoryWorkspace({
         onSelectChanges={() => setSelection({ kind: 'changes' })}
         onSelectCommit={focusCommit}
         onOpenRepository={() => onOpenRepository?.()}
+        onCloneRepository={onCloneRepository}
+        onInitRepository={onInitRepository}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
         onOpenInTerminal={() => void openInTerminal(repository.repoId).catch(() => undefined)}

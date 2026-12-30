@@ -5,6 +5,8 @@
   "menu": {
     "open": "Menu de l'application",
     "openRepository": "Ouvrir un dépôt…",
+    "cloneRepository": "Cloner un dépôt…",
+    "initRepository": "Initialiser un dépôt…",
     "closeTab": "Fermer l'onglet actif",
     "commandPalette": "Palette de commandes…",
     "settings": "Paramètres…",
@@ -85,6 +87,8 @@
   },
   "picker": {
     "openButton": "Ouvrir un dépôt",
+    "cloneButton": "Cloner un dépôt",
+    "initButton": "Initialiser un dépôt",
     "opening": "Ouverture…",
     "dialogTitle": "Choisir un dépôt Git",
     "recentTitle": "Dépôts récents",
@@ -93,6 +97,37 @@
     "recentError": "Impossible de charger les dépôts récents.",
     "openFailed": "Impossible d'ouvrir le dépôt.",
     "dropOverlay": "Déposez un dossier de dépôt pour l'ouvrir"
+  },
+  "clone": {
+    "title": "Cloner un dépôt",
+    "description": "Clonez un dépôt Git distant ou local dans un nouveau dossier.",
+    "urlLabel": "URL du dépôt",
+    "destinationLabel": "Dossier parent",
+    "destinationPlaceholder": "/chemin/vers/projets",
+    "browseTitle": "Choisir un dossier parent",
+    "browseButton": "Parcourir…",
+    "folderNameLabel": "Nom du dossier",
+    "folderNamePlaceholder": "mon-depot",
+    "destinationPreview": "Sera cloné dans {{path}}",
+    "advancedOptions": "Options avancées",
+    "branchLabel": "Branche ou tag (optionnel)",
+    "branchPlaceholder": "main",
+    "shallowLabel": "Clonage superficiel (--depth 1)",
+    "submit": "Cloner",
+    "cloning": "Clonage…",
+    "failed": "Impossible de cloner le dépôt."
+  },
+  "init": {
+    "title": "Initialiser un dépôt",
+    "description": "Créez un nouveau dépôt Git dans un dossier local.",
+    "directoryLabel": "Dossier",
+    "directoryPlaceholder": "/chemin/vers/nouveau-projet",
+    "browseTitle": "Choisir un dossier à initialiser",
+    "browseButton": "Parcourir…",
+    "initialBranchLabel": "Branche initiale",
+    "submit": "Initialiser",
+    "submitting": "Initialisation…",
+    "failed": "Impossible d'initialiser le dépôt."
   },
   "repository": {
     "close": "Fermer le dépôt",
@@ -412,7 +447,9 @@
       "copyRepoPath": "Copier le chemin du dépôt",
       "toggleTheme": "Basculer le thème clair/sombre",
       "toggleDensity": "Basculer la densité confortable/compacte",
-      "shortcuts": "Afficher les raccourcis clavier"
+      "shortcuts": "Afficher les raccourcis clavier",
+      "cloneRepository": "Cloner un dépôt…",
+      "initRepository": "Initialiser un dépôt…"
     },
     "kinds": {
       "commit": "Commit",

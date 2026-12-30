@@ -22,14 +22,15 @@ use crate::sync::{
 };
 use crate::util::{short_oid, validate_oid, worktree_state_token};
 use crate::{
-    BackendKind, BranchTracking, ChangeKind, CherryPickRequest, CommitDiff, CommitRequest,
-    CommitSummary, ConflictFile, ConflictResolution, ConflictStageContent, DiffLimits, DiffSide,
-    EngineAvailability, EngineCapabilities, EngineError, FetchRequest, FileChangeKind, FileDiff,
-    GitEngine, HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogQuery,
-    LogRow, MergeRequest, MergeStrategy, PullRequest, PullStrategy, PushRequest, RawPath,
-    RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryOperation,
-    RepositoryState, ResetRequest, ResolveConflictRequest, RevertRequest, StashEntry,
-    StashPushRequest, StatusEntry, StatusReport, SyncProgress, SyncSummary, WorktreeDiff,
+    BackendKind, BranchTracking, ChangeKind, CherryPickRequest, CloneRequest, CommitDiff,
+    CommitRequest, CommitSummary, ConflictFile, ConflictResolution, ConflictStageContent,
+    DiffLimits, DiffSide, EngineAvailability, EngineCapabilities, EngineError, FetchRequest,
+    FileChangeKind, FileDiff, GitEngine, HeadInfo, HeadTarget, HistoryOperationResult,
+    HistoryOutcome, LogPage, LogQuery, LogRow, MergeRequest, MergeStrategy, PullRequest,
+    PullStrategy, PushRequest, RawPath, RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo,
+    RepositoryInfo, RepositoryOperation, RepositoryState, ResetRequest, ResolveConflictRequest,
+    RevertRequest, StashEntry, StashPushRequest, StatusEntry, StatusReport, SyncProgress,
+    SyncSummary, WorktreeDiff,
 };
 
 const DEFAULT_PROGRAM: &str = "git";
@@ -1736,7 +1737,8 @@ impl GitEngine for GitCliEngine {
         } else {
             args.push("--all".into());
         }
-        let (stdout, stderr) = self.run_sync_command(repository, &args, cancel, on_progress)?;
+        let (stdout, stderr) =
+            self.run_sync_command(Some(repository), &args, cancel, on_progress)?;
         let updated_refs = count_ref_updates(&stderr);
         let message = redact_url_credentials(if stderr.trim().is_empty() {
             stdout.trim()
@@ -1793,7 +1795,8 @@ impl GitEngine for GitCliEngine {
             validate_branch_name(branch)?;
             args.push(branch.into());
         }
-        let (stdout, stderr) = self.run_sync_command(repository, &args, cancel, on_progress)?;
+        let (stdout, stderr) =
+            self.run_sync_command(Some(repository), &args, cancel, on_progress)?;
         let updated_refs = count_ref_updates(&stderr).max(u32::from(
             !stdout.to_lowercase().contains("already up to date"),
         ));
@@ -1873,7 +1876,8 @@ impl GitEngine for GitCliEngine {
             args.push(remote.into());
             args.push(branch_name.into());
         }
-        let (stdout, stderr) = self.run_sync_command(repository, &args, cancel, on_progress)?;
+        let (stdout, stderr) =
+            self.run_sync_command(Some(repository), &args, cancel, on_progress)?;
         let updated_refs = count_push_porcelain_updates(&stdout);
         let remote = target_remote.or_else(|| state.tracking.map(|tracking| tracking.remote));
         let message = redact_url_credentials(if stdout.trim().is_empty() {
@@ -2693,9 +2697,132 @@ impl GitCliEngine {
             .any(|line| line.trim() == name))
     }
 
+    /// Initializes a new Git repository at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`] if `path` is empty,
+    /// [`EngineError::InvalidOperation`] if `path` already contains `.git`,
+    /// or a command/I/O error if `git init` fails.
+    pub fn init_repository(
+        &self,
+        path: &Path,
+        initial_branch: Option<&str>,
+    ) -> Result<(), EngineError> {
+        if path.as_os_str().is_empty() {
+            return Err(EngineError::InvalidPath("path cannot be empty".to_owned()));
+        }
+        if path.join(".git").exists() {
+            return Err(EngineError::InvalidOperation(
+                "directory is already a git repository".to_owned(),
+            ));
+        }
+        if let Some(branch) = initial_branch.filter(|value| !value.trim().is_empty()) {
+            validate_branch_name(branch)?;
+        }
+        if !path.exists() {
+            std::fs::create_dir_all(path)?;
+        } else if !path.is_dir() {
+            return Err(EngineError::InvalidPath(format!(
+                "{} is not a directory",
+                path.display()
+            )));
+        }
+
+        let mut args: Vec<OsString> = vec!["init".into()];
+        if let Some(branch) = initial_branch.filter(|value| !value.trim().is_empty()) {
+            args.push("--initial-branch".into());
+            args.push(branch.into());
+        }
+        let output = self
+            .command(Some(path))
+            .args(&args)
+            .output()
+            .map_err(map_spawn_error)?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            return Err(EngineError::CommandFailed {
+                code: output.status.code(),
+                stderr,
+            });
+        }
+        Ok(())
+    }
+
+    /// Clones a Git repository with live progress and cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidRemoteUrl`] for invalid URLs,
+    /// [`EngineError::InvalidPath`] when the destination is empty or non-empty,
+    /// [`EngineError::Cancelled`] when cancelled, or a classified sync error.
+    pub fn clone_repository(
+        &self,
+        request: &CloneRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<(), EngineError> {
+        validate_remote_url(&request.url)?;
+        if request.destination.as_os_str().is_empty() {
+            return Err(EngineError::InvalidPath(
+                "destination cannot be empty".to_owned(),
+            ));
+        }
+        let destination_existed = request.destination.exists();
+        if destination_existed {
+            let is_non_empty = std::fs::read_dir(&request.destination)
+                .map_err(EngineError::Io)?
+                .next()
+                .is_some();
+            if is_non_empty {
+                return Err(EngineError::InvalidPath(format!(
+                    "{} is not empty",
+                    request.destination.display()
+                )));
+            }
+        }
+        if let Some(branch) = request.branch.as_deref().filter(|b| !b.trim().is_empty()) {
+            validate_revision_arg(branch)?;
+        }
+
+        let mut args: Vec<OsString> = vec!["clone".into(), "--progress".into()];
+        if let Some(branch) = request.branch.as_deref().filter(|b| !b.trim().is_empty()) {
+            args.push("--branch".into());
+            args.push(branch.into());
+        }
+        if let Some(depth) = request.depth.filter(|value| *value > 0) {
+            args.push("--depth".into());
+            args.push(depth.to_string().into());
+        }
+        args.push("--".into());
+        args.push(request.url.as_str().into());
+        args.push(request.destination.as_os_str().to_os_string());
+
+        on_progress(SyncProgress {
+            phase: crate::SyncPhase::Starting,
+            percent: None,
+            current: None,
+            total: None,
+            message: String::new(),
+        });
+        let result = self.run_sync_command(None, &args, cancel, on_progress);
+        if matches!(result, Err(EngineError::Cancelled)) && !destination_existed {
+            let _ = std::fs::remove_dir_all(&request.destination);
+        }
+        result?;
+        on_progress(SyncProgress {
+            phase: crate::SyncPhase::Done,
+            percent: Some(100),
+            current: None,
+            total: None,
+            message: String::new(),
+        });
+        Ok(())
+    }
+
     fn run_sync_command(
         &self,
-        repository: &Path,
+        repository: Option<&Path>,
         args: &[OsString],
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(SyncProgress),
@@ -2703,14 +2830,17 @@ impl GitCliEngine {
         if cancel.load(Ordering::Relaxed) {
             return Err(EngineError::Cancelled);
         }
-        let mut child = self
-            .command(Some(repository))
-            .args(args)
+        let mut cmd = self.command(repository);
+        cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(map_spawn_error)?;
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            cmd.process_group(0);
+        }
+        let mut child = cmd.spawn().map_err(map_spawn_error)?;
 
         let stdout_handle = child.stdout.take().map(|mut stdout| {
             thread::spawn(move || {
@@ -2754,8 +2884,7 @@ impl GitCliEngine {
         let mut channel_closed = false;
         let status = loop {
             if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_child_process_group(&mut child);
                 if let Some(handle) = stderr_handle {
                     let _ = handle.join();
                 }
@@ -3338,6 +3467,22 @@ fn short_ref_name(full_name: &str, kind: RefKind) -> String {
             .to_owned(),
         RefKind::Other => full_name.to_owned(),
     }
+}
+
+/// Terminates a spawned Git child and any helper subprocesses (e.g. `git-remote-http`).
+fn kill_child_process_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pgid = format!("-{}", child.id());
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &pgid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn map_spawn_error(error: std::io::Error) -> EngineError {

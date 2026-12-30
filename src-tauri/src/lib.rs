@@ -26,6 +26,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::engine_status,
             commands::recent_repositories,
             commands::open_repository,
+            commands::init_repository,
+            commands::clone_repository,
             commands::close_repository,
             commands::repository_state,
             commands::repository_refs,

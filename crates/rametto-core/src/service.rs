@@ -2,13 +2,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
-    CherryPickRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile, DEFAULT_LOG_LIMIT,
-    DEFAULT_REFLOG_LIMIT, DiffLimits, DiffSide, EngineError, FetchRequest, FileDiff, Git2Engine,
-    GitCliEngine, GitEngine, HistoryOperationResult, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT,
-    MAX_REFLOG_LIMIT, MergeRequest, PatchRequest, PullRequest, PushRequest, RawPath, RebaseRequest,
-    RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest,
-    ResolveConflictRequest, RevertRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,
-    StashPushRequest, StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
+    CherryPickRequest, CloneRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile,
+    DEFAULT_LOG_LIMIT, DEFAULT_REFLOG_LIMIT, DiffLimits, DiffSide, EngineError, FetchRequest,
+    FileDiff, Git2Engine, GitCliEngine, GitEngine, HistoryOperationResult, LogCursor, LogPage,
+    LogQuery, MAX_LOG_LIMIT, MAX_REFLOG_LIMIT, MergeRequest, PatchRequest, PullRequest,
+    PushRequest, RawPath, RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo,
+    RepositoryState, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
+    SearchResultKind, StashEntry, StashPushRequest, StatusReport, SyncProgress, SyncSummary,
+    WorktreeDiff, build_patch,
 };
 
 /// Raised per-file diff limits used when the user explicitly loads a full diff.
@@ -63,6 +64,43 @@ impl GitRouter {
             },
             other => other,
         }
+    }
+
+    /// Initializes a new Git repository at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any initialization error returned by [`GitCliEngine::init_repository`].
+    pub fn init_repository(
+        &self,
+        path: &Path,
+        initial_branch: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.init_repository(path, initial_branch)
+    }
+
+    /// Clones a Git repository with live progress and cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any clone error returned by [`GitCliEngine::clone_repository`].
+    pub fn clone_repository(
+        &self,
+        request: &CloneRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.clone_repository(request, cancel, on_progress)
     }
 
     /// Reads `HEAD` state using the primary backend with CLI fallback.
@@ -697,6 +735,37 @@ impl RepositoryService {
         Self {
             router: GitRouter::new(),
         }
+    }
+
+    /// Initializes a new Git repository at `path` and opens it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`], [`EngineError::InvalidOperation`],
+    /// [`EngineError::CliUnavailable`] or a Git/I/O error on failure.
+    pub fn init_repository(
+        &self,
+        path: &Path,
+        initial_branch: Option<&str>,
+    ) -> Result<RepositoryInfo, EngineError> {
+        self.router.init_repository(path, initial_branch)?;
+        self.open_repository(path)
+    }
+
+    /// Clones a Git repository and opens the resulting working tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidRemoteUrl`], [`EngineError::InvalidPath`],
+    /// [`EngineError::Cancelled`], [`EngineError::CliUnavailable`] or a sync error.
+    pub fn clone_repository(
+        &self,
+        request: &CloneRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<RepositoryInfo, EngineError> {
+        self.router.clone_repository(request, cancel, on_progress)?;
+        self.open_repository(&request.destination)
     }
 
     /// Validates and identifies a local repository at `path`.

@@ -51,10 +51,18 @@ interface ActionMenuProps {
   align?: 'start' | 'center' | 'end';
   /** Additional classes for the menu surface. */
   contentClassName?: string;
+  /** Optional handler invoked when focus returns after closing the menu. */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 /** Accessible dropdown action menu wrapping Radix DropdownMenu. */
-export function ActionMenu({ trigger, items, align = 'end', contentClassName }: ActionMenuProps) {
+export function ActionMenu({
+  trigger,
+  items,
+  align = 'end',
+  contentClassName,
+  onCloseAutoFocus,
+}: ActionMenuProps) {
   return (
     <RadixDropdownMenu.Root>
       <RadixDropdownMenu.Trigger asChild>{trigger}</RadixDropdownMenu.Trigger>
@@ -62,6 +70,7 @@ export function ActionMenu({ trigger, items, align = 'end', contentClassName }: 
         <RadixDropdownMenu.Content
           align={align}
           sideOffset={4}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(menuContentClass, contentClassName)}
         >
           {items.map((entry) =>

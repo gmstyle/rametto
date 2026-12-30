@@ -5,6 +5,8 @@
   "menu": {
     "open": "Menú de la aplicación",
     "openRepository": "Abrir repositorio…",
+    "cloneRepository": "Clonar repositorio…",
+    "initRepository": "Inicializar repositorio…",
     "closeTab": "Cerrar pestaña actual",
     "commandPalette": "Paleta de comandos…",
     "settings": "Ajustes…",
@@ -85,6 +87,8 @@
   },
   "picker": {
     "openButton": "Abrir repositorio",
+    "cloneButton": "Clonar repositorio",
+    "initButton": "Inicializar repositorio",
     "opening": "Abriendo…",
     "dialogTitle": "Elige un repositorio Git",
     "recentTitle": "Repositorios recientes",
@@ -93,6 +97,37 @@
     "recentError": "No se pudieron cargar los repositorios recientes.",
     "openFailed": "No se pudo abrir el repositorio.",
     "dropOverlay": "Suelta una carpeta de repositorio para abrirla"
+  },
+  "clone": {
+    "title": "Clonar repositorio",
+    "description": "Clona un repositorio Git remoto o local en una carpeta nueva.",
+    "urlLabel": "URL del repositorio",
+    "destinationLabel": "Carpeta principal",
+    "destinationPlaceholder": "/ruta/a/proyectos",
+    "browseTitle": "Elige una carpeta principal",
+    "browseButton": "Examinar…",
+    "folderNameLabel": "Nombre de carpeta",
+    "folderNamePlaceholder": "mi-repositorio",
+    "destinationPreview": "Se clonará en {{path}}",
+    "advancedOptions": "Opciones avanzadas",
+    "branchLabel": "Rama o etiqueta (opcional)",
+    "branchPlaceholder": "main",
+    "shallowLabel": "Clonación superficial (--depth 1)",
+    "submit": "Clonar",
+    "cloning": "Clonando…",
+    "failed": "No se pudo clonar el repositorio."
+  },
+  "init": {
+    "title": "Inicializar repositorio",
+    "description": "Crea un nuevo repositorio Git en una carpeta local.",
+    "directoryLabel": "Carpeta",
+    "directoryPlaceholder": "/ruta/a/nuevo-proyecto",
+    "browseTitle": "Elige una carpeta para inicializar",
+    "browseButton": "Examinar…",
+    "initialBranchLabel": "Rama inicial",
+    "submit": "Inicializar",
+    "submitting": "Inicializando…",
+    "failed": "No se pudo inicializar el repositorio."
   },
   "repository": {
     "close": "Cerrar repositorio",
@@ -412,7 +447,9 @@
       "copyRepoPath": "Copiar ruta del repositorio",
       "toggleTheme": "Cambiar tema claro/oscuro",
       "toggleDensity": "Cambiar densidad cómoda/compacta",
-      "shortcuts": "Mostrar atajos de teclado"
+      "shortcuts": "Mostrar atajos de teclado",
+      "cloneRepository": "Clonar repositorio…",
+      "initRepository": "Inicializar repositorio…"
     },
     "kinds": {
       "commit": "Commit",

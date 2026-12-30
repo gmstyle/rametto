@@ -4,6 +4,7 @@ import {
   commands,
   type AddRemoteDto,
   type CherryPickRequestDto_Deserialize,
+  type CloneRepositoryDto_Deserialize,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
   type LogScopeDto,
@@ -17,6 +18,7 @@ import {
   type FetchRequestDto_Deserialize,
   type FileDiffDto_Serialize,
   type HistoryOperationResultDto_Serialize,
+  type InitRepositoryDto_Deserialize,
   type MergeRequestDto_Deserialize,
   type PatchRequestDto_Deserialize,
   type PullRequestDto_Deserialize,
@@ -66,6 +68,23 @@ export function fetchRecentRepositories(): Promise<RecentRepositoryDto[]> {
 /** Opens a local repository by raw path and registers it in the shell. */
 export function openRepository(path: RawPathDto): Promise<RepositoryDto> {
   return unwrapCommand(commands.openRepository(path));
+}
+
+/** Initializes a new Git repository and registers it in the shell. */
+export function initRepository(request: InitRepositoryDto_Deserialize): Promise<RepositoryDto> {
+  return unwrapCommand(commands.initRepository(request));
+}
+
+/** Clones a Git repository with live progress and registers it in the shell. */
+export function cloneRepository(
+  request: CloneRepositoryDto_Deserialize,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<RepositoryDto> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  if (onProgress) {
+    channel.onmessage = onProgress;
+  }
+  return unwrapCommand(commands.cloneRepository(request, channel));
 }
 
 /** Closes an open repository and releases its filesystem watcher. */

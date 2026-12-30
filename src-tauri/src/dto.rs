@@ -2158,6 +2158,33 @@ impl ResolveConflictRequestDto {
     }
 }
 
+/// Request payload to initialize a new Git repository.
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InitRepositoryDto {
+    /// Destination directory path.
+    pub path: RawPathDto,
+    /// Optional initial branch name (defaults to Git's default, typically `main`).
+    #[serde(default)]
+    pub initial_branch: Option<String>,
+}
+
+/// Request payload to clone a Git repository.
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneRepositoryDto {
+    /// Remote repository URL or local path.
+    pub url: String,
+    /// Destination directory for the cloned working tree.
+    pub destination: RawPathDto,
+    /// Optional branch or tag name to check out.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// Optional shallow clone depth.
+    #[serde(default)]
+    pub depth: Option<u32>,
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
