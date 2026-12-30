@@ -53,6 +53,8 @@ interface CommandPaletteProps {
   onRevealInFileManager?: () => void;
   /** Optional copy repository path action. */
   onCopyRepoPath?: () => void;
+  /** Optional repository settings dialog opener. */
+  onOpenRepoSettings?: () => void;
 }
 
 interface PaletteCommand {
@@ -113,6 +115,7 @@ function CommandPaletteContent({
   onPull,
   onPush,
   onOpenReflog,
+  onOpenRepoSettings,
   onContinueOperation,
   onAbortOperation,
   onSkipOperation,
@@ -241,6 +244,15 @@ function CommandPaletteContent({
             },
           ]
         : []),
+      ...(onOpenRepoSettings
+        ? [
+            {
+              id: 'repo-settings',
+              label: t('palette.commands.repoSettings'),
+              run: onOpenRepoSettings,
+            },
+          ]
+        : []),
       {
         id: 'theme',
         label: t('palette.commands.toggleTheme'),
@@ -268,6 +280,7 @@ function CommandPaletteContent({
       onOpenInEditor,
       onOpenInTerminal,
       onOpenReflog,
+      onOpenRepoSettings,
       onOpenRepository,
       onPull,
       onPush,

@@ -144,6 +144,59 @@ impl GitRouter {
         cli.file_blame(repository, path, revision)
     }
 
+    /// Reads and verifies the cryptographic signature (if any) of a single commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::commit_signature`].
+    pub fn commit_signature(
+        &self,
+        repository: &Path,
+        oid: &str,
+    ) -> Result<crate::CommitSignature, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.commit_signature(repository, oid)
+    }
+
+    /// Reads local and effective Git identity and signing configuration for a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::repository_git_config`].
+    pub fn repository_git_config(
+        &self,
+        repository: &Path,
+    ) -> Result<crate::RepositoryGitConfig, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.repository_git_config(repository)
+    }
+
+    /// Updates Git identity and signing configuration in local or global scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::update_repository_git_config`].
+    pub fn update_repository_git_config(
+        &self,
+        repository: &Path,
+        request: &crate::UpdateRepositoryGitConfigRequest,
+    ) -> Result<crate::RepositoryGitConfig, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.update_repository_git_config(repository, request)
+    }
+
     /// Clones a Git repository with live progress and cooperative cancellation.
     ///
     /// # Errors
@@ -895,6 +948,45 @@ impl RepositoryService {
         revision: Option<&str>,
     ) -> Result<FileBlame, EngineError> {
         self.router.file_blame(repository, path, revision)
+    }
+
+    /// Reads and verifies the cryptographic signature (if any) of a single commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when signature verification fails.
+    pub fn commit_signature(
+        &self,
+        repository: &Path,
+        oid: &str,
+    ) -> Result<crate::CommitSignature, EngineError> {
+        self.router.commit_signature(repository, oid)
+    }
+
+    /// Reads local and effective Git identity and signing configuration for a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when Git configuration cannot be read.
+    pub fn repository_git_config(
+        &self,
+        repository: &Path,
+    ) -> Result<crate::RepositoryGitConfig, EngineError> {
+        self.router.repository_git_config(repository)
+    }
+
+    /// Updates Git identity and signing configuration in local or global scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when Git configuration cannot be updated.
+    pub fn update_repository_git_config(
+        &self,
+        repository: &Path,
+        request: &crate::UpdateRepositoryGitConfigRequest,
+    ) -> Result<crate::RepositoryGitConfig, EngineError> {
+        self.router
+            .update_repository_git_config(repository, request)
     }
 
     /// Clones a Git repository and opens the resulting working tree.

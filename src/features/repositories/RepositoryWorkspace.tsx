@@ -22,6 +22,7 @@ import { useRepositoryLog, useRepositoryState, useRepositoryStatus } from './que
 import { ReflogDialog } from './ReflogDialog';
 import { RefsSidebar } from './RefsSidebar';
 import { RepositoryHeader } from './RepositoryHeader';
+import { RepositorySettingsDialog } from './RepositorySettingsDialog';
 import type { Selection } from './selection';
 import { StashDetail } from './StashDetail';
 import { useHistoryOperations } from './use-history-operations';
@@ -50,6 +51,10 @@ interface RepositoryWorkspaceProps {
   paletteOpen?: boolean;
   /** Optional callback updating the controlled command palette open state. */
   onPaletteOpenChange?: (open: boolean) => void;
+  /** Optional controlled open state for the repository settings dialog. */
+  repoSettingsOpen?: boolean;
+  /** Optional callback updating the controlled repository settings open state. */
+  onRepoSettingsOpenChange?: (open: boolean) => void;
   /** Optional callback to open the global keyboard shortcuts dialog. */
   onOpenShortcuts?: () => void;
   /** Whether a shell-level modal dialog is currently open. */
@@ -65,6 +70,8 @@ export function RepositoryWorkspace({
   onInitRepository,
   paletteOpen: controlledPaletteOpen,
   onPaletteOpenChange,
+  repoSettingsOpen: controlledRepoSettingsOpen,
+  onRepoSettingsOpenChange,
   onOpenShortcuts,
   globalDialogOpen = false,
 }: RepositoryWorkspaceProps) {
@@ -93,6 +100,15 @@ export function RepositoryWorkspace({
     }
   };
   const [reflogOpen, setReflogOpen] = useState(false);
+  const [localRepoSettingsOpen, setLocalRepoSettingsOpen] = useState(false);
+  const repoSettingsOpen = controlledRepoSettingsOpen ?? localRepoSettingsOpen;
+  const setRepoSettingsOpen = (open: boolean) => {
+    if (onRepoSettingsOpenChange) {
+      onRepoSettingsOpenChange(open);
+    } else {
+      setLocalRepoSettingsOpen(open);
+    }
+  };
   const [fileInspector, setFileInspector] = useState<FileInspectorTarget | null>(null);
   const [rebaseBaseOid, setRebaseBaseOid] = useState<string | null>(null);
   const [peekOid, setPeekOid] = useState<string | null>(null);
@@ -175,6 +191,7 @@ export function RepositoryWorkspace({
         !globalDialogOpen &&
         !fileInspector &&
         !rebaseBaseOid &&
+        !repoSettingsOpen &&
         !paletteOpen &&
         !reflogOpen &&
         !shortcutsOpen &&
@@ -199,6 +216,7 @@ export function RepositoryWorkspace({
     paletteOpen,
     rebaseBaseOid,
     reflogOpen,
+    repoSettingsOpen,
     resetAtOid,
     selectedCommitOid,
     shortcutsOpen,
@@ -261,6 +279,7 @@ export function RepositoryWorkspace({
         onClose={onClose}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
+        onOpenRepoSettings={() => setRepoSettingsOpen(true)}
         sync={sync}
       />
       <OperationBanner
@@ -330,6 +349,7 @@ export function RepositoryWorkspace({
                   repoId={repository.repoId}
                   repoRootDisplay={repository.root.display}
                   onInspectFile={setFileInspector}
+                  onOpenRepoSettings={() => setRepoSettingsOpen(true)}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -468,6 +488,7 @@ export function RepositoryWorkspace({
         onInitRepository={onInitRepository}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
+        onOpenRepoSettings={() => setRepoSettingsOpen(true)}
         onOpenInTerminal={() => void openInTerminal(repository.repoId).catch(() => undefined)}
         onOpenInEditor={() => void openInEditor(repository.repoId).catch(() => undefined)}
         onRevealInFileManager={() =>
@@ -753,6 +774,14 @@ export function RepositoryWorkspace({
         branchName={stateQuery.data?.head.branch ?? null}
         history={history}
         onClose={() => setRebaseBaseOid(null)}
+      />
+
+      <RepositorySettingsDialog
+        repoId={repository.repoId}
+        repoName={repository.name}
+        repoPath={repository.root.display}
+        open={repoSettingsOpen}
+        onOpenChange={setRepoSettingsOpen}
       />
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

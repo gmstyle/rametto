@@ -824,6 +824,9 @@ pub struct CommitRequestDto {
     pub message: String,
     /// Whether to amend the current `HEAD` commit.
     pub amend: bool,
+    /// Optional explicit signing override (`None` respects `commit.gpgsign`).
+    #[serde(default)]
+    pub sign: Option<bool>,
 }
 
 impl From<CommitRequestDto> for CommitRequest {
@@ -831,6 +834,7 @@ impl From<CommitRequestDto> for CommitRequest {
         Self {
             message: request.message,
             amend: request.amend,
+            sign: request.sign,
         }
     }
 }
@@ -2419,6 +2423,251 @@ impl From<FileBlame> for FileBlameDto {
             truncated: blame.truncated,
             encoding_lossy: blame.encoding_lossy,
             worktree_available: blame.worktree_available,
+        }
+    }
+}
+
+/// Cryptographic signing format configured via `gpg.format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SigningFormatDto {
+    /// OpenPGP / GPG.
+    OpenPgp,
+    /// OpenSSH.
+    Ssh,
+    /// X.509 / S/MIME.
+    X509,
+}
+
+impl From<rametto_core::SigningFormat> for SigningFormatDto {
+    fn from(format: rametto_core::SigningFormat) -> Self {
+        match format {
+            rametto_core::SigningFormat::OpenPgp => Self::OpenPgp,
+            rametto_core::SigningFormat::Ssh => Self::Ssh,
+            rametto_core::SigningFormat::X509 => Self::X509,
+        }
+    }
+}
+
+impl From<SigningFormatDto> for rametto_core::SigningFormat {
+    fn from(format: SigningFormatDto) -> Self {
+        match format {
+            SigningFormatDto::OpenPgp => Self::OpenPgp,
+            SigningFormatDto::Ssh => Self::Ssh,
+            SigningFormatDto::X509 => Self::X509,
+        }
+    }
+}
+
+/// Verification outcome mapped from Git's `%G?` placeholder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SignatureStatusDto {
+    /// No cryptographic signature.
+    Unsigned,
+    /// Valid signature with trusted key.
+    Good,
+    /// Invalid or tampered signature.
+    Bad,
+    /// Valid signature with unknown key validity.
+    GoodUnknownValidity,
+    /// Valid signature that has expired.
+    GoodExpired,
+    /// Valid signature made by an expired key.
+    GoodExpiredKey,
+    /// Valid signature made by a revoked key.
+    GoodRevokedKey,
+    /// Signature present, but could not be verified locally.
+    CannotVerify,
+}
+
+impl From<rametto_core::SignatureStatus> for SignatureStatusDto {
+    fn from(status: rametto_core::SignatureStatus) -> Self {
+        match status {
+            rametto_core::SignatureStatus::Unsigned => Self::Unsigned,
+            rametto_core::SignatureStatus::Good => Self::Good,
+            rametto_core::SignatureStatus::Bad => Self::Bad,
+            rametto_core::SignatureStatus::GoodUnknownValidity => Self::GoodUnknownValidity,
+            rametto_core::SignatureStatus::GoodExpired => Self::GoodExpired,
+            rametto_core::SignatureStatus::GoodExpiredKey => Self::GoodExpiredKey,
+            rametto_core::SignatureStatus::GoodRevokedKey => Self::GoodRevokedKey,
+            rametto_core::SignatureStatus::CannotVerify => Self::CannotVerify,
+        }
+    }
+}
+
+/// Signature verification metadata for a single commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSignatureDto {
+    /// Verification status.
+    pub status: SignatureStatusDto,
+    /// Detected signing format, when signed.
+    pub format: Option<SigningFormatDto>,
+    /// Signer name/identity reported by Git.
+    pub signer: Option<String>,
+    /// Key ID used to sign.
+    pub key: Option<String>,
+    /// Primary key fingerprint.
+    pub fingerprint: Option<String>,
+    /// Trust level string reported by Git.
+    pub trust_level: Option<String>,
+    /// Bounded raw verification message.
+    pub raw_output: Option<String>,
+}
+
+impl From<rametto_core::CommitSignature> for CommitSignatureDto {
+    fn from(signature: rametto_core::CommitSignature) -> Self {
+        Self {
+            status: signature.status.into(),
+            format: signature.format.map(SigningFormatDto::from),
+            signer: signature.signer,
+            key: signature.key,
+            fingerprint: signature.fingerprint,
+            trust_level: signature.trust_level,
+            raw_output: signature.raw_output,
+        }
+    }
+}
+
+/// Discovered local signing key (public metadata only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSigningKeyDto {
+    /// Key format (`openPgp` or `ssh`).
+    pub format: SigningFormatDto,
+    /// Value suitable for `user.signingkey`.
+    pub value: String,
+    /// Human-readable display label.
+    pub label: String,
+}
+
+impl From<rametto_core::LocalSigningKey> for LocalSigningKeyDto {
+    fn from(key: rametto_core::LocalSigningKey) -> Self {
+        Self {
+            format: key.format.into(),
+            value: key.value,
+            label: key.label,
+        }
+    }
+}
+
+/// Git configuration write scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigScopeDto {
+    /// Repository-local `.git/config`.
+    Local,
+    /// User-global `~/.gitconfig`.
+    Global,
+}
+
+impl From<ConfigScopeDto> for rametto_core::ConfigScope {
+    fn from(scope: ConfigScopeDto) -> Self {
+        match scope {
+            ConfigScopeDto::Local => Self::Local,
+            ConfigScopeDto::Global => Self::Global,
+        }
+    }
+}
+
+/// Snapshot of local and effective Git identity and signing configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryGitConfigDto {
+    /// Repository-local `user.name`.
+    pub local_user_name: Option<String>,
+    /// Repository-local `user.email`.
+    pub local_user_email: Option<String>,
+    /// Effective `user.name`.
+    pub effective_user_name: Option<String>,
+    /// Effective `user.email`.
+    pub effective_user_email: Option<String>,
+    /// Repository-local `gpg.format`.
+    pub local_signing_format: Option<SigningFormatDto>,
+    /// Effective `gpg.format`.
+    pub effective_signing_format: SigningFormatDto,
+    /// Repository-local `user.signingkey`.
+    pub local_signing_key: Option<String>,
+    /// Effective `user.signingkey`.
+    pub effective_signing_key: Option<String>,
+    /// Repository-local `commit.gpgsign`.
+    pub local_commit_gpgsign: Option<bool>,
+    /// Effective `commit.gpgsign`.
+    pub effective_commit_gpgsign: bool,
+    /// Repository-local `tag.gpgSign`.
+    pub local_tag_gpgsign: Option<bool>,
+    /// Effective `tag.gpgSign`.
+    pub effective_tag_gpgsign: bool,
+    /// Repository-local `gpg.ssh.allowedSignersFile`.
+    pub local_ssh_allowed_signers: Option<String>,
+    /// Effective `gpg.ssh.allowedSignersFile`.
+    pub effective_ssh_allowed_signers: Option<String>,
+    /// Best-effort list of locally available signing keys.
+    pub discovered_keys: Vec<LocalSigningKeyDto>,
+}
+
+impl From<rametto_core::RepositoryGitConfig> for RepositoryGitConfigDto {
+    fn from(config: rametto_core::RepositoryGitConfig) -> Self {
+        Self {
+            local_user_name: config.local_user_name,
+            local_user_email: config.local_user_email,
+            effective_user_name: config.effective_user_name,
+            effective_user_email: config.effective_user_email,
+            local_signing_format: config.local_signing_format.map(SigningFormatDto::from),
+            effective_signing_format: config.effective_signing_format.into(),
+            local_signing_key: config.local_signing_key,
+            effective_signing_key: config.effective_signing_key,
+            local_commit_gpgsign: config.local_commit_gpgsign,
+            effective_commit_gpgsign: config.effective_commit_gpgsign,
+            local_tag_gpgsign: config.local_tag_gpgsign,
+            effective_tag_gpgsign: config.effective_tag_gpgsign,
+            local_ssh_allowed_signers: config.local_ssh_allowed_signers,
+            effective_ssh_allowed_signers: config.effective_ssh_allowed_signers,
+            discovered_keys: config
+                .discovered_keys
+                .into_iter()
+                .map(LocalSigningKeyDto::from)
+                .collect(),
+        }
+    }
+}
+
+/// Request to update Git identity and signing keys for a scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRepositoryGitConfigDto {
+    /// Target Git configuration scope.
+    pub scope: ConfigScopeDto,
+    /// Value for `user.name`.
+    pub user_name: Option<String>,
+    /// Value for `user.email`.
+    pub user_email: Option<String>,
+    /// Value for `gpg.format`.
+    pub signing_format: Option<SigningFormatDto>,
+    /// Value for `user.signingkey`.
+    pub signing_key: Option<String>,
+    /// Value for `commit.gpgsign`.
+    pub commit_gpgsign: Option<bool>,
+    /// Value for `tag.gpgSign`.
+    pub tag_gpgsign: Option<bool>,
+    /// Value for `gpg.ssh.allowedSignersFile`.
+    pub ssh_allowed_signers: Option<String>,
+}
+
+impl From<UpdateRepositoryGitConfigDto> for rametto_core::UpdateRepositoryGitConfigRequest {
+    fn from(request: UpdateRepositoryGitConfigDto) -> Self {
+        Self {
+            scope: request.scope.into(),
+            user_name: request.user_name,
+            user_email: request.user_email,
+            signing_format: request
+                .signing_format
+                .map(rametto_core::SigningFormat::from),
+            signing_key: request.signing_key,
+            commit_gpgsign: request.commit_gpgsign,
+            tag_gpgsign: request.tag_gpgsign,
+            ssh_allowed_signers: request.ssh_allowed_signers,
         }
     }
 }

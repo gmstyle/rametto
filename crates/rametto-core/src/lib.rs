@@ -18,6 +18,7 @@ mod path;
 mod refs;
 mod repository;
 mod service;
+mod signing;
 mod status;
 mod sync;
 mod util;
@@ -64,6 +65,12 @@ pub use repository::{
     LOG_CURSOR_VERSION, LogCursor, RepositoryInfo, RepositoryOperation, RepositoryState,
 };
 pub use service::{GitRouter, RepositoryService};
+pub use signing::{
+    CommitSignature, ConfigScope, LocalSigningKey, MAX_DISCOVERED_SSH_KEYS,
+    MAX_SIGNATURE_OUTPUT_BYTES, RepositoryGitConfig, SignatureStatus, SigningFormat,
+    UpdateRepositoryGitConfigRequest, detect_signing_format, parse_commit_signature,
+    parse_gpg_secret_keys, parse_ssh_public_key_label, validate_git_config_value,
+};
 pub use status::{ChangeKind, StatusEntry, StatusReport, StatusSummary};
 pub use sync::{
     BranchTracking, CloneRequest, FetchRequest, PullRequest, PullStrategy, PushRequest, RemoteInfo,

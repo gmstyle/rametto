@@ -72,6 +72,9 @@ vi.mock('@/lib/bindings', () => ({
     openInEditor: vi.fn(),
     revealInFileManager: vi.fn(),
     openExternalUrl: vi.fn(),
+    commitSignature: vi.fn(),
+    repositoryGitConfig: vi.fn(),
+    updateRepositoryGitConfig: vi.fn(),
     repositoryRemotes: vi.fn(),
     mergeRef: vi.fn(),
     rebaseOnto: vi.fn(),
@@ -660,7 +663,7 @@ describe('App shell', () => {
     expect(saveAppSettings).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Menu applicazione' }));
-    await user.click(await screen.findByRole('menuitem', { name: /Impostazioni/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Impostazioni(?! repository)/ }));
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText("Lingua dell'interfaccia"), 'en');
     expect(await within(dialog).findByRole('heading', { name: 'Settings' })).toBeInTheDocument();

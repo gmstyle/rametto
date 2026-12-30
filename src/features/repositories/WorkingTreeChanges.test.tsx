@@ -548,6 +548,7 @@ describe('WorkingTreeChanges local write flows', () => {
       expect(commit).toHaveBeenCalledWith('repo-1', {
         message: 'Fix tests',
         amend: false,
+        sign: null,
       }),
     );
     await waitFor(() => expect(message).toHaveValue(''));
@@ -559,6 +560,7 @@ describe('WorkingTreeChanges local write flows', () => {
       expect(commit).toHaveBeenCalledWith('repo-1', {
         message: 'Initial commit message',
         amend: true,
+        sign: null,
       }),
     );
   });

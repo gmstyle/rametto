@@ -379,6 +379,7 @@
     "messagePlaceholder": "Décrivez vos modifications…",
     "amendPlaceholder": "Modifier : {{summary}}",
     "amend": "Modifier le commit actuel",
+    "sign": "Signer le commit",
     "commitButton": "Valider les modifications indexées",
     "amendButton": "Modifier le commit",
     "working": "Validation…",
@@ -450,7 +451,8 @@
       "toggleDensity": "Basculer la densité confortable/compacte",
       "shortcuts": "Afficher les raccourcis clavier",
       "cloneRepository": "Cloner un dépôt…",
-      "initRepository": "Initialiser un dépôt…"
+      "initRepository": "Initialiser un dépôt…",
+      "repoSettings": "Paramètres du dépôt…"
     },
     "kinds": {
       "commit": "Commit",
@@ -798,5 +800,52 @@
     "dropAllWarning": "Tous les commits seront supprimés (HEAD reviendra à la base).",
     "rewriteNote": "réécrit l'historique local",
     "start": "Démarrer le rebase"
+  },
+  "repoSettings": {
+    "menuItem": "Paramètres du dépôt…",
+    "title": "Paramètres du dépôt — {{name}}",
+    "loading": "Chargement de la configuration Git…",
+    "loadError": "Impossible de charger la configuration Git du dépôt.",
+    "saveError": "Impossible d'enregistrer la configuration Git du dépôt.",
+    "scopeLabel": "Portée de la configuration",
+    "scopeLocal": "Ce dépôt (.git/config)",
+    "scopeGlobal": "Globale (~/.gitconfig)",
+    "identityTitle": "Identité des commits",
+    "nameLabel": "Nom",
+    "emailLabel": "E-mail",
+    "namePlaceholder": "Votre nom",
+    "emailPlaceholder": "vous@exemple.com",
+    "inherited": "Hérité : {{value}}",
+    "signingTitle": "Signature des commits et tags",
+    "signingFormatLabel": "Format de signature",
+    "formatOpenPgp": "GPG (OpenPGP)",
+    "formatSsh": "SSH",
+    "formatX509": "X.509 (S/MIME)",
+    "detectedKeysLabel": "Clés locales détectées",
+    "selectDetectedKey": "Sélectionner une clé détectée…",
+    "signingKeyLabel": "Clé de signature",
+    "signingKeyPlaceholder": "ID de clé ou empreinte",
+    "allowedSignersLabel": "Fichier des signataires autorisés",
+    "allowedSignersHint": "Requis pour que Git vérifie localement les signatures SSH.",
+    "browse": "Parcourir…",
+    "signCommitsAuto": "Signer automatiquement les commits (commit.gpgsign)",
+    "signTagsAuto": "Signer automatiquement les tags annotés (tag.gpgSign)",
+    "save": "Enregistrer les paramètres"
+  },
+  "signing": {
+    "status": {
+      "unsigned": "Non signé",
+      "good": "Vérifié",
+      "bad": "Signature invalide",
+      "goodUnknownValidity": "Signé (non approuvé)",
+      "goodExpired": "Signature expirée",
+      "goodExpiredKey": "Clé expirée",
+      "goodRevokedKey": "Clé révoquée",
+      "cannotVerify": "Non vérifié"
+    },
+    "signer": "Signataire",
+    "key": "Clé",
+    "fingerprint": "Empreinte",
+    "cannotVerifySshHint": "Configurez gpg.ssh.allowedSignersFile dans les paramètres du dépôt pour vérifier les signatures SSH localement."
   }
 }

@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Settings,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
@@ -39,6 +40,8 @@ interface AppHeaderProps {
   onInitRepository: () => void;
   /** Opens the command palette for the active repository. */
   onOpenPalette: () => void;
+  /** Opens repository settings for the active repository. */
+  onOpenRepoSettings: () => void;
   /** Opens the settings dialog. */
   onOpenSettings: () => void;
   /** Opens the keyboard shortcuts dialog. */
@@ -62,6 +65,7 @@ export function AppHeader({
   onCloneRepository,
   onInitRepository,
   onOpenPalette,
+  onOpenRepoSettings,
   onOpenSettings,
   onOpenShortcuts,
   onOpenDiagnostics,
@@ -143,6 +147,14 @@ export function AppHeader({
       onSelect: onOpenPalette,
     },
     { kind: 'separator', key: 'sep-app' },
+    {
+      kind: 'item',
+      key: 'repo-settings',
+      label: t('repoSettings.menuItem'),
+      icon: <SlidersHorizontal aria-hidden className="size-3.5" />,
+      disabled: !hasActiveRepo,
+      onSelect: onOpenRepoSettings,
+    },
     {
       kind: 'item',
       key: 'settings',

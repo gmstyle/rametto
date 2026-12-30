@@ -379,6 +379,7 @@
     "messagePlaceholder": "Describe your changes…",
     "amendPlaceholder": "Amend: {{summary}}",
     "amend": "Amend current commit",
+    "sign": "Sign commit",
     "commitButton": "Commit staged changes",
     "amendButton": "Amend commit",
     "working": "Committing…",
@@ -450,7 +451,8 @@
       "toggleDensity": "Toggle comfortable/compact density",
       "shortcuts": "Show keyboard shortcuts",
       "cloneRepository": "Clone repository…",
-      "initRepository": "Initialize repository…"
+      "initRepository": "Initialize repository…",
+      "repoSettings": "Repository settings…"
     },
     "kinds": {
       "commit": "Commit",
@@ -798,5 +800,52 @@
     "dropAllWarning": "All commits will be dropped (HEAD resets to base).",
     "rewriteNote": "rewrites local history",
     "start": "Start rebase"
+  },
+  "repoSettings": {
+    "menuItem": "Repository settings…",
+    "title": "Repository settings — {{name}}",
+    "loading": "Loading Git configuration…",
+    "loadError": "Unable to load repository Git configuration.",
+    "saveError": "Unable to save repository Git configuration.",
+    "scopeLabel": "Configuration scope",
+    "scopeLocal": "This repository (.git/config)",
+    "scopeGlobal": "Global (~/.gitconfig)",
+    "identityTitle": "Commit identity",
+    "nameLabel": "Name",
+    "emailLabel": "Email",
+    "namePlaceholder": "Your name",
+    "emailPlaceholder": "you@example.com",
+    "inherited": "Inherited: {{value}}",
+    "signingTitle": "Commit & tag signing",
+    "signingFormatLabel": "Signing format",
+    "formatOpenPgp": "GPG (OpenPGP)",
+    "formatSsh": "SSH",
+    "formatX509": "X.509 (S/MIME)",
+    "detectedKeysLabel": "Detected local keys",
+    "selectDetectedKey": "Select a detected key…",
+    "signingKeyLabel": "Signing key",
+    "signingKeyPlaceholder": "Key ID or fingerprint",
+    "allowedSignersLabel": "Allowed signers file",
+    "allowedSignersHint": "Required for Git to verify SSH-signed commits locally.",
+    "browse": "Browse…",
+    "signCommitsAuto": "Sign commits automatically (commit.gpgsign)",
+    "signTagsAuto": "Sign annotated tags automatically (tag.gpgSign)",
+    "save": "Save settings"
+  },
+  "signing": {
+    "status": {
+      "unsigned": "Unsigned",
+      "good": "Verified",
+      "bad": "Bad signature",
+      "goodUnknownValidity": "Signed (untrusted)",
+      "goodExpired": "Signature expired",
+      "goodExpiredKey": "Key expired",
+      "goodRevokedKey": "Key revoked",
+      "cannotVerify": "Unverified"
+    },
+    "signer": "Signer",
+    "key": "Key",
+    "fingerprint": "Fingerprint",
+    "cannotVerifySshHint": "Configure gpg.ssh.allowedSignersFile in Repository settings to verify SSH signatures locally."
   }
 }

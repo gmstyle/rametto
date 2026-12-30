@@ -1,4 +1,4 @@
-import { ExternalLink, History, Search, X } from 'lucide-react';
+import { ExternalLink, History, Search, Settings, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -23,6 +23,8 @@ interface RepositoryHeaderProps {
   sync?: SyncOperationsController;
   /** Opens the HEAD reflog drawer. */
   onOpenReflog?: () => void;
+  /** Opens repository settings (identity & commit signing). */
+  onOpenRepoSettings?: () => void;
 }
 
 /** Single-row Fork-style repository action bar. */
@@ -32,6 +34,7 @@ export function RepositoryHeader({
   onOpenPalette,
   sync,
   onOpenReflog,
+  onOpenRepoSettings,
 }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
@@ -181,6 +184,19 @@ export function RepositoryHeader({
             >
               <History aria-hidden className="size-3.5" />
               <span className="hidden sm:inline">{t('reflog.button')}</span>
+            </Button>
+          ) : null}
+          {onOpenRepoSettings ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="size-7"
+              aria-label={t('repoSettings.menuItem')}
+              title={t('repoSettings.menuItem')}
+              onClick={onOpenRepoSettings}
+            >
+              <Settings aria-hidden className="size-3.5" />
             </Button>
           ) : null}
           {onOpenPalette ? (

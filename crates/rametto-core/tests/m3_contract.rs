@@ -392,6 +392,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "   ".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect_err("empty message must fail");
@@ -403,6 +404,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "Add file\n".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect("commit");
@@ -417,6 +419,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "Add file amended\n".to_owned(),
                 amend: true,
+                sign: None,
             },
         )
         .expect("amend");
@@ -434,6 +437,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "Nothing new\n".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect_err("nothing to commit");
@@ -456,6 +460,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "With hook\n".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect_err("hook must fail");
@@ -478,6 +483,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "With passing hook\n".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect("CLI fallback should run passing hook");
@@ -496,6 +502,7 @@ fn commit_amend_identity_and_hooks() {
             &CommitRequest {
                 message: "No identity\n".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect_err("identity must be required");
@@ -957,6 +964,7 @@ fn amend_preserves_original_author_and_rejects_unborn_on_both_engines() {
                 &CommitRequest {
                     message: "amend unborn".to_owned(),
                     amend: true,
+                    sign: None,
                 },
             )
             .expect_err("amend on unborn must fail");
@@ -984,6 +992,7 @@ fn amend_preserves_original_author_and_rejects_unborn_on_both_engines() {
                 &CommitRequest {
                     message: "amended".to_owned(),
                     amend: true,
+                    sign: None,
                 },
             )
             .expect("amend commit");
@@ -1027,6 +1036,7 @@ fn core_hooks_path_and_external_filter_fallback_work() {
             &CommitRequest {
                 message: "should fail".to_owned(),
                 amend: false,
+                sign: None,
             },
         )
         .expect_err("custom hook should reject");

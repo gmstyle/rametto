@@ -1,4 +1,5 @@
 use super::*;
+use crate::dto::{CommitSignatureDto, RepositoryGitConfigDto, UpdateRepositoryGitConfigDto};
 
 /// Returns the availability and version of the built-in Git engines.
 ///
@@ -326,4 +327,64 @@ pub async fn open_external_url(url: String) -> Result<(), CommandError> {
         crate::external::open_external_url(&url)
     })
     .await
+}
+
+/// Reads and verifies the cryptographic signature (if any) of a single commit.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_object_id`, `cli_unavailable` or an engine error.
+#[tauri::command]
+pub async fn commit_signature(
+    state: State<'_, AppState>,
+    repo_id: String,
+    oid: String,
+) -> Result<CommitSignatureDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let signature = run_blocking("commit signature", move || {
+        service.commit_signature(&root, &oid)
+    })
+    .await?;
+    Ok(CommitSignatureDto::from(signature))
+}
+
+/// Reads local and effective Git identity and signing configuration for a repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `cli_unavailable` or an engine error.
+#[tauri::command]
+pub async fn repository_git_config(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<RepositoryGitConfigDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let config = run_blocking("repository git config", move || {
+        service.repository_git_config(&root)
+    })
+    .await?;
+    Ok(RepositoryGitConfigDto::from(config))
+}
+
+/// Updates Git identity and signing configuration in local or global scope.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_operation`, `cli_unavailable` or an engine error.
+#[tauri::command]
+pub async fn update_repository_git_config(
+    state: State<'_, AppState>,
+    repo_id: String,
+    request: UpdateRepositoryGitConfigDto,
+) -> Result<RepositoryGitConfigDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let request = request.into();
+    let config = run_blocking("update repository git config", move || {
+        service.update_repository_git_config(&root, &request)
+    })
+    .await?;
+    Ok(RepositoryGitConfigDto::from(config))
 }

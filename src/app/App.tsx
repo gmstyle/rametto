@@ -56,6 +56,7 @@ function AppShell() {
   const [restoreSkipped, setRestoreSkipped] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [repoSettingsOpen, setRepoSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -221,6 +222,9 @@ function AppShell() {
 
   const handleCloseTab = (repoId: string) => {
     closeTab(repoId);
+    if (repoId === activeRepoId) {
+      setRepoSettingsOpen(false);
+    }
     void closeRepository(repoId).catch(() => undefined);
   };
 
@@ -248,6 +252,7 @@ function AppShell() {
           onCloneRepository={() => setCloneOpen(true)}
           onInitRepository={() => setInitOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
+          onOpenRepoSettings={() => setRepoSettingsOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenDiagnostics={() => setDiagnosticsOpen(true)}
@@ -302,6 +307,8 @@ function AppShell() {
               onInitRepository={() => setInitOpen(true)}
               paletteOpen={paletteOpen}
               onPaletteOpenChange={setPaletteOpen}
+              repoSettingsOpen={repoSettingsOpen}
+              onRepoSettingsOpenChange={setRepoSettingsOpen}
               onOpenShortcuts={() => setShortcutsOpen(true)}
               globalDialogOpen={anyGlobalDialogOpen}
             />

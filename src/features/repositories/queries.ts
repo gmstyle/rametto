@@ -4,12 +4,14 @@ import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 
 import {
   fetchCommitDiff,
+  fetchCommitSignature,
   fetchConflictFile,
   fetchFileBlame,
   fetchFileCommitDiff,
   fetchFileHistory,
   fetchInteractiveRebasePlan,
   fetchRecentRepositories,
+  fetchRepositoryGitConfig,
   fetchRepositoryLog,
   fetchRepositoryReflog,
   fetchRepositoryRefs,
@@ -34,6 +36,11 @@ export const repositoryKeys = {
       ? (['repository', repoId, 'log', scope] as const)
       : (['repository', repoId, 'log'] as const),
   diff: (repoId: string, oid: string) => ['repository', repoId, 'diff', oid] as const,
+  signature: (repoId: string, oid?: string) =>
+    oid
+      ? (['repository', repoId, 'signature', oid] as const)
+      : (['repository', repoId, 'signature'] as const),
+  gitConfig: (repoId: string) => ['repository', repoId, 'git-config'] as const,
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
     ['repository', repoId, 'worktree-diff', side] as const,
   stashes: (repoId: string) => ['repository', repoId, 'stash'] as const,
@@ -223,5 +230,23 @@ export function useInteractiveRebasePlan(repoId: string, baseOid: string | null,
     queryFn: () => fetchInteractiveRebasePlan(repoId, baseOid ?? ''),
     enabled: enabled && baseOid !== null,
     staleTime: 0,
+  });
+}
+
+/** Reads and verifies the cryptographic signature (if any) of a single commit. */
+export function useCommitSignature(repoId: string, oid: string | null, enabled = true) {
+  return useQuery({
+    queryKey: repositoryKeys.signature(repoId, oid ?? ''),
+    queryFn: () => fetchCommitSignature(repoId, oid ?? ''),
+    enabled: enabled && oid !== null,
+  });
+}
+
+/** Reads local and effective Git identity and signing configuration for a repository. */
+export function useRepositoryGitConfig(repoId: string, enabled = true) {
+  return useQuery({
+    queryKey: repositoryKeys.gitConfig(repoId),
+    queryFn: () => fetchRepositoryGitConfig(repoId),
+    enabled,
   });
 }

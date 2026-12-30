@@ -22,6 +22,8 @@ pub struct CommitRequest {
     pub message: String,
     /// Whether to amend the current `HEAD` commit.
     pub amend: bool,
+    /// Optional explicit signing override (`None` respects `commit.gpgsign`).
+    pub sign: Option<bool>,
 }
 
 /// Request to push working-tree changes onto the stash stack.

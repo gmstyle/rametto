@@ -7,8 +7,8 @@ import {
   type CloneRepositoryDto_Deserialize,
   type CommitDiffDto_Serialize,
   type CommitLogPageDto_Serialize,
-  type LogScopeDto,
-  type CommitRequestDto,
+  type CommitRequestDto_Deserialize,
+  type CommitSignatureDto_Serialize,
   type CommitSummaryDto,
   type CommandError,
   type ConflictFileDto_Serialize,
@@ -35,6 +35,7 @@ import {
   type RenameBranchDto,
   type RenameRemoteDto,
   type RepositoryDto,
+  type RepositoryGitConfigDto_Serialize,
   type RepositoryRefDto_Serialize,
   type RepositoryStateDto_Serialize,
   type RepositoryStatusDto_Serialize,
@@ -45,6 +46,8 @@ import {
   type SessionDto_Deserialize,
   type SessionDto_Serialize,
   type SetRemoteUrlDto,
+  type LogScopeDto,
+  type UpdateRepositoryGitConfigDto_Deserialize,
   type SetUpstreamDto_Deserialize,
   type StashEntryDto,
   type StashPushDto_Deserialize,
@@ -200,9 +203,32 @@ export async function discardChanges(repoId: string, path: RawPathDto): Promise<
 /** Creates a commit from the index or amends HEAD. */
 export function commitChanges(
   repoId: string,
-  request: CommitRequestDto,
+  request: CommitRequestDto_Deserialize,
 ): Promise<CommitSummaryDto> {
   return unwrapCommand(commands.commit(repoId, request));
+}
+
+/** Reads and verifies the cryptographic signature (if any) of a single commit. */
+export function fetchCommitSignature(
+  repoId: string,
+  oid: string,
+): Promise<CommitSignatureDto_Serialize> {
+  return unwrapCommand(commands.commitSignature(repoId, oid));
+}
+
+/** Reads local and effective Git identity and signing configuration for a repository. */
+export function fetchRepositoryGitConfig(
+  repoId: string,
+): Promise<RepositoryGitConfigDto_Serialize> {
+  return unwrapCommand(commands.repositoryGitConfig(repoId));
+}
+
+/** Updates Git identity and signing configuration in local or global scope. */
+export function updateRepositoryGitConfig(
+  repoId: string,
+  request: UpdateRepositoryGitConfigDto_Deserialize,
+): Promise<RepositoryGitConfigDto_Serialize> {
+  return unwrapCommand(commands.updateRepositoryGitConfig(repoId, request));
 }
 
 /** Creates a local branch. */

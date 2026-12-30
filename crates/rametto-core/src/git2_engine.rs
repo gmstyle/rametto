@@ -936,6 +936,16 @@ impl GitEngine for Git2Engine {
                 "repository external filters require the Git CLI backend".to_owned(),
             ));
         }
+        let should_sign = request.sign.unwrap_or_else(|| {
+            repo.config()
+                .and_then(|config| config.get_bool("commit.gpgsign"))
+                .unwrap_or(false)
+        });
+        if request.sign.is_some() || should_sign {
+            return Err(EngineError::Unsupported(
+                "commit signing requires the Git CLI backend".to_owned(),
+            ));
+        }
         let signature = repo.signature().map_err(map_identity_error)?;
         if signature.name().unwrap_or_default().trim().is_empty()
             || signature.email().unwrap_or_default().trim().is_empty()
@@ -1140,6 +1150,15 @@ impl GitEngine for Git2Engine {
         let annotated = message.map(str::trim).filter(|value| !value.is_empty());
         match annotated {
             Some(message) => {
+                if repo
+                    .config()
+                    .and_then(|config| config.get_bool("tag.gpgSign"))
+                    .unwrap_or(false)
+                {
+                    return Err(EngineError::Unsupported(
+                        "tag signing requires the Git CLI backend".to_owned(),
+                    ));
+                }
                 let signature = repo.signature().map_err(map_identity_error)?;
                 repo.tag(name, &target, &signature, message, false)
                     .map_err(|error| map_tag_error(error, name))?;

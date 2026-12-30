@@ -1,11 +1,22 @@
 import { useMutation } from '@tanstack/react-query';
-import { Check, Copy, GitCommitHorizontal, MoreHorizontal, Undo2 } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  GitCommitHorizontal,
+  MoreHorizontal,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldQuestion,
+  ShieldX,
+  Undo2,
+} from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
+import { Popover } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
 import type {
@@ -19,7 +30,7 @@ import { cn } from '@/lib/utils';
 
 import { loadFullFileDiff, openInEditor, revealInFileManager } from './api';
 import type { FileInspectorTarget } from './FileInspectorDialog';
-import { useCommitDiff } from './queries';
+import { useCommitDiff, useCommitSignature } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
@@ -120,6 +131,8 @@ export function CommitDetail({
 }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
+  const signatureQuery = useCommitSignature(repoId, oid);
+  const signature = signatureQuery.data;
   const [fileSelection, setFileSelection] = useState<{ oid: string; key: string } | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
   const [filesMode, setFilesMode] = useState<'flat' | 'tree'>('tree');
@@ -410,6 +423,89 @@ export function CommitDetail({
                 )}
                 <span>{commit.shortOid}</span>
               </button>
+              {signature && signature.status !== 'unsigned' ? (
+                <Popover
+                  trigger={
+                    <button
+                      type="button"
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+                        signature.status === 'good' &&
+                          'border-success/40 bg-diff-addition-bg text-diff-addition-foreground',
+                        (signature.status === 'goodUnknownValidity' ||
+                          signature.status === 'goodExpired' ||
+                          signature.status === 'goodExpiredKey') &&
+                          'border-warning/40 bg-diff-notice-bg text-warning',
+                        (signature.status === 'bad' || signature.status === 'goodRevokedKey') &&
+                          'border-danger/40 bg-diff-deletion-bg text-diff-deletion-foreground',
+                        signature.status === 'cannotVerify' &&
+                          'border-border bg-surface text-muted-foreground',
+                      )}
+                    >
+                      {signature.status === 'good' ? (
+                        <ShieldCheck aria-hidden className="size-3" />
+                      ) : signature.status === 'bad' || signature.status === 'goodRevokedKey' ? (
+                        <ShieldX aria-hidden className="size-3" />
+                      ) : signature.status === 'cannotVerify' ? (
+                        <ShieldQuestion aria-hidden className="size-3" />
+                      ) : (
+                        <ShieldAlert aria-hidden className="size-3" />
+                      )}
+                      <span>{t(`signing.status.${signature.status}`)}</span>
+                    </button>
+                  }
+                >
+                  <div className="flex w-72 flex-col gap-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 border-b border-border pb-1.5">
+                      <span className="font-semibold text-foreground">
+                        {t(`signing.status.${signature.status}`)}
+                      </span>
+                      {signature.format ? (
+                        <span className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[10px]">
+                          {signature.format === 'ssh'
+                            ? 'SSH'
+                            : signature.format === 'x509'
+                              ? 'X.509'
+                              : 'GPG'}
+                        </span>
+                      ) : null}
+                    </div>
+                    {signature.signer ? (
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          {t('signing.signer')}
+                        </span>
+                        <span className="break-all text-foreground">{signature.signer}</span>
+                      </div>
+                    ) : null}
+                    {signature.key ? (
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          {t('signing.key')}
+                        </span>
+                        <code className="font-mono text-[11px] break-all text-foreground">
+                          {signature.key}
+                        </code>
+                      </div>
+                    ) : null}
+                    {signature.fingerprint && signature.fingerprint !== signature.key ? (
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          {t('signing.fingerprint')}
+                        </span>
+                        <code className="font-mono text-[11px] break-all text-foreground">
+                          {signature.fingerprint}
+                        </code>
+                      </div>
+                    ) : null}
+                    {signature.status === 'cannotVerify' && signature.format === 'ssh' ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        {t('signing.cannotVerifySshHint')}
+                      </p>
+                    ) : null}
+                  </div>
+                </Popover>
+              ) : null}
               <span className="inline-flex flex-wrap items-center gap-1">
                 <span>{t('detail.parents')}:</span>
                 {commit.parentOids.length === 0 ? (

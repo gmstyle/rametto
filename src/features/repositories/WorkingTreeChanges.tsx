@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,12 @@ import type {
   RawPathDto,
   StatusEntryDto_Serialize,
 } from '@/lib/bindings';
-import { BackendCommandError, commandErrorMessageKey, type CommandMessageKey } from '@/lib/errors';
+import {
+  BackendCommandError,
+  commandErrorMessageKey,
+  extractCommandErrorDetails,
+  type CommandMessageKey,
+} from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 import {
@@ -43,7 +49,12 @@ import {
 } from './api';
 import { ConflictResolver } from './ConflictResolver';
 import type { FileInspectorTarget } from './FileInspectorDialog';
-import { useRepositoryLog, useRepositoryStatus, useWorktreeDiff } from './queries';
+import {
+  useRepositoryGitConfig,
+  useRepositoryLog,
+  useRepositoryStatus,
+  useWorktreeDiff,
+} from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { StatusSummary } from './StatusSummary';
 
@@ -56,6 +67,8 @@ interface WorkingTreeChangesProps {
   repoRootDisplay?: string;
   /** Optional callback to open file history or blame for a tracked file. */
   onInspectFile?: (target: FileInspectorTarget) => void;
+  /** Optional callback to open repository settings (identity & commit signing). */
+  onOpenRepoSettings?: () => void;
 }
 
 interface StashDialogState {
@@ -174,6 +187,7 @@ export function WorkingTreeChanges({
   repoId,
   repoRootDisplay,
   onInspectFile,
+  onOpenRepoSettings,
 }: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -189,7 +203,20 @@ export function WorkingTreeChanges({
   const [actionErrorText, setActionErrorText] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState<string | null>(null);
   const [amend, setAmend] = useState(false);
+  const [signOverride, setSignOverride] = useState<boolean | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
+  const gitConfigQuery = useRepositoryGitConfig(repoId);
+  const showSigningToggle = Boolean(
+    gitConfigQuery.data &&
+    (gitConfigQuery.data.effectiveCommitGpgsign || gitConfigQuery.data.effectiveSigningKey),
+  );
+  const signingFormatLabel =
+    gitConfigQuery.data?.effectiveSigningFormat === 'ssh'
+      ? 'SSH'
+      : gitConfigQuery.data?.effectiveSigningFormat === 'x509'
+        ? 'X.509'
+        : 'GPG';
+  const effectiveSign = signOverride ?? gitConfigQuery.data?.effectiveCommitGpgsign ?? false;
   const logQuery = useRepositoryLog(repoId, amend, 'head');
   const items = useMemo(() => buildItems(statusQuery.data?.entries ?? []), [statusQuery.data]);
   const grouped = useMemo(() => {
@@ -344,10 +371,12 @@ export function WorkingTreeChanges({
     },
   });
   const commitMutation = useMutation({
-    mutationFn: (request: { message: string; amend: boolean }) => commitChanges(repoId, request),
+    mutationFn: (request: { message: string; amend: boolean; sign: boolean | null }) =>
+      commitChanges(repoId, request),
     onSuccess: () => {
       setCommitMessage(null);
       setAmend(false);
+      setSignOverride(null);
       invalidateRepositoryScopesFor(queryClient, repoId, ['head', 'refs', 'status']);
     },
   });
@@ -1180,23 +1209,54 @@ export function WorkingTreeChanges({
             className="resize-none text-xs"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={amend}
-                onChange={(event) => {
-                  setAmend(event.target.checked);
-                  setCommitMessage(null);
-                }}
-              />
-              {t('commit.amend')}
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={amend}
+                  onChange={(event) => {
+                    setAmend(event.target.checked);
+                    setCommitMessage(null);
+                  }}
+                />
+                {t('commit.amend')}
+              </label>
+              {showSigningToggle ? (
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={effectiveSign}
+                    onChange={(event) => setSignOverride(event.target.checked)}
+                  />
+                  <span>{t('commit.sign')}</span>
+                  {onOpenRepoSettings ? (
+                    <button
+                      type="button"
+                      onClick={onOpenRepoSettings}
+                      className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px] text-primary hover:bg-accent"
+                    >
+                      {signingFormatLabel}
+                    </button>
+                  ) : (
+                    <span className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px]">
+                      {signingFormatLabel}
+                    </span>
+                  )}
+                </label>
+              ) : null}
+            </div>
             <Button
               type="button"
               size="sm"
               className="h-7 text-xs"
               disabled={!canCommit}
-              onClick={() => commitMutation.mutate({ message: effectiveMessage, amend })}
+              onClick={() =>
+                commitMutation.mutate({
+                  message: effectiveMessage,
+                  amend,
+                  sign: showSigningToggle ? effectiveSign : null,
+                })
+              }
             >
               {commitMutation.isPending
                 ? t('commit.working')
@@ -1205,7 +1265,12 @@ export function WorkingTreeChanges({
                   : t('commit.commitButton')}
             </Button>
           </div>
-          {visibleCommitError ? (
+          {visibleCommitError && !hookOutput ? (
+            <CommandErrorAlert
+              message={t(visibleCommitError)}
+              details={extractCommandErrorDetails(commitMutation.error)}
+            />
+          ) : visibleCommitError ? (
             <p role="alert" className="text-xs text-danger">
               {t(visibleCommitError)}
             </p>

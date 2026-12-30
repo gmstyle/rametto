@@ -1,6 +1,7 @@
 mod history;
 mod mutations;
 mod read;
+mod signing;
 mod sync;
 
 use std::ffi::{OsStr, OsString};

@@ -320,6 +320,11 @@ impl GitCliEngine {
         if request.amend {
             args.push("--amend");
         }
+        match request.sign {
+            Some(true) => args.push("-S"),
+            Some(false) => args.push("--no-gpg-sign"),
+            None => {}
+        }
         let input = if request.message.ends_with('\n') {
             request.message.clone()
         } else {
@@ -343,6 +348,16 @@ impl GitCliEngine {
                 || lower.contains("empty ident name")
             {
                 return Err(EngineError::IdentityMissing);
+            }
+            if lower.contains("gpg failed to sign")
+                || lower.contains("failed to sign the data")
+                || lower.contains("signing failed")
+                || lower.contains("ssh-keygen")
+            {
+                return Err(EngineError::CommandFailed {
+                    code: output.code,
+                    stderr: combined.trim().to_owned(),
+                });
             }
             if lower.contains("index.lock")
                 || lower.contains("could not open")

@@ -11,10 +11,12 @@ import { CommitDetail } from './CommitDetail';
 vi.mock('@/lib/bindings', () => ({
   commands: {
     commitDiff: vi.fn(),
+    commitSignature: vi.fn(),
   },
 }));
 
 const commitDiff = vi.mocked(commands.commitDiff);
+const commitSignature = vi.mocked(commands.commitSignature);
 const parentOid = 'abcdef0123456789abcdef0123456789abcdef01';
 const commit = makeCommit('1234567890abcdef1234567890abcdef12345678', {
   shortOid: '1234567',
@@ -262,5 +264,64 @@ describe('CommitDetail', () => {
         mode: 'hard',
       }),
     );
+  });
+
+  it('shows a verified signature badge and popover details only when signed', async () => {
+    const user = userEvent.setup();
+    commitDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit,
+        baseOid: parentOid,
+        files: [],
+      },
+    });
+    commitSignature.mockResolvedValueOnce({
+      status: 'ok',
+      data: {
+        status: 'good',
+        format: 'ssh',
+        signer: 'alice@example.com',
+        key: 'SHA256:abc',
+        fingerprint: null,
+        trustLevel: null,
+        rawOutput: null,
+      },
+    });
+
+    const { unmount } = renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail repoId="repo-1" oid={commit.oid} onSelectCommit={vi.fn()} />
+      </aside>,
+    );
+
+    const badge = await screen.findByRole('button', { name: 'Verified' });
+    await user.click(badge);
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument();
+    expect(screen.getByText('SSH')).toBeInTheDocument();
+    expect(screen.getByText('SHA256:abc')).toBeInTheDocument();
+    unmount();
+
+    commitSignature.mockResolvedValueOnce({
+      status: 'ok',
+      data: {
+        status: 'unsigned',
+        format: null,
+        signer: null,
+        key: null,
+        fingerprint: null,
+        trustLevel: null,
+        rawOutput: null,
+      },
+    });
+
+    renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail repoId="repo-1" oid={commit.oid} onSelectCommit={vi.fn()} />
+      </aside>,
+    );
+
+    await screen.findByRole('heading', { name: 'Add feature' });
+    expect(screen.queryByRole('button', { name: 'Verified' })).not.toBeInTheDocument();
   });
 });
