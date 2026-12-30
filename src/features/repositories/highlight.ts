@@ -99,3 +99,39 @@ export async function highlightLines(
   });
   return tokensByLine;
 }
+
+/** Highlights plain source lines (e.g. git blame) respecting size and line-length bounds. */
+export async function highlightPlainLines(
+  pathDisplay: string,
+  lines: readonly { id: string; content: string }[],
+  theme: 'light' | 'dark',
+): Promise<Map<string, ThemedToken[]>> {
+  const language = languageForPath(pathDisplay);
+  if (!language || lines.length === 0) {
+    return new Map();
+  }
+  const encoder = new TextEncoder();
+  let totalBytes = 0;
+  for (const line of lines) {
+    if (line.content.length > HIGHLIGHT_MAX_LINE_CHARS) {
+      return new Map();
+    }
+    totalBytes += encoder.encode(line.content).length + 1;
+    if (totalBytes > HIGHLIGHT_MAX_BYTES) {
+      return new Map();
+    }
+  }
+  const code = lines.map((line) => line.content).join('\n');
+  const shikiTheme: BundledTheme = theme === 'dark' ? 'github-dark' : 'github-light';
+  const { getSingletonHighlighter } = await import('shiki');
+  const highlighter = await getSingletonHighlighter({
+    themes: [shikiTheme],
+    langs: [language],
+  });
+  const result = highlighter.codeToTokens(code, { lang: language, theme: shikiTheme });
+  const tokensByLine = new Map<string, ThemedToken[]>();
+  lines.forEach((line, index) => {
+    tokensByLine.set(line.id, result.tokens[index] ?? []);
+  });
+  return tokensByLine;
+}

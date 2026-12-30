@@ -735,5 +735,33 @@
     "revealInFileManager": "Mostra nel file manager",
     "copyRepoPath": "Copia percorso repository",
     "openError": "Impossibile aprire l'applicazione esterna."
+  },
+  "fileInspector": {
+    "title": "Ispeziona file",
+    "tabsLabel": "Vista ispezione file",
+    "tabHistory": "Cronologia",
+    "tabBlame": "Blame",
+    "historyMenu": "Cronologia file…",
+    "blameMenu": "Blame…",
+    "historyShort": "Cronologia",
+    "blameShort": "Blame",
+    "workingTree": "Working tree",
+    "resetToHead": "Torna al working tree",
+    "resetToRevision": "Torna a {{revision}}",
+    "loadingHistory": "Caricamento cronologia file…",
+    "historyError": "Impossibile caricare la cronologia del file.",
+    "historyEmpty": "Nessun commit trovato per questo file.",
+    "loadMore": "Carica altri commit",
+    "loadingMore": "Caricamento…",
+    "jumpToCommit": "Vai al commit",
+    "blameAtRevision": "Blame a questa revisione",
+    "selectCommitPrompt": "Seleziona un commit per ispezionare le modifiche a questo file.",
+    "loadingBlame": "Calcolo annotazioni blame…",
+    "blameError": "Impossibile calcolare il blame per questo file.",
+    "blameBinary": "File binario: le annotazioni blame non sono disponibili.",
+    "blameEmpty": "Questo file è vuoto.",
+    "blameTruncated": "L'output blame è stato troncato perché il file supera il limite di visualizzazione.",
+    "blameTableLabel": "Annotazioni Git blame",
+    "uncommitted": "Modifica locale non committata"
   }
 }

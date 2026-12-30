@@ -18,6 +18,7 @@ import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 import { loadFullFileDiff, openInEditor, revealInFileManager } from './api';
+import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useCommitDiff } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
 
@@ -36,6 +37,8 @@ interface CommitDetailProps {
   onSelectCommit: (oid: string) => void;
   /** Optional history controller enabling cherry-pick, revert, and reset actions. */
   history?: HistoryOperationsController;
+  /** Optional callback to open file history or blame for a file. */
+  onInspectFile?: (target: FileInspectorTarget) => void;
 }
 
 function statusLetter(status: FileChangeKindDto): string {
@@ -107,6 +110,7 @@ export function CommitDetail({
   inspectorLayout = 'bottom',
   onSelectCommit,
   history,
+  onInspectFile,
 }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
@@ -259,6 +263,23 @@ export function CommitDetail({
           void revealInFileManager(repoId, file.path).catch(() => undefined);
         },
       },
+      ...(onInspectFile
+        ? [
+            { kind: 'separator' as const, key: 'sep-inspect' },
+            {
+              kind: 'item' as const,
+              key: 'file-history',
+              label: t('fileInspector.historyMenu'),
+              onSelect: () => onInspectFile({ path: file.path, revision: oid, tab: 'history' }),
+            },
+            {
+              kind: 'item' as const,
+              key: 'file-blame',
+              label: t('fileInspector.blameMenu'),
+              onSelect: () => onInspectFile({ path: file.path, revision: oid, tab: 'blame' }),
+            },
+          ]
+        : []),
       { kind: 'separator', key: 'sep' },
       {
         kind: 'item',
@@ -539,6 +560,26 @@ export function CommitDetail({
                   onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
                   loadingFullDiff={fullDiffMutation.isPending}
                   fullDiffError={fullDiffError}
+                  onOpenFileHistory={
+                    onInspectFile
+                      ? () =>
+                          onInspectFile({
+                            path: selectedFile.path,
+                            revision: oid,
+                            tab: 'history',
+                          })
+                      : undefined
+                  }
+                  onOpenFileBlame={
+                    onInspectFile
+                      ? () =>
+                          onInspectFile({
+                            path: selectedFile.path,
+                            revision: oid,
+                            tab: 'blame',
+                          })
+                      : undefined
+                  }
                 />
               </Suspense>
             ) : null}

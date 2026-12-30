@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { WrapText } from 'lucide-react';
+import { History, Users, WrapText } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -40,6 +40,10 @@ interface DiffViewerProps {
   loadingFullDiff?: boolean;
   /** Localized error text shown if loading the full diff failed. */
   fullDiffError?: string | null;
+  /** Optional handler to open file history for this diff's file. */
+  onOpenFileHistory?: () => void;
+  /** Optional handler to open git blame for this diff's file. */
+  onOpenFileBlame?: () => void;
 }
 
 type DiffLayout = 'unified' | 'sideBySide';
@@ -234,6 +238,8 @@ export default function DiffViewer({
   onLoadFullDiff,
   loadingFullDiff = false,
   fullDiffError = null,
+  onOpenFileHistory,
+  onOpenFileBlame,
 }: DiffViewerProps) {
   const { t } = useTranslation();
   const { resolvedTheme, preferences } = usePreferencesContext();
@@ -407,6 +413,30 @@ export default function DiffViewer({
             <WrapText aria-hidden className="size-3.5" />
             <span className="hidden sm:inline">{t('diff.wrap')}</span>
           </Button>
+          {onOpenFileHistory ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenFileHistory}
+              title={t('fileInspector.historyMenu')}
+            >
+              <History aria-hidden className="size-3.5" />
+              <span className="hidden md:inline">{t('fileInspector.historyShort')}</span>
+            </Button>
+          ) : null}
+          {onOpenFileBlame ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenFileBlame}
+              title={t('fileInspector.blameMenu')}
+            >
+              <Users aria-hidden className="size-3.5" />
+              <span className="hidden md:inline">{t('fileInspector.blameShort')}</span>
+            </Button>
+          ) : null}
         </div>
       </div>
 

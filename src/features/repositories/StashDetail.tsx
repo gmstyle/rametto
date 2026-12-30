@@ -20,6 +20,7 @@ import {
   stashDrop,
   stashPop,
 } from './api';
+import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useStashDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 
@@ -38,6 +39,8 @@ interface StashDetailProps {
   onSelectChanges?: () => void;
   /** Called after the stash is removed via pop or drop. */
   onStashMutated?: () => void;
+  /** Optional callback to open file history or blame for a file. */
+  onInspectFile?: (target: FileInspectorTarget) => void;
 }
 
 function statusLetter(status: FileChangeKindDto): string {
@@ -99,6 +102,7 @@ export function StashDetail({
   inspectorLayout = 'bottom',
   onSelectChanges,
   onStashMutated,
+  onInspectFile,
 }: StashDetailProps) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -225,6 +229,24 @@ export function StashDetail({
           void revealInFileManager(repoId, file.path).catch(() => undefined);
         },
       },
+      ...(onInspectFile
+        ? [
+            { kind: 'separator' as const, key: 'sep-inspect' },
+            {
+              kind: 'item' as const,
+              key: 'file-history',
+              label: t('fileInspector.historyMenu'),
+              onSelect: () =>
+                onInspectFile({ path: file.path, revision: stash.oid, tab: 'history' }),
+            },
+            {
+              kind: 'item' as const,
+              key: 'file-blame',
+              label: t('fileInspector.blameMenu'),
+              onSelect: () => onInspectFile({ path: file.path, revision: stash.oid, tab: 'blame' }),
+            },
+          ]
+        : []),
       { kind: 'separator', key: 'sep' },
       {
         kind: 'item',
@@ -509,6 +531,26 @@ export function StashDetail({
                   loadingFullDiff={fullDiffMutation.isPending}
                   fullDiffError={
                     fullDiffMutation.isError ? t(fullDiffErrorKey ?? 'diff.loadFullError') : null
+                  }
+                  onOpenFileHistory={
+                    onInspectFile
+                      ? () =>
+                          onInspectFile({
+                            path: selectedFile.path,
+                            revision: stash.oid,
+                            tab: 'history',
+                          })
+                      : undefined
+                  }
+                  onOpenFileBlame={
+                    onInspectFile
+                      ? () =>
+                          onInspectFile({
+                            path: selectedFile.path,
+                            revision: stash.oid,
+                            tab: 'blame',
+                          })
+                      : undefined
                   }
                 />
               </Suspense>

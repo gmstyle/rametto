@@ -15,6 +15,7 @@ import { commandErrorMessageKey } from '@/lib/errors';
 import { createBranch, createTag, openInEditor, openInTerminal, revealInFileManager } from './api';
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
+import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
 import { OperationBanner } from './OperationBanner';
 import { useRepositoryLog, useRepositoryState, useRepositoryStatus } from './queries';
 import { ReflogDialog } from './ReflogDialog';
@@ -91,6 +92,7 @@ export function RepositoryWorkspace({
     }
   };
   const [reflogOpen, setReflogOpen] = useState(false);
+  const [fileInspector, setFileInspector] = useState<FileInspectorTarget | null>(null);
   const [peekOid, setPeekOid] = useState<string | null>(null);
   const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
   const [tagAtOid, setTagAtOid] = useState<{ oid: string; name: string; message: string } | null>(
@@ -168,6 +170,7 @@ export function RepositoryWorkspace({
         event.code === 'Space' &&
         !typing &&
         !globalDialogOpen &&
+        !fileInspector &&
         !paletteOpen &&
         !reflogOpen &&
         !shortcutsOpen &&
@@ -185,6 +188,7 @@ export function RepositoryWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     branchAtOid,
+    fileInspector,
     globalDialogOpen,
     isChangesMode,
     onOpenShortcuts,
@@ -320,6 +324,7 @@ export function RepositoryWorkspace({
                 <WorkingTreeChanges
                   repoId={repository.repoId}
                   repoRootDisplay={repository.root.display}
+                  onInspectFile={setFileInspector}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -407,6 +412,7 @@ export function RepositoryWorkspace({
                     inspectorLayout={layout}
                     onSelectChanges={() => setSelection({ kind: 'changes' })}
                     onStashMutated={() => setSelection(null)}
+                    onInspectFile={setFileInspector}
                   />
                 ) : selectedCommitOid ? (
                   <CommitDetail
@@ -416,6 +422,7 @@ export function RepositoryWorkspace({
                     inspectorLayout={layout}
                     onSelectCommit={focusCommit}
                     history={history}
+                    onInspectFile={setFileInspector}
                   />
                 ) : (
                   <p className="p-[var(--panel-padding)] text-sm text-muted-foreground">
@@ -705,6 +712,16 @@ export function RepositoryWorkspace({
         onOpenChange={setReflogOpen}
         onSelectCommit={focusCommit}
         history={history}
+      />
+
+      <FileInspectorDialog
+        repoId={repository.repoId}
+        target={fileInspector}
+        onClose={() => setFileInspector(null)}
+        onJumpToCommit={(oid) => {
+          setFileInspector(null);
+          focusCommit(oid);
+        }}
       />
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

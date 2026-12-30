@@ -447,7 +447,7 @@ impl GitCliEngine {
         Ok(())
     }
 
-    fn repository_workdir(&self, repository: &Path) -> Result<PathBuf, EngineError> {
+    pub(super) fn repository_workdir(&self, repository: &Path) -> Result<PathBuf, EngineError> {
         let output = self.run(repository, &["rev-parse", "--show-toplevel"])?;
         if !output.success {
             return Err(EngineError::BareRepository);

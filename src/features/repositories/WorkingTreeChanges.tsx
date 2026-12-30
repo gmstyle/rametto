@@ -42,6 +42,7 @@ import {
   unstagePaths,
 } from './api';
 import { ConflictResolver } from './ConflictResolver';
+import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useRepositoryLog, useRepositoryStatus, useWorktreeDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { StatusSummary } from './StatusSummary';
@@ -53,6 +54,8 @@ interface WorkingTreeChangesProps {
   repoId: string;
   /** Repository root path used when copying full file paths. */
   repoRootDisplay?: string;
+  /** Optional callback to open file history or blame for a tracked file. */
+  onInspectFile?: (target: FileInspectorTarget) => void;
 }
 
 interface StashDialogState {
@@ -167,7 +170,11 @@ function uniqueRawPaths(items: readonly WorktreeItem[]): RawPathDto[] {
 }
 
 /** Fork-style two-column Local Changes view with multi-selection, Commit Composer, and ConflictResolver. */
-export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChangesProps) {
+export function WorkingTreeChanges({
+  repoId,
+  repoRootDisplay,
+  onInspectFile,
+}: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const statusQuery = useRepositoryStatus(repoId);
@@ -771,6 +778,25 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
           });
         },
       },
+      ...(onInspectFile && item.kind !== 'untracked'
+        ? [
+            { kind: 'separator' as const, key: 'sep-inspect' },
+            {
+              kind: 'item' as const,
+              key: 'file-history',
+              label: t('fileInspector.historyMenu'),
+              onSelect: () =>
+                onInspectFile({ path: item.entry.path, revision: null, tab: 'history' }),
+            },
+            {
+              kind: 'item' as const,
+              key: 'file-blame',
+              label: t('fileInspector.blameMenu'),
+              onSelect: () =>
+                onInspectFile({ path: item.entry.path, revision: null, tab: 'blame' }),
+            },
+          ]
+        : []),
       {
         kind: 'item',
         key: 'copy-rel',
@@ -1240,6 +1266,26 @@ export function WorkingTreeChanges({ repoId, repoRootDisplay }: WorkingTreeChang
                     loadingFullDiff={fullDiffMutation.isPending}
                     fullDiffError={
                       fullDiffMutation.isError ? t(fullDiffErrorKey ?? 'diff.loadFullError') : null
+                    }
+                    onOpenFileHistory={
+                      onInspectFile && selectedItem?.kind !== 'untracked'
+                        ? () =>
+                            onInspectFile({
+                              path: effectiveSelectedFile.path,
+                              revision: null,
+                              tab: 'history',
+                            })
+                        : undefined
+                    }
+                    onOpenFileBlame={
+                      onInspectFile && selectedItem?.kind !== 'untracked'
+                        ? () =>
+                            onInspectFile({
+                              path: effectiveSelectedFile.path,
+                              revision: null,
+                              tab: 'blame',
+                            })
+                        : undefined
                     }
                   />
                 </Suspense>

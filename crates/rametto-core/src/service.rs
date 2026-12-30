@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::{
     CherryPickRequest, CloneRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile,
     DEFAULT_LOG_LIMIT, DEFAULT_REFLOG_LIMIT, DiffLimits, DiffSide, EngineError, FetchRequest,
-    FileDiff, Git2Engine, GitCliEngine, GitEngine, HistoryOperationResult, LogCursor, LogPage,
-    LogQuery, MAX_LOG_LIMIT, MAX_REFLOG_LIMIT, MergeRequest, PatchRequest, PullRequest,
-    PushRequest, RawPath, RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo,
-    RepositoryState, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
-    SearchResultKind, StashEntry, StashPushRequest, StatusReport, SyncProgress, SyncSummary,
-    WorktreeDiff, build_patch,
+    FileBlame, FileDiff, FileHistoryPage, Git2Engine, GitCliEngine, GitEngine,
+    HistoryOperationResult, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT, MAX_REFLOG_LIMIT,
+    MergeRequest, PatchRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, RefKind,
+    ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest, ResolveConflictRequest,
+    RevertRequest, SearchPage, SearchResult, SearchResultKind, StashEntry, StashPushRequest,
+    StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
 };
 
 /// Raised per-file diff limits used when the user explicitly loads a full diff.
@@ -82,6 +82,66 @@ impl GitRouter {
             .as_ref()
             .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
         cli.init_repository(path, initial_branch)
+    }
+
+    /// Reads paginated history for a single file, following renames.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::file_history`].
+    pub fn file_history(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<FileHistoryPage, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.file_history(repository, path, revision, limit, offset)
+    }
+
+    /// Reads the diff of a single file within a commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::file_commit_diff`].
+    pub fn file_commit_diff(
+        &self,
+        repository: &Path,
+        oid: &str,
+        path: &RawPath,
+        limits: &DiffLimits,
+    ) -> Result<FileDiff, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.file_commit_diff(repository, oid, path, limits)
+    }
+
+    /// Computes line-level blame annotations for a tracked file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::file_blame`].
+    pub fn file_blame(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+    ) -> Result<FileBlame, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.file_blame(repository, path, revision)
     }
 
     /// Clones a Git repository with live progress and cooperative cancellation.
@@ -750,6 +810,55 @@ impl RepositoryService {
     ) -> Result<RepositoryInfo, EngineError> {
         self.router.init_repository(path, initial_branch)?;
         self.open_repository(path)
+    }
+
+    /// Reads paginated history for a single file, following renames.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`], [`EngineError::InvalidOperation`],
+    /// [`EngineError::CliUnavailable`] or a Git error.
+    pub fn file_history(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<FileHistoryPage, EngineError> {
+        self.router
+            .file_history(repository, path, revision, limit, offset)
+    }
+
+    /// Reads the diff of a single file within a commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidObjectId`], [`EngineError::ObjectNotFound`],
+    /// [`EngineError::CliUnavailable`] or a Git error.
+    pub fn file_commit_diff(
+        &self,
+        repository: &Path,
+        oid: &str,
+        path: &RawPath,
+        limits: &DiffLimits,
+    ) -> Result<FileDiff, EngineError> {
+        self.router.file_commit_diff(repository, oid, path, limits)
+    }
+
+    /// Computes line-level blame annotations for a tracked file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`], [`EngineError::ObjectNotFound`],
+    /// [`EngineError::CliUnavailable`] or a Git error.
+    pub fn file_blame(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+    ) -> Result<FileBlame, EngineError> {
+        self.router.file_blame(repository, path, revision)
     }
 
     /// Clones a Git repository and opens the resulting working tree.

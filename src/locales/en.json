@@ -735,5 +735,33 @@
     "revealInFileManager": "Reveal in file manager",
     "copyRepoPath": "Copy repository path",
     "openError": "Unable to open external application."
+  },
+  "fileInspector": {
+    "title": "File inspector",
+    "tabsLabel": "File inspection view",
+    "tabHistory": "History",
+    "tabBlame": "Blame",
+    "historyMenu": "File history…",
+    "blameMenu": "Blame…",
+    "historyShort": "History",
+    "blameShort": "Blame",
+    "workingTree": "Working tree",
+    "resetToHead": "Back to working tree",
+    "resetToRevision": "Back to {{revision}}",
+    "loadingHistory": "Loading file history…",
+    "historyError": "Unable to load file history.",
+    "historyEmpty": "No commits found for this file.",
+    "loadMore": "Load more commits",
+    "loadingMore": "Loading…",
+    "jumpToCommit": "Jump to commit",
+    "blameAtRevision": "Blame at this revision",
+    "selectCommitPrompt": "Select a commit to inspect its changes to this file.",
+    "loadingBlame": "Computing blame annotations…",
+    "blameError": "Unable to compute blame for this file.",
+    "blameBinary": "Binary file: blame annotations are not available.",
+    "blameEmpty": "This file is empty.",
+    "blameTruncated": "Blame output was truncated because the file exceeds the display limit.",
+    "blameTableLabel": "Git blame annotations",
+    "uncommitted": "Uncommitted local change"
   }
 }

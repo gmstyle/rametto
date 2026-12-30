@@ -5,6 +5,9 @@ import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 import {
   fetchCommitDiff,
   fetchConflictFile,
+  fetchFileBlame,
+  fetchFileCommitDiff,
+  fetchFileHistory,
   fetchRecentRepositories,
   fetchRepositoryLog,
   fetchRepositoryReflog,
@@ -38,6 +41,12 @@ export const repositoryKeys = {
   reflog: (repoId: string, limit: number) => ['repository', repoId, 'reflog', limit] as const,
   conflict: (repoId: string, pathBase64: string) =>
     ['repository', repoId, 'conflict', pathBase64] as const,
+  fileHistory: (repoId: string, pathBase64: string, revision: string | null) =>
+    ['repository', repoId, 'file-history', pathBase64, revision ?? 'HEAD'] as const,
+  fileCommitDiff: (repoId: string, oid: string, pathBase64: string) =>
+    ['repository', repoId, 'file-commit-diff', oid, pathBase64] as const,
+  fileBlame: (repoId: string, pathBase64: string, revision: string | null) =>
+    ['repository', repoId, 'file-blame', pathBase64, revision ?? 'WORKTREE'] as const,
   search: (repoId: string, query: string) => ['repository', repoId, 'search', query] as const,
 };
 
@@ -156,5 +165,50 @@ export function useRepositorySearch(repoId: string, query: string) {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: query.trim().length > 0,
+  });
+}
+
+/** Reads paginated file history (following renames) for a repository path. */
+export function useFileHistory(
+  repoId: string,
+  path: RawPathDto | null,
+  revision: string | null,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey: repositoryKeys.fileHistory(repoId, path?.bytesBase64 ?? '', revision),
+    queryFn: ({ pageParam }) =>
+      fetchFileHistory(repoId, path ?? { display: '', bytesBase64: '' }, revision, 50, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+    enabled: enabled && path !== null,
+  });
+}
+
+/** Reads the diff of a single file within a specific commit. */
+export function useFileCommitDiff(
+  repoId: string,
+  oid: string | null,
+  path: RawPathDto | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: repositoryKeys.fileCommitDiff(repoId, oid ?? '', path?.bytesBase64 ?? ''),
+    queryFn: () => fetchFileCommitDiff(repoId, oid ?? '', path ?? { display: '', bytesBase64: '' }),
+    enabled: enabled && oid !== null && path !== null,
+  });
+}
+
+/** Computes line-level blame annotations for a tracked file. */
+export function useFileBlame(
+  repoId: string,
+  path: RawPathDto | null,
+  revision: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: repositoryKeys.fileBlame(repoId, path?.bytesBase64 ?? '', revision),
+    queryFn: () => fetchFileBlame(repoId, path ?? { display: '', bytesBase64: '' }, revision),
+    enabled: enabled && path !== null,
   });
 }

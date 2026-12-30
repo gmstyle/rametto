@@ -6,6 +6,7 @@
 
 mod diff;
 mod engine;
+mod file_history;
 mod git2_engine;
 mod git_cli_engine;
 mod head;
@@ -29,6 +30,11 @@ pub use diff::{
 pub use engine::{
     BackendKind, EngineAvailability, EngineCapabilities, EngineError, GitEngine,
     engine_availability,
+};
+pub use file_history::{
+    BlameLine, DEFAULT_FILE_HISTORY_LIMIT, DEFAULT_MAX_BLAME_BYTES, DEFAULT_MAX_BLAME_LINES,
+    FILE_HISTORY_FORMAT, FileBlame, FileHistoryEntry, FileHistoryPage, MAX_FILE_HISTORY_LIMIT,
+    parse_blame_porcelain, parse_file_history_log,
 };
 pub use git_cli_engine::{GitCliEngine, MIN_GIT_CLI_VERSION};
 pub use git2_engine::Git2Engine;

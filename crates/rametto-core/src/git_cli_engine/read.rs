@@ -413,66 +413,292 @@ impl GitCliEngine {
         let metas = self.diff_metadata(repository, oid, base_oid.as_deref())?;
         let mut files = Vec::with_capacity(metas.len());
         for meta in metas {
-            let path = if meta.status == FileChangeKind::Deleted {
-                meta.old_path.clone().or_else(|| meta.new_path.clone())
-            } else {
-                meta.new_path.clone().or_else(|| meta.old_path.clone())
-            }
-            .unwrap_or_else(|| RawPath::from_bytes(Vec::new()));
-            let old_path = if matches!(
-                meta.status,
-                FileChangeKind::Renamed | FileChangeKind::Copied
-            ) {
-                meta.old_path
-                    .clone()
-                    .filter(|old| old.as_bytes() != path.as_bytes())
-            } else {
-                None
-            };
-            let patch_args = self.patch_args(oid, base_oid.as_deref(), &meta);
-            let patch_output = self.run(repository, &patch_args)?;
-            if !patch_output.success {
-                return Err(EngineError::CommandFailed {
-                    code: patch_output.code,
-                    stderr: trim_lossy(&patch_output.stderr),
-                });
-            }
-            let is_binary = contains_binary_marker(&patch_output.stdout);
-            if is_binary {
-                files.push(FileDiff {
-                    path,
-                    old_path,
-                    status: meta.status,
-                    side: DiffSide::Commit,
-                    base_oid: base_oid.clone(),
-                    state_token: oid.to_owned(),
-                    is_binary: true,
-                    encoding_lossy: false,
-                    truncated: false,
-                    total_lines: None,
-                    hunks: Vec::new(),
-                });
-                continue;
-            }
-            let parsed = parse_unified_patch(&patch_output.stdout, DiffSide::Commit, limits);
-            files.push(FileDiff {
-                path,
-                old_path,
-                status: meta.status,
-                side: DiffSide::Commit,
-                base_oid: base_oid.clone(),
-                state_token: oid.to_owned(),
-                is_binary: false,
-                encoding_lossy: parsed.encoding_lossy,
-                truncated: parsed.truncated,
-                total_lines: Some(parsed.total_lines),
-                hunks: parsed.hunks,
-            });
+            files.push(self.build_commit_file_diff(
+                repository,
+                oid,
+                base_oid.as_deref(),
+                &meta,
+                limits,
+            )?);
         }
         Ok(CommitDiff {
             commit: summary,
             base_oid,
             files,
+        })
+    }
+
+    fn build_commit_file_diff(
+        &self,
+        repository: &Path,
+        oid: &str,
+        base_oid: Option<&str>,
+        meta: &FileMeta,
+        limits: &DiffLimits,
+    ) -> Result<FileDiff, EngineError> {
+        let path = if meta.status == FileChangeKind::Deleted {
+            meta.old_path.clone().or_else(|| meta.new_path.clone())
+        } else {
+            meta.new_path.clone().or_else(|| meta.old_path.clone())
+        }
+        .unwrap_or_else(|| RawPath::from_bytes(Vec::new()));
+        let old_path = if matches!(
+            meta.status,
+            FileChangeKind::Renamed | FileChangeKind::Copied
+        ) {
+            meta.old_path
+                .clone()
+                .filter(|old| old.as_bytes() != path.as_bytes())
+        } else {
+            None
+        };
+        let patch_args = self.patch_args(oid, base_oid, meta);
+        let patch_output = self.run(repository, &patch_args)?;
+        if !patch_output.success {
+            return Err(EngineError::CommandFailed {
+                code: patch_output.code,
+                stderr: trim_lossy(&patch_output.stderr),
+            });
+        }
+        let is_binary = contains_binary_marker(&patch_output.stdout);
+        if is_binary {
+            return Ok(FileDiff {
+                path,
+                old_path,
+                status: meta.status,
+                side: DiffSide::Commit,
+                base_oid: base_oid.map(ToOwned::to_owned),
+                state_token: oid.to_owned(),
+                is_binary: true,
+                encoding_lossy: false,
+                truncated: false,
+                total_lines: None,
+                hunks: Vec::new(),
+            });
+        }
+        let parsed = parse_unified_patch(&patch_output.stdout, DiffSide::Commit, limits);
+        Ok(FileDiff {
+            path,
+            old_path,
+            status: meta.status,
+            side: DiffSide::Commit,
+            base_oid: base_oid.map(ToOwned::to_owned),
+            state_token: oid.to_owned(),
+            is_binary: false,
+            encoding_lossy: parsed.encoding_lossy,
+            truncated: parsed.truncated,
+            total_lines: Some(parsed.total_lines),
+            hunks: parsed.hunks,
+        })
+    }
+
+    /// Reads paginated history for a single file, following renames.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`] for empty paths,
+    /// [`EngineError::InvalidOperation`] for invalid revisions, or a Git error.
+    pub fn file_history(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<crate::FileHistoryPage, EngineError> {
+        self.ensure_repository(repository)?;
+        if path.as_bytes().is_empty() {
+            return Err(EngineError::InvalidPath("path cannot be empty".to_owned()));
+        }
+        if let Some(rev) = revision.filter(|value| !value.trim().is_empty()) {
+            validate_revision_arg(rev)?;
+        }
+        let effective_limit = limit.clamp(1, crate::MAX_FILE_HISTORY_LIMIT);
+        let fetch_limit = offset.saturating_add(effective_limit).saturating_add(1);
+        let mut args: Vec<OsString> = vec![
+            "log".into(),
+            "--follow".into(),
+            "--name-status".into(),
+            "-z".into(),
+            crate::FILE_HISTORY_FORMAT.into(),
+            "-n".into(),
+            fetch_limit.to_string().into(),
+        ];
+        if let Some(rev) = revision.filter(|value| !value.trim().is_empty()) {
+            args.push(rev.into());
+        }
+        args.push("--".into());
+        args.push(os_string_from_bytes(path.as_bytes()));
+
+        let output = self.run(repository, &args)?;
+        if !output.success {
+            let stderr = trim_lossy(&output.stderr);
+            let lower = stderr.to_ascii_lowercase();
+            if lower.contains("does not have any commits yet")
+                || lower.contains("bad default revision")
+            {
+                return Ok(crate::FileHistoryPage {
+                    entries: Vec::new(),
+                    next_offset: None,
+                });
+            }
+            return Err(EngineError::CommandFailed {
+                code: output.code,
+                stderr,
+            });
+        }
+        let all_entries = crate::parse_file_history_log(&output.stdout, path);
+        let skip = (offset as usize).min(all_entries.len());
+        let mut entries: Vec<_> = all_entries.into_iter().skip(skip).collect();
+        let next_offset = if entries.len() > effective_limit as usize {
+            entries.truncate(effective_limit as usize);
+            Some(offset.saturating_add(effective_limit))
+        } else {
+            None
+        };
+        Ok(crate::FileHistoryPage {
+            entries,
+            next_offset,
+        })
+    }
+
+    /// Reads the diff of a single file within a commit against its first parent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidObjectId`], [`EngineError::ObjectNotFound`]
+    /// or a Git error when the file diff cannot be produced.
+    pub fn file_commit_diff(
+        &self,
+        repository: &Path,
+        oid: &str,
+        path: &RawPath,
+        limits: &DiffLimits,
+    ) -> Result<FileDiff, EngineError> {
+        validate_oid(oid)?;
+        self.ensure_repository(repository)?;
+        let summary = self.commit_summary(repository, oid)?;
+        let base_oid = summary.parent_oids.first().cloned();
+        let metas = self.diff_metadata(repository, oid, base_oid.as_deref())?;
+        let meta = metas
+            .into_iter()
+            .find(|item| {
+                item.new_path.as_ref().map(RawPath::as_bytes) == Some(path.as_bytes())
+                    || item.old_path.as_ref().map(RawPath::as_bytes) == Some(path.as_bytes())
+            })
+            .ok_or_else(|| EngineError::ObjectNotFound(path.display_lossy()))?;
+        self.build_commit_file_diff(repository, oid, base_oid.as_deref(), &meta, limits)
+    }
+
+    /// Computes line-level blame annotations for a tracked file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`], [`EngineError::ObjectNotFound`],
+    /// [`EngineError::InvalidOperation`] or a Git error on failure.
+    pub fn file_blame(
+        &self,
+        repository: &Path,
+        path: &RawPath,
+        revision: Option<&str>,
+    ) -> Result<crate::FileBlame, EngineError> {
+        self.ensure_repository(repository)?;
+        if path.as_bytes().is_empty() {
+            return Err(EngineError::InvalidPath("path cannot be empty".to_owned()));
+        }
+        let workdir = self.repository_workdir(repository)?;
+        ensure_path_within_worktree(&workdir, path)?;
+        let clean_rev = revision.filter(|value| !value.trim().is_empty());
+        if let Some(rev) = clean_rev {
+            validate_revision_arg(rev)?;
+        }
+        let worktree_available = if clean_rev.is_some() {
+            let full_path = workdir.join(os_string_from_bytes(path.as_bytes()));
+            if full_path.is_file() {
+                let ls_args: Vec<OsString> = vec![
+                    "ls-files".into(),
+                    "--".into(),
+                    os_string_from_bytes(path.as_bytes()),
+                ];
+                self.run(repository, &ls_args)
+                    .map(|output| output.success && !output.stdout.is_empty())
+                    .unwrap_or(false)
+            } else {
+                false
+            }
+        } else {
+            true
+        };
+
+        const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        let is_binary = if let Some(rev) = clean_rev {
+            let numstat_args: Vec<OsString> = vec![
+                "diff".into(),
+                "--numstat".into(),
+                EMPTY_TREE.into(),
+                rev.into(),
+                "--".into(),
+                os_string_from_bytes(path.as_bytes()),
+            ];
+            let numstat = self.run(repository, &numstat_args)?;
+            numstat.success && String::from_utf8_lossy(&numstat.stdout).starts_with("-\t-\t")
+        } else {
+            let full_path = workdir.join(os_string_from_bytes(path.as_bytes()));
+            if let Ok(mut file) = std::fs::File::open(&full_path) {
+                let mut probe = [0u8; 8192];
+                let read = file.read(&mut probe).unwrap_or(0);
+                probe[..read].contains(&0)
+            } else {
+                false
+            }
+        };
+        if is_binary {
+            return Ok(crate::FileBlame {
+                path: path.clone(),
+                revision: clean_rev.map(ToOwned::to_owned),
+                lines: Vec::new(),
+                is_binary: true,
+                truncated: false,
+                encoding_lossy: false,
+                worktree_available,
+            });
+        }
+
+        let mut args: Vec<OsString> = vec!["blame".into(), "--porcelain".into()];
+        if let Some(rev) = clean_rev {
+            args.push(rev.into());
+        }
+        args.push("--".into());
+        args.push(os_string_from_bytes(path.as_bytes()));
+
+        let output = self.run(repository, &args)?;
+        if !output.success {
+            let stderr = trim_lossy(&output.stderr);
+            let lower = stderr.to_ascii_lowercase();
+            if lower.contains("no such path")
+                || lower.contains("cannot stat path")
+                || lower.contains("does not exist")
+            {
+                return Err(EngineError::ObjectNotFound(path.display_lossy()));
+            }
+            return Err(EngineError::CommandFailed {
+                code: output.code,
+                stderr,
+            });
+        }
+        let (lines, truncated, encoding_lossy) = crate::parse_blame_porcelain(
+            &output.stdout,
+            crate::DEFAULT_MAX_BLAME_LINES,
+            crate::DEFAULT_MAX_BLAME_BYTES,
+        );
+        Ok(crate::FileBlame {
+            path: path.clone(),
+            revision: clean_rev.map(ToOwned::to_owned),
+            lines,
+            is_binary: false,
+            truncated,
+            encoding_lossy,
+            worktree_available,
         })
     }
 

@@ -16,7 +16,9 @@ import {
   type CreateTagDto_Deserialize,
   type DiffSideDto,
   type FetchRequestDto_Deserialize,
+  type FileBlameDto_Serialize,
   type FileDiffDto_Serialize,
+  type FileHistoryPageDto_Serialize,
   type HistoryOperationResultDto_Serialize,
   type InitRepositoryDto_Deserialize,
   type MergeRequestDto_Deserialize,
@@ -437,4 +439,33 @@ export async function resolveConflict(
   request: ResolveConflictRequestDto_Deserialize,
 ): Promise<void> {
   await unwrapCommand(commands.resolveConflict(repoId, request));
+}
+
+/** Reads paginated history for a single file, following renames. */
+export function fetchFileHistory(
+  repoId: string,
+  path: RawPathDto,
+  revision: string | null = null,
+  limit = 50,
+  offset = 0,
+): Promise<FileHistoryPageDto_Serialize> {
+  return unwrapCommand(commands.fileHistory(repoId, path, revision, limit, offset));
+}
+
+/** Reads the diff of a single file within a commit against its first parent. */
+export function fetchFileCommitDiff(
+  repoId: string,
+  oid: string,
+  path: RawPathDto,
+): Promise<FileDiffDto_Serialize> {
+  return unwrapCommand(commands.fileCommitDiff(repoId, oid, path));
+}
+
+/** Computes line-level blame annotations for a tracked file. */
+export function fetchFileBlame(
+  repoId: string,
+  path: RawPathDto,
+  revision: string | null = null,
+): Promise<FileBlameDto_Serialize> {
+  return unwrapCommand(commands.fileBlame(repoId, path, revision));
 }

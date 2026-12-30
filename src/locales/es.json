@@ -735,5 +735,33 @@
     "revealInFileManager": "Mostrar en el gestor de archivos",
     "copyRepoPath": "Copiar ruta del repositorio",
     "openError": "No se pudo abrir la aplicación externa."
+  },
+  "fileInspector": {
+    "title": "Inspector de archivo",
+    "tabsLabel": "Vista de inspección de archivo",
+    "tabHistory": "Historial",
+    "tabBlame": "Blame",
+    "historyMenu": "Historial del archivo…",
+    "blameMenu": "Blame…",
+    "historyShort": "Historial",
+    "blameShort": "Blame",
+    "workingTree": "Árbol de trabajo",
+    "resetToHead": "Volver al árbol de trabajo",
+    "resetToRevision": "Volver a {{revision}}",
+    "loadingHistory": "Cargando historial del archivo…",
+    "historyError": "No se pudo cargar el historial del archivo.",
+    "historyEmpty": "No se encontraron commits para este archivo.",
+    "loadMore": "Cargar más commits",
+    "loadingMore": "Cargando…",
+    "jumpToCommit": "Ir al commit",
+    "blameAtRevision": "Blame en esta revisión",
+    "selectCommitPrompt": "Selecciona un commit para inspeccionar sus cambios en este archivo.",
+    "loadingBlame": "Calculando anotaciones blame…",
+    "blameError": "No se pudo calcular el blame para este archivo.",
+    "blameBinary": "Archivo binario: las anotaciones blame no están disponibles.",
+    "blameEmpty": "Este archivo está vacío.",
+    "blameTruncated": "La salida de blame se truncó porque el archivo supera el límite de visualización.",
+    "blameTableLabel": "Anotaciones Git blame",
+    "uncommitted": "Cambio local sin confirmar"
   }
 }

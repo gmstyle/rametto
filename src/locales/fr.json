@@ -735,5 +735,33 @@
     "revealInFileManager": "Afficher dans le gestionnaire de fichiers",
     "copyRepoPath": "Copier le chemin du dépôt",
     "openError": "Impossible d'ouvrir l'application externe."
+  },
+  "fileInspector": {
+    "title": "Inspecteur de fichier",
+    "tabsLabel": "Vue d'inspection du fichier",
+    "tabHistory": "Historique",
+    "tabBlame": "Blame",
+    "historyMenu": "Historique du fichier…",
+    "blameMenu": "Blame…",
+    "historyShort": "Historique",
+    "blameShort": "Blame",
+    "workingTree": "Arbre de travail",
+    "resetToHead": "Revenir à l'arbre de travail",
+    "resetToRevision": "Revenir à {{revision}}",
+    "loadingHistory": "Chargement de l'historique du fichier…",
+    "historyError": "Impossible de charger l'historique du fichier.",
+    "historyEmpty": "Aucun commit trouvé pour ce fichier.",
+    "loadMore": "Charger plus de commits",
+    "loadingMore": "Chargement…",
+    "jumpToCommit": "Aller au commit",
+    "blameAtRevision": "Blame à cette révision",
+    "selectCommitPrompt": "Sélectionnez un commit pour inspecter ses modifications sur ce fichier.",
+    "loadingBlame": "Calcul des annotations blame…",
+    "blameError": "Impossible de calculer le blame pour ce fichier.",
+    "blameBinary": "Fichier binaire : les annotations blame ne sont pas disponibles.",
+    "blameEmpty": "Ce fichier est vide.",
+    "blameTruncated": "La sortie blame a été tronquée car le fichier dépasse la limite d'affichage.",
+    "blameTableLabel": "Annotations Git blame",
+    "uncommitted": "Modification locale non validée"
   }
 }

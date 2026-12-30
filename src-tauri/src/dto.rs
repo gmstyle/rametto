@@ -1,12 +1,13 @@
 use base64::Engine as _;
 use rametto_core::{
-    BranchTracking, ChangeKind, CherryPickRequest, CommitDiff, CommitRequest, CommitSummary,
-    ConflictFile, ConflictHunk, ConflictKind, ConflictResolution, ConflictStageContent, DiffHunk,
-    DiffLine, DiffLineKind, DiffSide, EngineError, FetchRequest, FileChangeKind, FileDiff,
-    GraphGeometry, HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogRow,
-    MergeRequest, MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath,
-    RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState,
-    ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
+    BlameLine, BranchTracking, ChangeKind, CherryPickRequest, CommitDiff, CommitRequest,
+    CommitSummary, ConflictFile, ConflictHunk, ConflictKind, ConflictResolution,
+    ConflictStageContent, DiffHunk, DiffLine, DiffLineKind, DiffSide, EngineError, FetchRequest,
+    FileBlame, FileChangeKind, FileDiff, FileHistoryEntry, FileHistoryPage, GraphGeometry,
+    HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogRow, MergeRequest,
+    MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath, RebaseRequest,
+    RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState, ResetMode,
+    ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
     SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport, StatusSummary,
     SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
 };
@@ -2183,6 +2184,131 @@ pub struct CloneRepositoryDto {
     /// Optional shallow clone depth.
     #[serde(default)]
     pub depth: Option<u32>,
+}
+
+/// One commit touching a file (following renames).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryEntryDto {
+    /// Commit metadata.
+    pub commit: CommitSummaryDto,
+    /// File path as recorded in this commit.
+    pub path: RawPathDto,
+    /// Previous path when the file was renamed or copied in this commit.
+    pub previous_path: Option<RawPathDto>,
+    /// Change kind recorded for the file.
+    pub status: FileChangeKindDto,
+}
+
+impl From<FileHistoryEntry> for FileHistoryEntryDto {
+    fn from(entry: FileHistoryEntry) -> Self {
+        Self {
+            commit: entry.commit.into(),
+            path: RawPathDto::from(&entry.path),
+            previous_path: entry.previous_path.as_ref().map(RawPathDto::from),
+            status: entry.status.into(),
+        }
+    }
+}
+
+/// Paginated file history response.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryPageDto {
+    /// History entries, newest first.
+    pub entries: Vec<FileHistoryEntryDto>,
+    /// Next offset when more entries are available.
+    pub next_offset: Option<u32>,
+}
+
+impl From<FileHistoryPage> for FileHistoryPageDto {
+    fn from(page: FileHistoryPage) -> Self {
+        Self {
+            entries: page
+                .entries
+                .into_iter()
+                .map(FileHistoryEntryDto::from)
+                .collect(),
+            next_offset: page.next_offset,
+        }
+    }
+}
+
+/// One annotated line from `git blame --porcelain`.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameLineDto {
+    /// 1-based line number.
+    pub line_number: u32,
+    /// Full commit object id (or zeroes for uncommitted edits).
+    pub commit_oid: String,
+    /// Abbreviated commit object id.
+    pub short_oid: String,
+    /// Author name.
+    pub author_name: String,
+    /// Author email.
+    pub author_email: String,
+    /// Author Unix timestamp in seconds.
+    pub authored_at: i64,
+    /// Commit summary line.
+    pub summary: String,
+    /// Whether this commit is a blame boundary commit.
+    pub is_boundary: bool,
+    /// Whether this line has uncommitted local edits.
+    pub is_uncommitted: bool,
+    /// Line text content.
+    pub content: String,
+}
+
+impl From<BlameLine> for BlameLineDto {
+    fn from(line: BlameLine) -> Self {
+        Self {
+            line_number: line.line_number,
+            commit_oid: line.commit_oid,
+            short_oid: line.short_oid,
+            author_name: line.author_name,
+            author_email: line.author_email,
+            authored_at: line.authored_at,
+            summary: line.summary,
+            is_boundary: line.is_boundary,
+            is_uncommitted: line.is_uncommitted,
+            content: line.content,
+        }
+    }
+}
+
+/// Blame response for a single file.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBlameDto {
+    /// Blamed file path.
+    pub path: RawPathDto,
+    /// Optional blamed revision (`None` means working tree).
+    pub revision: Option<String>,
+    /// Annotated lines in file order.
+    pub lines: Vec<BlameLineDto>,
+    /// Whether the file is binary.
+    pub is_binary: bool,
+    /// Whether blame output was truncated by limits.
+    pub truncated: bool,
+    /// Whether any line contained non-UTF-8 bytes decoded lossily.
+    pub encoding_lossy: bool,
+    /// Whether this path currently exists as a tracked file in the working tree.
+    pub worktree_available: bool,
+}
+
+impl From<FileBlame> for FileBlameDto {
+    fn from(blame: FileBlame) -> Self {
+        Self {
+            path: RawPathDto::from(&blame.path),
+            revision: blame.revision,
+            lines: blame.lines.into_iter().map(BlameLineDto::from).collect(),
+            is_binary: blame.is_binary,
+            truncated: blame.truncated,
+            encoding_lossy: blame.encoding_lossy,
+            worktree_available: blame.worktree_available,
+        }
+    }
 }
 
 #[cfg(test)]

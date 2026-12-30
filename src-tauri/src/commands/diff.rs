@@ -107,3 +107,77 @@ pub async fn stash_diff(
     .await?;
     Ok(CommitDiffDto::from(diff))
 }
+
+/// Reads paginated history for a single file, following renames.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path`, `invalid_operation`,
+/// `cli_unavailable` or an engine error when history cannot be read.
+#[tauri::command]
+pub async fn file_history(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: RawPathDto,
+    revision: Option<String>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+) -> Result<FileHistoryPageDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let path = path.decode()?;
+    let service = state.service();
+    let limit = limit.unwrap_or(rametto_core::DEFAULT_FILE_HISTORY_LIMIT);
+    let offset = offset.unwrap_or(0);
+    let page = run_blocking("file history", move || {
+        service.file_history(&root, &path, revision.as_deref(), limit, offset)
+    })
+    .await?;
+    Ok(FileHistoryPageDto::from(page))
+}
+
+/// Reads the diff of a single file within a commit against its first parent.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_object_id`, `object_not_found`,
+/// `cli_unavailable` or an engine error when the diff cannot be read.
+#[tauri::command]
+pub async fn file_commit_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    oid: String,
+    path: RawPathDto,
+) -> Result<FileDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let path = path.decode()?;
+    let service = state.service();
+    let limits = DiffLimits::default();
+    let file = run_blocking("file commit diff", move || {
+        service.file_commit_diff(&root, &oid, &path, &limits)
+    })
+    .await?;
+    Ok(FileDiffDto::from(file))
+}
+
+/// Computes line-level blame annotations for a tracked file.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path`, `object_not_found`,
+/// `invalid_operation`, `cli_unavailable` or an engine error on failure.
+#[tauri::command]
+pub async fn file_blame(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: RawPathDto,
+    revision: Option<String>,
+) -> Result<FileBlameDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let path = path.decode()?;
+    let service = state.service();
+    let blame = run_blocking("file blame", move || {
+        service.file_blame(&root, &path, revision.as_deref())
+    })
+    .await?;
+    Ok(FileBlameDto::from(blame))
+}
