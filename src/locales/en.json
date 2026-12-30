@@ -606,6 +606,9 @@
     "mainlineOption": "Parent {{index}} ({{oid}})",
     "mergedLabel": "merge {{target}}",
     "rebasedLabel": "rebase onto {{onto}}",
+    "interactiveRebase": "Interactive rebase from here…",
+    "interactiveRebasedLabel": "interactive rebase on {{base}}",
+    "rebasePausedNotice": "Rebase paused for editing. Make changes or amend, then click Continue.",
     "cherryPickedLabel": "cherry-pick {{oid}}",
     "revertedLabel": "revert {{oid}}",
     "resetLabel": "reset ({{mode}}) to {{target}}",
@@ -763,5 +766,37 @@
     "blameTruncated": "Blame output was truncated because the file exceeds the display limit.",
     "blameTableLabel": "Git blame annotations",
     "uncommitted": "Uncommitted local change"
+  },
+  "interactiveRebase": {
+    "title": "Interactive rebase",
+    "loading": "Loading rebase plan…",
+    "loadError": "Unable to load interactive rebase plan.",
+    "baseBadge": "Base {{oid}}",
+    "baseLabel": "Base",
+    "directionHint": "{{count}} commit(s), oldest at top toward HEAD",
+    "dirtyWarning": "Working tree has uncommitted changes. Commit or stash them before starting an interactive rebase.",
+    "mergeNotice": "Merge commits in this range will be linearized during interactive rebase.",
+    "invalidSquashOrder": "Squash and fixup require a preceding non-dropped commit.",
+    "emptyMessageError": "Reword and squash steps require a non-empty commit message.",
+    "emptyPlan": "No commits found between the selected base and HEAD.",
+    "dragHint": "Drag to reorder",
+    "moveUp": "Move {{oid}} up",
+    "moveDown": "Move {{oid}} down",
+    "actionLabel": "Action for {{oid}}",
+    "actions": {
+      "pick": "Pick",
+      "reword": "Reword",
+      "edit": "Edit",
+      "squash": "Squash",
+      "fixup": "Fixup",
+      "drop": "Drop"
+    },
+    "rewordMessageLabel": "New commit message",
+    "squashMessageLabel": "Combined commit message",
+    "messageInputLabel": "Commit message for {{oid}}",
+    "resultSummary": "Result: {{count}} commit(s) on {{base}}",
+    "dropAllWarning": "All commits will be dropped (HEAD resets to base).",
+    "rewriteNote": "rewrites local history",
+    "start": "Start rebase"
   }
 }

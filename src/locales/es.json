@@ -606,6 +606,9 @@
     "mainlineOption": "Padre {{index}} ({{oid}})",
     "mergedLabel": "merge {{target}}",
     "rebasedLabel": "rebase sobre {{onto}}",
+    "interactiveRebase": "Rebase interactivo desde aquí…",
+    "interactiveRebasedLabel": "rebase interactivo sobre {{base}}",
+    "rebasePausedNotice": "Rebase en pausa para editar. Realiza cambios o amend y luego pulsa Continuar.",
     "cherryPickedLabel": "cherry-pick {{oid}}",
     "revertedLabel": "revert {{oid}}",
     "resetLabel": "reset ({{mode}}) a {{target}}",
@@ -763,5 +766,37 @@
     "blameTruncated": "La salida de blame se truncó porque el archivo supera el límite de visualización.",
     "blameTableLabel": "Anotaciones Git blame",
     "uncommitted": "Cambio local sin confirmar"
+  },
+  "interactiveRebase": {
+    "title": "Rebase interactivo",
+    "loading": "Cargando plan de rebase…",
+    "loadError": "No se pudo cargar el plan de rebase interactivo.",
+    "baseBadge": "Base {{oid}}",
+    "baseLabel": "Base",
+    "directionHint": "{{count}} commit(s), del más antiguo arriba hacia HEAD",
+    "dirtyWarning": "El árbol de trabajo tiene cambios sin confirmar. Haz commit o stash antes de iniciar el rebase interactivo.",
+    "mergeNotice": "Los commits de merge en este rango se linealizarán durante el rebase interactivo.",
+    "invalidSquashOrder": "Squash y fixup requieren un commit previo no eliminado.",
+    "emptyMessageError": "Los pasos reword y squash requieren un mensaje de commit no vacío.",
+    "emptyPlan": "No se encontraron commits entre la base seleccionada y HEAD.",
+    "dragHint": "Arrastra para reordenar",
+    "moveUp": "Mover {{oid}} arriba",
+    "moveDown": "Mover {{oid}} abajo",
+    "actionLabel": "Acción para {{oid}}",
+    "actions": {
+      "pick": "Pick",
+      "reword": "Reword",
+      "edit": "Edit",
+      "squash": "Squash",
+      "fixup": "Fixup",
+      "drop": "Drop"
+    },
+    "rewordMessageLabel": "Nuevo mensaje del commit",
+    "squashMessageLabel": "Mensaje combinado del commit",
+    "messageInputLabel": "Mensaje del commit para {{oid}}",
+    "resultSummary": "Resultado: {{count}} commit(s) sobre {{base}}",
+    "dropAllWarning": "Se eliminarán todos los commits (HEAD volverá a la base).",
+    "rewriteNote": "reescribe el historial local",
+    "start": "Iniciar rebase"
   }
 }

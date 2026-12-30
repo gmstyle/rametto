@@ -189,6 +189,7 @@ describe('CommitDetail', () => {
       undoEntry: null,
       runMerge: vi.fn(),
       runRebase: vi.fn(),
+      runInteractiveRebase: vi.fn(),
       runCherryPick: vi.fn().mockResolvedValue({}),
       runRevert: vi.fn().mockResolvedValue({}),
       runReset: vi.fn().mockResolvedValue({}),

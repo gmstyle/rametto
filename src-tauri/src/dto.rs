@@ -4,10 +4,11 @@ use rametto_core::{
     CommitSummary, ConflictFile, ConflictHunk, ConflictKind, ConflictResolution,
     ConflictStageContent, DiffHunk, DiffLine, DiffLineKind, DiffSide, EngineError, FetchRequest,
     FileBlame, FileChangeKind, FileDiff, FileHistoryEntry, FileHistoryPage, GraphGeometry,
-    HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogRow, MergeRequest,
-    MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath, RebaseRequest,
-    RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState, ResetMode,
-    ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
+    HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, InteractiveRebaseAction,
+    InteractiveRebaseItem, InteractiveRebasePlan, InteractiveRebaseRequest, LogPage, LogRow,
+    MergeRequest, MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath,
+    RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState,
+    ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
     SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport, StatusSummary,
     SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
 };
@@ -1859,6 +1860,8 @@ pub enum HistoryOutcomeDto {
     AlreadyUpToDate,
     /// Paused due to merge conflicts.
     Conflicted,
+    /// Paused intentionally (for example on an interactive rebase `edit` step).
+    Paused,
 }
 
 impl From<HistoryOutcome> for HistoryOutcomeDto {
@@ -1868,6 +1871,115 @@ impl From<HistoryOutcome> for HistoryOutcomeDto {
             HistoryOutcome::FastForward => Self::FastForward,
             HistoryOutcome::AlreadyUpToDate => Self::AlreadyUpToDate,
             HistoryOutcome::Conflicted => Self::Conflicted,
+            HistoryOutcome::Paused => Self::Paused,
+        }
+    }
+}
+
+/// Action applied to a commit during an interactive rebase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum InteractiveRebaseActionDto {
+    /// Keep the commit unchanged.
+    Pick,
+    /// Keep the commit changes and replace its commit message.
+    Reword,
+    /// Pause after applying the commit so files or message can be amended.
+    Edit,
+    /// Combine changes into the previous commit and edit the combined message.
+    Squash,
+    /// Combine changes into the previous commit, discarding this commit's message.
+    Fixup,
+    /// Remove the commit from history.
+    Drop,
+}
+
+impl From<InteractiveRebaseActionDto> for InteractiveRebaseAction {
+    fn from(action: InteractiveRebaseActionDto) -> Self {
+        match action {
+            InteractiveRebaseActionDto::Pick => Self::Pick,
+            InteractiveRebaseActionDto::Reword => Self::Reword,
+            InteractiveRebaseActionDto::Edit => Self::Edit,
+            InteractiveRebaseActionDto::Squash => Self::Squash,
+            InteractiveRebaseActionDto::Fixup => Self::Fixup,
+            InteractiveRebaseActionDto::Drop => Self::Drop,
+        }
+    }
+}
+
+/// Read-only snapshot used to populate the visual interactive rebase dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InteractiveRebasePlanDto {
+    /// Base ancestor commit kept unchanged.
+    pub base_commit: CommitSummaryDto,
+    /// Current `HEAD` commit id when the plan was loaded.
+    pub head_oid: String,
+    /// Commits to rewrite, ordered oldest-first toward `HEAD`.
+    pub commits: Vec<CommitSummaryDto>,
+    /// Whether the working tree has staged, unstaged, or conflicted changes.
+    pub dirty_working_tree: bool,
+    /// Whether `base_oid..HEAD` contains merge commits that will be linearized.
+    pub has_merge_commits: bool,
+}
+
+impl From<InteractiveRebasePlan> for InteractiveRebasePlanDto {
+    fn from(plan: InteractiveRebasePlan) -> Self {
+        Self {
+            base_commit: CommitSummaryDto::from(plan.base_commit),
+            head_oid: plan.head_oid,
+            commits: plan
+                .commits
+                .into_iter()
+                .map(CommitSummaryDto::from)
+                .collect(),
+            dirty_working_tree: plan.dirty_working_tree,
+            has_merge_commits: plan.has_merge_commits,
+        }
+    }
+}
+
+/// One edited row submitted to an interactive rebase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InteractiveRebaseItemDto {
+    /// Full commit object id.
+    pub oid: String,
+    /// Desired action for this commit.
+    pub action: InteractiveRebaseActionDto,
+    /// Replacement message for `reword` or combined message for `squash`.
+    pub message: Option<String>,
+}
+
+impl From<InteractiveRebaseItemDto> for InteractiveRebaseItem {
+    fn from(item: InteractiveRebaseItemDto) -> Self {
+        Self {
+            oid: item.oid,
+            action: InteractiveRebaseAction::from(item.action),
+            message: item.message,
+        }
+    }
+}
+
+/// Request to execute a visual interactive rebase on top of `base_oid`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InteractiveRebaseRequestDto {
+    /// Base ancestor commit id (exclusive lower bound).
+    pub base_oid: String,
+    /// Ordered list of commit actions (oldest-first).
+    pub items: Vec<InteractiveRebaseItemDto>,
+}
+
+impl From<InteractiveRebaseRequestDto> for InteractiveRebaseRequest {
+    fn from(request: InteractiveRebaseRequestDto) -> Self {
+        Self {
+            base_oid: request.base_oid,
+            items: request
+                .items
+                .into_iter()
+                .map(InteractiveRebaseItem::from)
+                .collect(),
         }
     }
 }

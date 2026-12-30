@@ -1,6 +1,174 @@
 use super::*;
 
+const INTERACTIVE_SEQUENCE_EDITOR: &str = "sh -c 'cp -- \"$RAMETTO_REBASE_DIR/todo\" \"$1\"' _";
+const INTERACTIVE_COMMIT_EDITOR: &str = "sh -c 'oid=$(awk \"NF>=2{o=\\$2} END{print o}\" \"$RAMETTO_GIT_DIR/rebase-merge/done\" 2>/dev/null); if [ -n \"$oid\" ] && [ -f \"$RAMETTO_REBASE_DIR/msg-$oid.txt\" ]; then cp -- \"$RAMETTO_REBASE_DIR/msg-$oid.txt\" \"$1\"; fi' _";
+
+fn rebase_state_dir(git_dir: &Path) -> PathBuf {
+    git_dir.join("rametto-rebase")
+}
+
+fn cleanup_rebase_state(git_dir: &Path) {
+    let _ = std::fs::remove_dir_all(rebase_state_dir(git_dir));
+}
+
 impl GitCliEngine {
+    /// Loads the read-only snapshot needed to populate the interactive rebase UI.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidObjectId`], [`EngineError::ReferenceNotFound`],
+    /// [`EngineError::InvalidOperation`] when `base_oid` is not an ancestor of `HEAD`
+    /// or exceeds [`crate::MAX_INTERACTIVE_REBASE_COMMITS`], or a Git error.
+    pub fn interactive_rebase_plan(
+        &self,
+        repository: &Path,
+        base_oid: &str,
+    ) -> Result<crate::InteractiveRebasePlan, EngineError> {
+        self.ensure_repository(repository)?;
+        validate_oid(base_oid)?;
+        self.ensure_commit_exists(repository, base_oid)?;
+
+        let head_oid = self.head_info(repository)?.oid.ok_or_else(|| {
+            EngineError::InvalidOperation("repository has no commits yet".to_owned())
+        })?;
+        let ancestor = self.run(
+            repository,
+            &["merge-base", "--is-ancestor", base_oid, "HEAD"],
+        )?;
+        if !ancestor.success {
+            return Err(EngineError::InvalidOperation(
+                "selected commit is not an ancestor of HEAD".to_owned(),
+            ));
+        }
+
+        let base_commit = self.commit_summary(repository, base_oid)?;
+        let range = format!("{base_oid}..HEAD");
+        let log_out = self.run(
+            repository,
+            &[
+                "log",
+                "--reverse",
+                "--no-merges",
+                "--topo-order",
+                "-z",
+                LOG_FORMAT,
+                &range,
+            ],
+        )?;
+        if !log_out.success {
+            return Err(command_failed(&log_out));
+        }
+        let mut commits = Vec::new();
+        for record in log_out.stdout.split(|byte| *byte == 0) {
+            if record.is_empty() {
+                continue;
+            }
+            commits.push(parse_log_record(record)?);
+        }
+        if commits.len() > crate::MAX_INTERACTIVE_REBASE_COMMITS {
+            return Err(EngineError::InvalidOperation(format!(
+                "interactive rebase plan exceeds {} commits",
+                crate::MAX_INTERACTIVE_REBASE_COMMITS
+            )));
+        }
+
+        let merge_count_out = self.run(repository, &["rev-list", "--merges", "--count", &range])?;
+        let has_merge_commits = merge_count_out.success
+            && trim_lossy(&merge_count_out.stdout)
+                .parse::<u64>()
+                .unwrap_or(0)
+                > 0;
+
+        let status = self.status(repository)?;
+        let dirty_working_tree = status.summary.staged > 0
+            || status.summary.unstaged > 0
+            || status.summary.conflicted > 0;
+
+        Ok(crate::InteractiveRebasePlan {
+            base_commit,
+            head_oid,
+            commits,
+            dirty_working_tree,
+            has_merge_commits,
+        })
+    }
+
+    /// Executes a visual interactive rebase on top of `request.base_oid`
+    /// without shell interpolation of user messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidObjectId`], [`EngineError::OperationInProgress`],
+    /// [`EngineError::ReferenceNotFound`], [`EngineError::InvalidOperation`] or a
+    /// Git error when the rebase cannot start or fails without conflicts.
+    pub fn interactive_rebase(
+        &self,
+        repository: &Path,
+        request: &crate::InteractiveRebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.ensure_repository(repository)?;
+        validate_oid(&request.base_oid)?;
+        self.ensure_no_operation_in_progress(repository)?;
+        self.ensure_commit_exists(repository, &request.base_oid)?;
+
+        let ancestor = self.run(
+            repository,
+            &["merge-base", "--is-ancestor", &request.base_oid, "HEAD"],
+        )?;
+        if !ancestor.success {
+            return Err(EngineError::InvalidOperation(
+                "selected commit is not an ancestor of HEAD".to_owned(),
+            ));
+        }
+
+        let compiled = crate::compile_interactive_rebase(&request.items)?;
+        let previous_head_oid = self.head_info(repository)?.oid;
+        let git_dir = self.git_dir(repository)?;
+        let state_dir = rebase_state_dir(&git_dir);
+        let _ = std::fs::remove_dir_all(&state_dir);
+        std::fs::create_dir_all(&state_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+
+        std::fs::write(state_dir.join("todo"), compiled.todo.as_bytes())?;
+        for (oid, message) in &compiled.messages {
+            std::fs::write(state_dir.join(format!("msg-{oid}.txt")), message.as_bytes())?;
+        }
+
+        let args: Vec<OsString> = vec![
+            "-c".into(),
+            "rebase.autoSquash=false".into(),
+            "-c".into(),
+            "rebase.autoStash=false".into(),
+            "-c".into(),
+            "commit.cleanup=strip".into(),
+            "rebase".into(),
+            "-i".into(),
+            request.base_oid.clone().into(),
+        ];
+        let output = self
+            .command(Some(repository))
+            .args(&args)
+            .env("RAMETTO_REBASE_DIR", &state_dir)
+            .env("RAMETTO_GIT_DIR", &git_dir)
+            .env("GIT_SEQUENCE_EDITOR", INTERACTIVE_SEQUENCE_EDITOR)
+            .env("GIT_EDITOR", INTERACTIVE_COMMIT_EDITOR)
+            .env("EDITOR", "true")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(map_spawn_error)?;
+        let raw = RawOutput {
+            success: output.status.success(),
+            code: output.status.code(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        };
+        self.finalize_history_output(repository, previous_head_oid, &raw, "rebase")
+    }
+
     pub(super) fn merge_impl(
         &self,
         repository: &Path,
@@ -144,7 +312,32 @@ impl GitCliEngine {
         }
         let previous_head_oid = self.head_info(repository)?.oid;
         let args: Vec<OsString> = vec![subcommand.into(), "--continue".into()];
-        let output = self.run_history_command(repository, &args)?;
+        let output = if operation == RepositoryOperation::Rebase {
+            let git_dir = self.git_dir(repository)?;
+            let state_dir = rebase_state_dir(&git_dir);
+            if state_dir.is_dir() {
+                let raw = self
+                    .command(Some(repository))
+                    .args(&args)
+                    .env("RAMETTO_REBASE_DIR", &state_dir)
+                    .env("RAMETTO_GIT_DIR", &git_dir)
+                    .env("GIT_EDITOR", INTERACTIVE_COMMIT_EDITOR)
+                    .env("EDITOR", "true")
+                    .stdin(Stdio::null())
+                    .output()
+                    .map_err(map_spawn_error)?;
+                RawOutput {
+                    success: raw.status.success(),
+                    code: raw.status.code(),
+                    stdout: raw.stdout,
+                    stderr: raw.stderr,
+                }
+            } else {
+                self.run_history_command(repository, &args)?
+            }
+        } else {
+            self.run_history_command(repository, &args)?
+        };
         self.finalize_history_output(repository, previous_head_oid, &output, subcommand)
     }
 
@@ -172,6 +365,11 @@ impl GitCliEngine {
         let output = self.run_history_command(repository, &args)?;
         if !output.success {
             return Err(classify_history_error(&output));
+        }
+        if operation == RepositoryOperation::Rebase
+            && let Ok(git_dir) = self.git_dir(repository)
+        {
+            cleanup_rebase_state(&git_dir);
         }
         let head_oid = self.head_info(repository)?.oid;
         let remaining = self.current_operation(repository)?;
@@ -210,7 +408,32 @@ impl GitCliEngine {
         };
         let previous_head_oid = self.head_info(repository)?.oid;
         let args: Vec<OsString> = vec![subcommand.into(), "--skip".into()];
-        let output = self.run_history_command(repository, &args)?;
+        let output = if operation == RepositoryOperation::Rebase {
+            let git_dir = self.git_dir(repository)?;
+            let state_dir = rebase_state_dir(&git_dir);
+            if state_dir.is_dir() {
+                let raw = self
+                    .command(Some(repository))
+                    .args(&args)
+                    .env("RAMETTO_REBASE_DIR", &state_dir)
+                    .env("RAMETTO_GIT_DIR", &git_dir)
+                    .env("GIT_EDITOR", INTERACTIVE_COMMIT_EDITOR)
+                    .env("EDITOR", "true")
+                    .stdin(Stdio::null())
+                    .output()
+                    .map_err(map_spawn_error)?;
+                RawOutput {
+                    success: raw.status.success(),
+                    code: raw.status.code(),
+                    stdout: raw.stdout,
+                    stderr: raw.stderr,
+                }
+            } else {
+                self.run_history_command(repository, &args)?
+            }
+        } else {
+            self.run_history_command(repository, &args)?
+        };
         self.finalize_history_output(repository, previous_head_oid, &output, subcommand)
     }
 
@@ -491,19 +714,33 @@ impl GitCliEngine {
                     message: trimmed.to_owned(),
                 });
             }
+            if operation.is_none()
+                && subcommand == "rebase"
+                && let Ok(git_dir) = self.git_dir(repository)
+            {
+                cleanup_rebase_state(&git_dir);
+            }
             return Err(classify_history_error(output));
         }
 
-        let outcome =
+        let head_oid = self.head_info(repository)?.oid;
+        let operation = self.current_operation(repository)?;
+        let outcome = if operation.is_some() {
+            HistoryOutcome::Paused
+        } else {
+            if subcommand == "rebase"
+                && let Ok(git_dir) = self.git_dir(repository)
+            {
+                cleanup_rebase_state(&git_dir);
+            }
             if lower.contains("already up to date") || lower.contains("already up-to-date") {
                 HistoryOutcome::AlreadyUpToDate
             } else if lower.contains("fast-forward") && !lower.contains("squash commit") {
                 HistoryOutcome::FastForward
             } else {
                 HistoryOutcome::Completed
-            };
-        let head_oid = self.head_info(repository)?.oid;
-        let operation = self.current_operation(repository)?;
+            }
+        };
         Ok(HistoryOperationResult {
             outcome,
             previous_head_oid,

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   CherryPickRequestDto_Deserialize,
   HistoryOperationResultDto_Serialize,
+  InteractiveRebaseRequestDto,
   MergeRequestDto_Deserialize,
   RebaseRequestDto,
   ResetModeDto,
@@ -21,6 +22,7 @@ import {
   rebaseOnto,
   resetHead,
   revertCommit,
+  runInteractiveRebase as runInteractiveRebaseApi,
   skipOperation,
 } from './api';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
@@ -36,6 +38,7 @@ export interface HistoryUndoEntry {
 type HistoryAction =
   | { kind: 'merge'; request: MergeRequestDto_Deserialize; label: string }
   | { kind: 'rebase'; request: RebaseRequestDto; label: string }
+  | { kind: 'interactiveRebase'; request: InteractiveRebaseRequestDto; label: string }
   | { kind: 'cherryPick'; request: CherryPickRequestDto_Deserialize; label: string }
   | { kind: 'revert'; request: RevertRequestDto_Deserialize; label: string }
   | { kind: 'reset'; request: ResetRequestDto; label: string }
@@ -53,6 +56,8 @@ function executeHistoryAction(
       return mergeRef(repoId, action.request);
     case 'rebase':
       return rebaseOnto(repoId, action.request);
+    case 'interactiveRebase':
+      return runInteractiveRebaseApi(repoId, action.request);
     case 'cherryPick':
       return cherryPickCommit(repoId, action.request);
     case 'revert':
@@ -76,6 +81,9 @@ export interface HistoryOperationsController {
   undoEntry: HistoryUndoEntry | null;
   runMerge: (request: MergeRequestDto_Deserialize) => Promise<HistoryOperationResultDto_Serialize>;
   runRebase: (request: RebaseRequestDto) => Promise<HistoryOperationResultDto_Serialize>;
+  runInteractiveRebase: (
+    request: InteractiveRebaseRequestDto,
+  ) => Promise<HistoryOperationResultDto_Serialize>;
   runCherryPick: (
     request: CherryPickRequestDto_Deserialize,
   ) => Promise<HistoryOperationResultDto_Serialize>;
@@ -122,6 +130,12 @@ export function useHistoryOperations(
       if (result.outcome === 'conflicted') {
         setUndoEntry(null);
         setNotice(t('history.conflictedNotice'));
+        onConflicted?.();
+        return;
+      }
+      if (result.outcome === 'paused') {
+        setUndoEntry(null);
+        setNotice(t('history.rebasePausedNotice'));
         onConflicted?.();
         return;
       }
@@ -172,6 +186,12 @@ export function useHistoryOperations(
         kind: 'rebase',
         request,
         label: t('history.rebasedLabel', { onto: request.onto }),
+      }),
+    runInteractiveRebase: (request) =>
+      run({
+        kind: 'interactiveRebase',
+        request,
+        label: t('history.interactiveRebasedLabel', { base: request.baseOid.slice(0, 7) }),
       }),
     runCherryPick: (request) =>
       run({

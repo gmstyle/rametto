@@ -1,9 +1,10 @@
 //! History sequencing, reset, reflog and conflict-resolution models and helpers.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
-use crate::util::short_oid;
-use crate::{EngineError, RawPath, RepositoryOperation};
+use crate::util::{short_oid, validate_oid};
+use crate::{CommitSummary, EngineError, RawPath, RepositoryOperation};
 
 /// Default number of reflog entries returned when no limit is specified.
 pub const DEFAULT_REFLOG_LIMIT: u32 = 100;
@@ -11,6 +12,8 @@ pub const DEFAULT_REFLOG_LIMIT: u32 = 100;
 pub const MAX_REFLOG_LIMIT: u32 = 500;
 /// Default maximum bytes loaded per conflict stage or working-tree file.
 pub const DEFAULT_MAX_CONFLICT_BYTES: usize = 512 * 1024;
+/// Hard upper bound on commits accepted in a single interactive rebase plan.
+pub const MAX_INTERACTIVE_REBASE_COMMITS: usize = 200;
 
 const ZERO_OID_SHA1: &str = "0000000000000000000000000000000000000000";
 const ZERO_OID_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -115,6 +118,245 @@ pub enum HistoryOutcome {
     AlreadyUpToDate,
     /// Operation paused due to merge conflicts requiring user resolution.
     Conflicted,
+    /// Operation paused intentionally (for example on an interactive rebase `edit` step).
+    Paused,
+}
+
+/// Action applied to a commit during an interactive rebase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractiveRebaseAction {
+    /// Keep the commit unchanged.
+    Pick,
+    /// Keep the commit changes and replace its commit message.
+    Reword,
+    /// Pause after applying the commit so files or message can be amended.
+    Edit,
+    /// Combine changes into the previous commit and edit the combined message.
+    Squash,
+    /// Combine changes into the previous commit, discarding this commit's message.
+    Fixup,
+    /// Remove the commit from history.
+    Drop,
+}
+
+impl InteractiveRebaseAction {
+    /// Returns the Git rebase-todo keyword for this action.
+    #[must_use]
+    pub const fn as_todo_keyword(self) -> &'static str {
+        match self {
+            Self::Pick => "pick",
+            Self::Reword => "reword",
+            Self::Edit => "edit",
+            Self::Squash => "squash",
+            Self::Fixup => "fixup",
+            Self::Drop => "drop",
+        }
+    }
+}
+
+/// Read-only snapshot used to populate the visual interactive rebase dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveRebasePlan {
+    /// Base ancestor commit kept unchanged (`base_oid..HEAD` will be rewritten).
+    pub base_commit: CommitSummary,
+    /// Current `HEAD` commit id when the plan was loaded.
+    pub head_oid: String,
+    /// Commits to rewrite, ordered oldest-first toward `HEAD`.
+    pub commits: Vec<CommitSummary>,
+    /// Whether the working tree has staged, unstaged, or conflicted changes.
+    pub dirty_working_tree: bool,
+    /// Whether `base_oid..HEAD` contains merge commits that will be linearized.
+    pub has_merge_commits: bool,
+}
+
+/// One edited row submitted to an interactive rebase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveRebaseItem {
+    /// Full commit object id.
+    pub oid: String,
+    /// Desired action for this commit.
+    pub action: InteractiveRebaseAction,
+    /// Replacement message for `reword` or combined message for `squash`.
+    pub message: Option<String>,
+}
+
+/// Request to execute a visual interactive rebase on top of `base_oid`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveRebaseRequest {
+    /// Base ancestor commit id (exclusive lower bound).
+    pub base_oid: String,
+    /// Ordered list of commit actions (oldest-first).
+    pub items: Vec<InteractiveRebaseItem>,
+}
+
+/// Compiled `git-rebase-todo` script and per-OID commit message files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledInteractiveRebase {
+    /// Serialized `git-rebase-todo` contents (always ending with `\n`).
+    pub todo: String,
+    /// `(oid, message)` pairs to supply when `GIT_EDITOR` runs for a commit.
+    pub messages: Vec<(String, String)>,
+}
+
+/// Validates and compiles interactive rebase rows into a todo script and
+/// commit message map without shell interpolation.
+///
+/// # Errors
+///
+/// Returns [`EngineError::InvalidOperation`] or [`EngineError::InvalidObjectId`]
+/// when the plan is empty, exceeds [`MAX_INTERACTIVE_REBASE_COMMITS`], contains
+/// duplicate/invalid OIDs, starts with `squash`/`fixup`, or omits a required
+/// `reword` message.
+pub fn compile_interactive_rebase(
+    items: &[InteractiveRebaseItem],
+) -> Result<CompiledInteractiveRebase, EngineError> {
+    if items.is_empty() {
+        return Err(EngineError::InvalidOperation(
+            "interactive rebase plan cannot be empty".to_owned(),
+        ));
+    }
+    if items.len() > MAX_INTERACTIVE_REBASE_COMMITS {
+        return Err(EngineError::InvalidOperation(format!(
+            "interactive rebase plan exceeds {MAX_INTERACTIVE_REBASE_COMMITS} commits"
+        )));
+    }
+
+    let mut seen = HashSet::with_capacity(items.len());
+    for item in items {
+        validate_oid(&item.oid)?;
+        if !seen.insert(item.oid.as_str()) {
+            return Err(EngineError::InvalidOperation(format!(
+                "duplicate commit in interactive rebase plan: {}",
+                item.oid
+            )));
+        }
+    }
+
+    struct Group<'a> {
+        head: &'a InteractiveRebaseItem,
+        followers: Vec<&'a InteractiveRebaseItem>,
+    }
+
+    enum Entry<'a> {
+        Drop(&'a str),
+        Group(Group<'a>),
+    }
+
+    let mut entries: Vec<Entry<'_>> = Vec::new();
+    for item in items {
+        match item.action {
+            InteractiveRebaseAction::Drop => {
+                entries.push(Entry::Drop(&item.oid));
+            }
+            InteractiveRebaseAction::Pick
+            | InteractiveRebaseAction::Reword
+            | InteractiveRebaseAction::Edit => {
+                entries.push(Entry::Group(Group {
+                    head: item,
+                    followers: Vec::new(),
+                }));
+            }
+            InteractiveRebaseAction::Squash | InteractiveRebaseAction::Fixup => {
+                let Some(last_group) = entries.iter_mut().rev().find_map(|entry| match entry {
+                    Entry::Group(group) => Some(group),
+                    Entry::Drop(_) => None,
+                }) else {
+                    return Err(EngineError::InvalidOperation(
+                        "cannot squash or fixup without a preceding commit".to_owned(),
+                    ));
+                };
+                last_group.followers.push(item);
+            }
+        }
+    }
+
+    let mut todo_lines: Vec<String> = Vec::with_capacity(items.len());
+    let mut messages: Vec<(String, String)> = Vec::new();
+
+    for entry in entries {
+        match entry {
+            Entry::Drop(oid) => {
+                todo_lines.push(format!("drop {oid}"));
+            }
+            Entry::Group(group) => {
+                let first_squash_idx = group
+                    .followers
+                    .iter()
+                    .position(|item| item.action == InteractiveRebaseAction::Squash);
+
+                if let Some(first_squash) = first_squash_idx {
+                    let head_kw = if group.head.action == InteractiveRebaseAction::Edit {
+                        "edit"
+                    } else {
+                        "pick"
+                    };
+                    todo_lines.push(format!("{head_kw} {}", group.head.oid));
+                    for follower in &group.followers {
+                        todo_lines.push(format!(
+                            "{} {}",
+                            follower.action.as_todo_keyword(),
+                            follower.oid
+                        ));
+                    }
+
+                    let chosen_msg = group
+                        .followers
+                        .iter()
+                        .rev()
+                        .filter(|item| item.action == InteractiveRebaseAction::Squash)
+                        .find_map(|item| non_empty_message(item.message.as_deref()))
+                        .or_else(|| {
+                            if group.head.action == InteractiveRebaseAction::Reword {
+                                non_empty_message(group.head.message.as_deref())
+                            } else {
+                                None
+                            }
+                        });
+
+                    if let Some(msg) = chosen_msg {
+                        let normalized = ensure_trailing_newline(msg);
+                        for follower in &group.followers[first_squash..] {
+                            messages.push((follower.oid.clone(), normalized.clone()));
+                        }
+                    }
+                } else {
+                    todo_lines.push(format!(
+                        "{} {}",
+                        group.head.action.as_todo_keyword(),
+                        group.head.oid
+                    ));
+                    if group.head.action == InteractiveRebaseAction::Reword {
+                        let msg =
+                            non_empty_message(group.head.message.as_deref()).ok_or_else(|| {
+                                EngineError::InvalidOperation(
+                                    "reword commit requires a non-empty message".to_owned(),
+                                )
+                            })?;
+                        messages.push((group.head.oid.clone(), ensure_trailing_newline(msg)));
+                    }
+                    for follower in &group.followers {
+                        todo_lines.push(format!("fixup {}", follower.oid));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut todo = todo_lines.join("\n");
+    todo.push('\n');
+    Ok(CompiledInteractiveRebase { todo, messages })
+}
+
+fn non_empty_message(message: Option<&str>) -> Option<&str> {
+    message.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn ensure_trailing_newline(message: &str) -> String {
+    let mut out = message.to_owned();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 /// Result returned by history-changing commands.
@@ -733,5 +975,128 @@ mod tests {
         assert_eq!(entries[1].index, 1);
         assert_eq!(entries[1].old_oid, None);
         assert_eq!(entries[1].message, "commit (initial): init");
+    }
+
+    #[test]
+    fn compiles_interactive_rebase_plan_and_groups() {
+        let oid1 = "1111111111111111111111111111111111111111";
+        let oid2 = "2222222222222222222222222222222222222222";
+        let oid3 = "3333333333333333333333333333333333333333";
+        let oid4 = "4444444444444444444444444444444444444444";
+        let oid5 = "5555555555555555555555555555555555555555";
+
+        let compiled = compile_interactive_rebase(&[
+            InteractiveRebaseItem {
+                oid: oid1.to_owned(),
+                action: InteractiveRebaseAction::Drop,
+                message: None,
+            },
+            InteractiveRebaseItem {
+                oid: oid2.to_owned(),
+                action: InteractiveRebaseAction::Reword,
+                message: Some("New head msg".to_owned()),
+            },
+            InteractiveRebaseItem {
+                oid: oid3.to_owned(),
+                action: InteractiveRebaseAction::Squash,
+                message: Some("Combined squash msg".to_owned()),
+            },
+            InteractiveRebaseItem {
+                oid: oid4.to_owned(),
+                action: InteractiveRebaseAction::Fixup,
+                message: None,
+            },
+            InteractiveRebaseItem {
+                oid: oid5.to_owned(),
+                action: InteractiveRebaseAction::Edit,
+                message: None,
+            },
+        ])
+        .expect("compile valid plan");
+
+        assert_eq!(
+            compiled.todo,
+            format!("drop {oid1}\npick {oid2}\nsquash {oid3}\nfixup {oid4}\nedit {oid5}\n")
+        );
+        assert_eq!(
+            compiled.messages,
+            vec![
+                (oid3.to_owned(), "Combined squash msg\n".to_owned()),
+                (oid4.to_owned(), "Combined squash msg\n".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_standalone_reword_and_rejects_invalid_plans() {
+        let oid1 = "1111111111111111111111111111111111111111";
+        let oid2 = "2222222222222222222222222222222222222222";
+
+        let standalone = compile_interactive_rebase(&[
+            InteractiveRebaseItem {
+                oid: oid1.to_owned(),
+                action: InteractiveRebaseAction::Reword,
+                message: Some("Reworded".to_owned()),
+            },
+            InteractiveRebaseItem {
+                oid: oid2.to_owned(),
+                action: InteractiveRebaseAction::Fixup,
+                message: None,
+            },
+        ])
+        .expect("compile standalone reword + fixup");
+        assert_eq!(standalone.todo, format!("reword {oid1}\nfixup {oid2}\n"));
+        assert_eq!(
+            standalone.messages,
+            vec![(oid1.to_owned(), "Reworded\n".to_owned())]
+        );
+
+        assert!(compile_interactive_rebase(&[]).is_err());
+        assert!(
+            compile_interactive_rebase(&[InteractiveRebaseItem {
+                oid: oid1.to_owned(),
+                action: InteractiveRebaseAction::Squash,
+                message: None,
+            }])
+            .is_err()
+        );
+        assert!(
+            compile_interactive_rebase(&[
+                InteractiveRebaseItem {
+                    oid: oid1.to_owned(),
+                    action: InteractiveRebaseAction::Drop,
+                    message: None,
+                },
+                InteractiveRebaseItem {
+                    oid: oid2.to_owned(),
+                    action: InteractiveRebaseAction::Fixup,
+                    message: None,
+                },
+            ])
+            .is_err()
+        );
+        assert!(
+            compile_interactive_rebase(&[InteractiveRebaseItem {
+                oid: oid1.to_owned(),
+                action: InteractiveRebaseAction::Reword,
+                message: Some("   ".to_owned()),
+            }])
+            .is_err()
+        );
+        assert!(
+            compile_interactive_rebase(&[
+                InteractiveRebaseItem {
+                    oid: oid1.to_owned(),
+                    action: InteractiveRebaseAction::Pick,
+                    message: None,
+                },
+                InteractiveRebaseItem {
+                    oid: oid1.to_owned(),
+                    action: InteractiveRebaseAction::Pick,
+                    message: None,
+                },
+            ])
+            .is_err()
+        );
     }
 }

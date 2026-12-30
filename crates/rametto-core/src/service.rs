@@ -665,6 +665,42 @@ impl GitRouter {
         self.execute(|engine| engine.rebase(repository, request))
     }
 
+    /// Loads the read-only snapshot used to populate the interactive rebase modal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::interactive_rebase_plan`].
+    pub fn interactive_rebase_plan(
+        &self,
+        repository: &Path,
+        base_oid: &str,
+    ) -> Result<crate::InteractiveRebasePlan, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.interactive_rebase_plan(repository, base_oid)
+    }
+
+    /// Executes a visual interactive rebase on top of `request.base_oid`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::interactive_rebase`].
+    pub fn interactive_rebase(
+        &self,
+        repository: &Path,
+        request: &crate::InteractiveRebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.interactive_rebase(repository, request)
+    }
+
     /// Cherry-picks a commit onto `HEAD`.
     ///
     /// # Errors
@@ -1466,6 +1502,32 @@ impl RepositoryService {
         request: &RebaseRequest,
     ) -> Result<HistoryOperationResult, EngineError> {
         self.router.rebase(repository, request)
+    }
+
+    /// Loads the read-only snapshot used to populate the interactive rebase modal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the plan cannot be loaded.
+    pub fn interactive_rebase_plan(
+        &self,
+        repository: &Path,
+        base_oid: &str,
+    ) -> Result<crate::InteractiveRebasePlan, EngineError> {
+        self.router.interactive_rebase_plan(repository, base_oid)
+    }
+
+    /// Executes a visual interactive rebase on top of `request.base_oid`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the interactive rebase fails.
+    pub fn interactive_rebase(
+        &self,
+        repository: &Path,
+        request: &crate::InteractiveRebaseRequest,
+    ) -> Result<HistoryOperationResult, EngineError> {
+        self.router.interactive_rebase(repository, request)
     }
 
     /// Cherry-picks a commit onto `HEAD`.

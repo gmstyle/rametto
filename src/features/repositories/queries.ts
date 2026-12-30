@@ -8,6 +8,7 @@ import {
   fetchFileBlame,
   fetchFileCommitDiff,
   fetchFileHistory,
+  fetchInteractiveRebasePlan,
   fetchRecentRepositories,
   fetchRepositoryLog,
   fetchRepositoryReflog,
@@ -47,6 +48,8 @@ export const repositoryKeys = {
     ['repository', repoId, 'file-commit-diff', oid, pathBase64] as const,
   fileBlame: (repoId: string, pathBase64: string, revision: string | null) =>
     ['repository', repoId, 'file-blame', pathBase64, revision ?? 'WORKTREE'] as const,
+  interactiveRebasePlan: (repoId: string, baseOid: string) =>
+    ['repository', repoId, 'interactive-rebase-plan', baseOid] as const,
   search: (repoId: string, query: string) => ['repository', repoId, 'search', query] as const,
 };
 
@@ -210,5 +213,15 @@ export function useFileBlame(
     queryKey: repositoryKeys.fileBlame(repoId, path?.bytesBase64 ?? '', revision),
     queryFn: () => fetchFileBlame(repoId, path ?? { display: '', bytesBase64: '' }, revision),
     enabled: enabled && path !== null,
+  });
+}
+
+/** Loads the read-only snapshot used to populate the visual interactive rebase dialog. */
+export function useInteractiveRebasePlan(repoId: string, baseOid: string | null, enabled = true) {
+  return useQuery({
+    queryKey: repositoryKeys.interactiveRebasePlan(repoId, baseOid ?? ''),
+    queryFn: () => fetchInteractiveRebasePlan(repoId, baseOid ?? ''),
+    enabled: enabled && baseOid !== null,
+    staleTime: 0,
   });
 }

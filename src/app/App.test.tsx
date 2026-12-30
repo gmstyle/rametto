@@ -75,6 +75,8 @@ vi.mock('@/lib/bindings', () => ({
     repositoryRemotes: vi.fn(),
     mergeRef: vi.fn(),
     rebaseOnto: vi.fn(),
+    interactiveRebasePlan: vi.fn(),
+    interactiveRebase: vi.fn(),
     cherryPickCommit: vi.fn(),
     revertCommit: vi.fn(),
     continueOperation: vi.fn(),

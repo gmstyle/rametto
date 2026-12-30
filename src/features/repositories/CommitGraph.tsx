@@ -42,6 +42,7 @@ interface CommitGraphProps {
   onCherryPick?: (oid: string) => void;
   onRevert?: (oid: string) => void;
   onResetCommit?: (oid: string) => void;
+  onInteractiveRebase?: (oid: string) => void;
 }
 
 const GRAPH_LANE_WIDTH = 16;
@@ -210,6 +211,7 @@ export default function CommitGraph({
   onCherryPick,
   onRevert,
   onResetCommit,
+  onInteractiveRebase,
 }: CommitGraphProps) {
   const { t, i18n } = useTranslation();
   const { preferences } = usePreferencesContext();
@@ -549,15 +551,29 @@ export default function CommitGraph({
                       },
                     ]
                   : []),
-                ...(onResetCommit
+                ...(onResetCommit || (onInteractiveRebase && row.commit.oid !== headOid)
                   ? [
                       { kind: 'separator' as const, key: 'sep1' },
-                      {
-                        kind: 'item' as const,
-                        key: 'reset',
-                        label: t('history.resetHere'),
-                        onSelect: () => onResetCommit(row.commit.oid),
-                      },
+                      ...(onInteractiveRebase && row.commit.oid !== headOid
+                        ? [
+                            {
+                              kind: 'item' as const,
+                              key: 'interactive-rebase',
+                              label: t('history.interactiveRebase'),
+                              onSelect: () => onInteractiveRebase(row.commit.oid),
+                            },
+                          ]
+                        : []),
+                      ...(onResetCommit
+                        ? [
+                            {
+                              kind: 'item' as const,
+                              key: 'reset',
+                              label: t('history.resetHere'),
+                              onSelect: () => onResetCommit(row.commit.oid),
+                            },
+                          ]
+                        : []),
                     ]
                   : []),
                 { kind: 'separator', key: 'sep2' },

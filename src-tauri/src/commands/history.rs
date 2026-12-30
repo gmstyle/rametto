@@ -62,6 +62,58 @@ pub async fn rebase_onto(
     Ok(HistoryOperationResultDto::from(result))
 }
 
+/// Loads the read-only snapshot used to populate the visual interactive rebase dialog.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_object_id`, `reference_not_found`,
+/// `invalid_operation`, `cli_unavailable` or an engine error.
+#[tauri::command]
+pub async fn interactive_rebase_plan(
+    state: State<'_, AppState>,
+    repo_id: String,
+    base_oid: String,
+) -> Result<InteractiveRebasePlanDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let plan = run_blocking("interactive rebase plan", move || {
+        service.interactive_rebase_plan(&root, &base_oid)
+    })
+    .await?;
+    Ok(InteractiveRebasePlanDto::from(plan))
+}
+
+/// Executes a visual interactive rebase on top of `request.base_oid`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `operation_in_progress`, `invalid_object_id`,
+/// `invalid_operation`, `cli_unavailable` or an engine error.
+#[tauri::command]
+pub async fn interactive_rebase(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: InteractiveRebaseRequestDto,
+) -> Result<HistoryOperationResultDto, CommandError> {
+    let request = request.into();
+    let result = run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "interactive rebase",
+        vec![
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Status,
+            RepoChangeScope::Operations,
+        ],
+        move |service, root| service.interactive_rebase(&root, &request),
+    )
+    .await?;
+    Ok(HistoryOperationResultDto::from(result))
+}
+
 /// Cherry-picks a commit onto `HEAD`.
 ///
 /// # Errors

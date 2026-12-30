@@ -16,6 +16,7 @@ import { createBranch, createTag, openInEditor, openInTerminal, revealInFileMana
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
 import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
+import { InteractiveRebaseDialog } from './InteractiveRebaseDialog';
 import { OperationBanner } from './OperationBanner';
 import { useRepositoryLog, useRepositoryState, useRepositoryStatus } from './queries';
 import { ReflogDialog } from './ReflogDialog';
@@ -93,6 +94,7 @@ export function RepositoryWorkspace({
   };
   const [reflogOpen, setReflogOpen] = useState(false);
   const [fileInspector, setFileInspector] = useState<FileInspectorTarget | null>(null);
+  const [rebaseBaseOid, setRebaseBaseOid] = useState<string | null>(null);
   const [peekOid, setPeekOid] = useState<string | null>(null);
   const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
   const [tagAtOid, setTagAtOid] = useState<{ oid: string; name: string; message: string } | null>(
@@ -113,10 +115,11 @@ export function RepositoryWorkspace({
   const statusQuery = useRepositoryStatus(repository.repoId);
   const logQuery = useRepositoryLog(repository.repoId);
   const sync = useSyncOperations(repository.repoId);
+  const headOid = stateQuery.data?.head.oid ?? null;
   const history = useHistoryOperations(
     repository.repoId,
     () => setSelection({ kind: 'changes' }),
-    stateQuery.data?.head.oid ?? null,
+    headOid,
   );
   const operation = stateQuery.data?.operation ?? null;
   const conflictedCount = statusQuery.data?.summary.conflicted ?? 0;
@@ -171,6 +174,7 @@ export function RepositoryWorkspace({
         !typing &&
         !globalDialogOpen &&
         !fileInspector &&
+        !rebaseBaseOid &&
         !paletteOpen &&
         !reflogOpen &&
         !shortcutsOpen &&
@@ -193,6 +197,7 @@ export function RepositoryWorkspace({
     isChangesMode,
     onOpenShortcuts,
     paletteOpen,
+    rebaseBaseOid,
     reflogOpen,
     resetAtOid,
     selectedCommitOid,
@@ -387,6 +392,14 @@ export function RepositoryWorkspace({
                       history.clearError();
                       setResetAtOid({ oid, mode: 'mixed' });
                     }}
+                    onInteractiveRebase={
+                      operation === null
+                        ? (oid) => {
+                            history.clearError();
+                            setRebaseBaseOid(oid);
+                          }
+                        : undefined
+                    }
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -423,6 +436,15 @@ export function RepositoryWorkspace({
                     onSelectCommit={focusCommit}
                     history={history}
                     onInspectFile={setFileInspector}
+                    isHeadCommit={selectedCommitOid === headOid}
+                    onInteractiveRebase={
+                      operation === null
+                        ? (oid) => {
+                            history.clearError();
+                            setRebaseBaseOid(oid);
+                          }
+                        : undefined
+                    }
                   />
                 ) : (
                   <p className="p-[var(--panel-padding)] text-sm text-muted-foreground">
@@ -723,6 +745,14 @@ export function RepositoryWorkspace({
           setFileInspector(null);
           focusCommit(oid);
         }}
+      />
+
+      <InteractiveRebaseDialog
+        repoId={repository.repoId}
+        baseOid={rebaseBaseOid}
+        branchName={stateQuery.data?.head.branch ?? null}
+        history={history}
+        onClose={() => setRebaseBaseOid(null)}
       />
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

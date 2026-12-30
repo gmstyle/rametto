@@ -21,6 +21,8 @@ import {
   type FileHistoryPageDto_Serialize,
   type HistoryOperationResultDto_Serialize,
   type InitRepositoryDto_Deserialize,
+  type InteractiveRebasePlanDto,
+  type InteractiveRebaseRequestDto,
   type MergeRequestDto_Deserialize,
   type PatchRequestDto_Deserialize,
   type PullRequestDto_Deserialize,
@@ -376,6 +378,22 @@ export function rebaseOnto(
   request: RebaseRequestDto,
 ): Promise<HistoryOperationResultDto_Serialize> {
   return unwrapCommand(commands.rebaseOnto(repoId, request));
+}
+
+/** Loads the read-only snapshot used to populate the visual interactive rebase dialog. */
+export function fetchInteractiveRebasePlan(
+  repoId: string,
+  baseOid: string,
+): Promise<InteractiveRebasePlanDto> {
+  return unwrapCommand(commands.interactiveRebasePlan(repoId, baseOid));
+}
+
+/** Executes a visual interactive rebase on top of `request.baseOid`. */
+export function runInteractiveRebase(
+  repoId: string,
+  request: InteractiveRebaseRequestDto,
+): Promise<HistoryOperationResultDto_Serialize> {
+  return unwrapCommand(commands.interactiveRebase(repoId, request));
 }
 
 /** Cherry-picks a commit onto HEAD. */

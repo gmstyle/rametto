@@ -76,6 +76,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::cancel_job,
             commands::merge_ref,
             commands::rebase_onto,
+            commands::interactive_rebase_plan,
+            commands::interactive_rebase,
             commands::cherry_pick_commit,
             commands::revert_commit,
             commands::continue_operation,

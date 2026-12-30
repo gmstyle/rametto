@@ -24,6 +24,7 @@ function makeHistory(): HistoryOperationsController {
     undoEntry: null,
     runMerge: vi.fn(),
     runRebase: vi.fn(),
+    runInteractiveRebase: vi.fn(),
     runCherryPick: vi.fn(),
     runRevert: vi.fn(),
     runReset: vi.fn().mockResolvedValue({}),

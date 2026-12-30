@@ -606,6 +606,9 @@
     "mainlineOption": "Parent {{index}} ({{oid}})",
     "mergedLabel": "merge di {{target}}",
     "rebasedLabel": "rebase su {{onto}}",
+    "interactiveRebase": "Interactive rebase da qui…",
+    "interactiveRebasedLabel": "interactive rebase su {{base}}",
+    "rebasePausedNotice": "Rebase in pausa per modifica. Applica le modifiche o fai amend, poi premi Continua.",
     "cherryPickedLabel": "cherry-pick di {{oid}}",
     "revertedLabel": "revert di {{oid}}",
     "resetLabel": "reset ({{mode}}) a {{target}}",
@@ -763,5 +766,37 @@
     "blameTruncated": "L'output blame è stato troncato perché il file supera il limite di visualizzazione.",
     "blameTableLabel": "Annotazioni Git blame",
     "uncommitted": "Modifica locale non committata"
+  },
+  "interactiveRebase": {
+    "title": "Interactive rebase",
+    "loading": "Caricamento piano di rebase…",
+    "loadError": "Impossibile caricare il piano di interactive rebase.",
+    "baseBadge": "Base {{oid}}",
+    "baseLabel": "Base",
+    "directionHint": "{{count}} commit, dal più vecchio in alto verso HEAD",
+    "dirtyWarning": "Il working tree contiene modifiche non committate. Fai commit o stash prima di avviare l'interactive rebase.",
+    "mergeNotice": "I commit di merge in questo intervallo verranno linearizzati durante l'interactive rebase.",
+    "invalidSquashOrder": "Squash e fixup richiedono un commit precedente non eliminato.",
+    "emptyMessageError": "I passaggi reword e squash richiedono un messaggio di commit non vuoto.",
+    "emptyPlan": "Nessun commit trovato tra la base selezionata e HEAD.",
+    "dragHint": "Trascina per riordinare",
+    "moveUp": "Sposta {{oid}} in alto",
+    "moveDown": "Sposta {{oid}} in basso",
+    "actionLabel": "Azione per {{oid}}",
+    "actions": {
+      "pick": "Pick",
+      "reword": "Reword",
+      "edit": "Edit",
+      "squash": "Squash",
+      "fixup": "Fixup",
+      "drop": "Drop"
+    },
+    "rewordMessageLabel": "Nuovo messaggio del commit",
+    "squashMessageLabel": "Messaggio combinato del commit",
+    "messageInputLabel": "Messaggio del commit per {{oid}}",
+    "resultSummary": "Risultato: {{count}} commit su {{base}}",
+    "dropAllWarning": "Tutti i commit verranno eliminati (HEAD torna alla base).",
+    "rewriteNote": "riscrive la storia locale",
+    "start": "Avvia rebase"
   }
 }

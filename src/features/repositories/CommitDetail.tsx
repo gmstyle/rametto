@@ -39,6 +39,10 @@ interface CommitDetailProps {
   history?: HistoryOperationsController;
   /** Optional callback to open file history or blame for a file. */
   onInspectFile?: (target: FileInspectorTarget) => void;
+  /** Optional callback to start interactive rebase from this commit. */
+  onInteractiveRebase?: (oid: string) => void;
+  /** Whether the inspected commit is currently HEAD. */
+  isHeadCommit?: boolean;
 }
 
 function statusLetter(status: FileChangeKindDto): string {
@@ -111,6 +115,8 @@ export function CommitDetail({
   onSelectCommit,
   history,
   onInspectFile,
+  onInteractiveRebase,
+  isHeadCommit = false,
 }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
@@ -214,6 +220,16 @@ export function CommitDetail({
             setActionDialog('revert');
           },
         },
+        ...(onInteractiveRebase && !isHeadCommit
+          ? [
+              {
+                kind: 'item' as const,
+                key: 'interactive-rebase',
+                label: t('history.interactiveRebase'),
+                onSelect: () => onInteractiveRebase(commit.oid),
+              },
+            ]
+          : []),
         {
           kind: 'item',
           key: 'reset',
