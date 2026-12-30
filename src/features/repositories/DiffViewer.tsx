@@ -368,8 +368,8 @@ export default function DiffViewer({
       : 0;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Badge className={statusBadgeClass(file.status)}>{t(statusLabelKeys[file.status])}</Badge>
           <code className="truncate font-mono text-xs text-foreground">{file.path.display}</code>
@@ -443,7 +443,7 @@ export default function DiffViewer({
       {file.encodingLossy ? (
         <p
           role="note"
-          className="rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
+          className="shrink-0 rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
         >
           {t('diff.lossy')}
         </p>
@@ -452,7 +452,7 @@ export default function DiffViewer({
       {file.isBinary ? (
         <p
           role="note"
-          className="rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
+          className="shrink-0 rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
         >
           {t('diff.binary')}
         </p>
@@ -461,7 +461,7 @@ export default function DiffViewer({
       {!file.isBinary && file.truncated ? (
         <div
           role="note"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md bg-diff-notice-bg px-2.5 py-1.5 text-xs text-diff-notice-foreground"
         >
           <span>
             {file.totalLines !== null
@@ -501,7 +501,7 @@ export default function DiffViewer({
       {hasBody ? (
         <div
           ref={scrollRef}
-          className="r-scroll max-h-[min(74vh,calc(100vh-12rem))] overflow-auto rounded-md border border-border"
+          className="r-scroll min-h-0 flex-1 overflow-auto rounded-md border border-border"
         >
           {layout === 'unified' ? (
             <table

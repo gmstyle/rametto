@@ -22,6 +22,8 @@ interface DialogProps {
   footer?: ReactNode;
   /** Additional classes for the dialog surface. */
   className?: string;
+  /** Additional classes for the scrollable dialog body wrapper. */
+  bodyClassName?: string;
 }
 
 /** Accessible modal dialog wrapping Radix Dialog behavior. */
@@ -33,6 +35,7 @@ export function Dialog({
   children,
   footer,
   className,
+  bodyClassName,
 }: DialogProps) {
   const { t } = useTranslation();
   return (
@@ -65,7 +68,12 @@ export function Dialog({
               </RadixDialog.Close>
             </div>
             {children !== undefined && children !== null && children !== false ? (
-              <div className="r-scroll -mx-1 mt-4 min-h-0 flex-1 overflow-auto px-1 py-0.5">
+              <div
+                className={cn(
+                  'r-scroll -mx-1 mt-4 min-h-0 flex-1 overflow-auto px-1 py-0.5',
+                  bodyClassName,
+                )}
+              >
                 {children}
               </div>
             ) : null}

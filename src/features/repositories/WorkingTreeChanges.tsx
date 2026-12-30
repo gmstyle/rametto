@@ -1222,7 +1222,14 @@ export function WorkingTreeChanges({
       </div>
 
       {/* Right column: full-height DiffViewer or 3-way ConflictResolver */}
-      <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-3">
+      <div
+        className={cn(
+          'min-h-0 min-w-0 flex-1 p-3',
+          selectedItem?.group === 'conflicted'
+            ? 'r-scroll overflow-auto'
+            : 'flex flex-col overflow-hidden',
+        )}
+      >
         {selectedItem ? (
           selectedItem.group === 'conflicted' ? (
             <ConflictResolver repoId={repoId} path={selectedItem.entry.path} />

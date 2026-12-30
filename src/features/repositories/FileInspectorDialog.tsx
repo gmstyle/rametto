@@ -55,7 +55,8 @@ export function FileInspectorDialog({
         }
       }}
       title={target ? target.path.display : t('fileInspector.title')}
-      className="h-[min(46rem,calc(100vh-2rem))] w-[min(68rem,calc(100vw-2rem))]"
+      className="h-[min(46rem,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] w-[min(68rem,calc(100vw-2rem))]"
+      bodyClassName="mx-0 flex flex-col overflow-hidden px-0 py-0"
     >
       {target ? (
         <FileInspectorContent
@@ -324,7 +325,7 @@ function FileInspectorContent({ repoId, target, onJumpToCommit }: FileInspectorC
                     </Button>
                   </div>
                 </div>
-                <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-2">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2">
                   {fileDiffQuery.isPending ? (
                     <p role="status" className="p-2 text-xs text-muted-foreground">
                       {t('diff.loading')}

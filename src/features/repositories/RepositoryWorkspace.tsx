@@ -486,10 +486,11 @@ export function RepositoryWorkspace({
           }
         }}
         title={t('workspace.diffPeek')}
-        className="w-[min(56rem,calc(100vw-2rem))]"
+        className="h-[min(46rem,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] w-[min(64rem,calc(100vw-2rem))]"
+        bodyClassName="mx-0 flex flex-col overflow-hidden px-0 py-0"
       >
         {peekOid ? (
-          <div className="max-h-[70vh] overflow-auto">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border">
             <CommitDetail
               repoId={repository.repoId}
               oid={peekOid}
