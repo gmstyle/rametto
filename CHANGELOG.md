@@ -5,6 +5,46 @@ All notable changes to Rametto are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-30
+
+### Added
+
+- **Startup splash screen**: Added a startup splash screen and eliminated the
+  initial light/dark theme and window flash on launch.
+
+### Fixed
+
+- **History Undo completeness**: Switched Undo after revert, cherry-pick, merge,
+  rebase, continue, and skip to `git reset --keep` so working-tree changes
+  introduced by the undone operation are cleanly reversed while unrelated local
+  edits are preserved; soft/mixed resets keep their corresponding undo modes,
+  and stale Undo prompts clear automatically when `HEAD` moves.
+- **Command Palette reset**: Cleared the search query and active selection when
+  confirming an item with Enter or click, as well as when closing the palette.
+- **Multi-branch global search**: Extended commit search on both `git2` and Git
+  CLI engines to walk `HEAD`, local branches, remote branches, and tags.
+- **Diagnostics report export**: Defaulted the save dialog to an existing user
+  directory (instead of an ephemeral AppImage mount path), formatted report
+  timestamps as ISO-8601 UTC, and exported human-readable channel labels
+  (`AppImage`, `System package`, `Development`, `Windows installer`).
+- **Pluralization**: Fixed singular/plural changed-file counts (`1 file` /
+  `2 files`) across all bundled locales (`en`, `it`, `es`, `fr`).
+- **Transient banners & sync errors**: Auto-dismissed sidebar and sync success
+  notices after a short delay, cleared stale sync errors when remotes change,
+  and collapsed raw diagnostic output in sync error banners behind a
+  **Details / Hide details** toggle.
+- **AppImage child-process environment**: Sanitized AppImage `LD_LIBRARY_PATH`
+  and GTK/loader variables before spawning `git` and external desktop launchers
+  to eliminate `libpcre2-8.so.0` warnings.
+
+### Documentation
+
+- Refreshed `README.md` into a product showcase with Linux installation
+  instructions, SHA-256 verification, and theme-adaptive English dark/light
+  screenshots.
+- Added `CONTRIBUTING.md` and GitHub Issue Templates (`bug_report.yml`,
+  `feature_request.yml`, `config.yml`).
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
