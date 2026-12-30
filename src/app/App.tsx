@@ -1,14 +1,26 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { FolderOpen, Moon, Plus, Settings, Sun, X } from 'lucide-react';
+import {
+  Activity,
+  ChevronDown,
+  FolderOpen,
+  Info,
+  Keyboard,
+  LogOut,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RamettoLogo } from '@/components/RamettoLogo';
 import { StartupSplash } from '@/components/StartupSplash';
 import { Button } from '@/components/ui/button';
-import { Popover } from '@/components/ui/popover';
-import { Select } from '@/components/ui/select';
+import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { DiagnosticsDialog } from '@/features/diagnostics/DiagnosticsDialog';
 import { EngineStatus } from '@/features/engine-status/EngineStatus';
@@ -28,10 +40,13 @@ import { useDragDropOpen } from '@/features/repositories/use-drag-drop-open';
 import { useFocusRefresh } from '@/features/repositories/use-focus-refresh';
 import { useOpenRepository } from '@/features/repositories/use-open-repository';
 import { useRepoChangedEvents } from '@/features/repositories/use-repo-changed-events';
+import { AboutDialog } from '@/features/settings/AboutDialog';
 import { PreferencesProvider } from '@/features/settings/preferences';
+import { SettingsDialog } from '@/features/settings/SettingsDialog';
+import { ShortcutsDialog } from '@/features/settings/ShortcutsDialog';
 import { usePreferences } from '@/features/settings/use-preferences';
 import { COLOR_PALETTES } from '@/features/theme/use-theme';
-import type { DensityDto, RepositoryDto, ThemePreferenceDto, UiLocaleDto } from '@/lib/bindings';
+import type { RepositoryDto } from '@/lib/bindings';
 import type { CommandMessageKey } from '@/lib/errors';
 
 import { createQueryClient } from './query-client';
@@ -52,6 +67,10 @@ function AppShell() {
   const [sessionReady, setSessionReady] = useState(false);
   const [restoreSkipped, setRestoreSkipped] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const skipInitialSessionSave = useRef(true);
   const windowShownRef = useRef(false);
   const bootReady = preferences.loaded && sessionReady;
@@ -60,7 +79,6 @@ function AppShell() {
   const isDraggingOver = useDragDropOpen((path) => opener.openPath(rawPathFromString(path)));
   const isDark = preferences.resolvedTheme === 'dark';
   const themeActionLabel = isDark ? t('theme.switchToLight') : t('theme.switchToDark');
-  const density = preferences.preferences.density ?? 'comfortable';
   const activePalette = preferences.preferences.palette ?? 'cobalt';
   const pickerOpenErrorKey: CommandMessageKey | null = opener.dialogError
     ? 'picker.openFailed'
@@ -104,11 +122,18 @@ function AppShell() {
     return () => window.removeEventListener('contextmenu', onContextMenu);
   }, []);
 
+  const handleQuit = () => {
+    if ('__TAURI_INTERNALS__' in window) {
+      void getCurrentWindow()
+        .close()
+        .catch((error: unknown) => {
+          console.error('failed to close main window:', error);
+        });
+    }
+  };
+
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) {
-        return;
-      }
       const target = event.target;
       const isEditable =
         target instanceof HTMLElement &&
@@ -119,10 +144,24 @@ function AppShell() {
       if (isEditable) {
         return;
       }
+      if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) {
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key === 'o') {
         event.preventDefault();
         void opener.pickAndOpen(t('picker.dialogTitle'));
+      } else if (key === ',') {
+        event.preventDefault();
+        setSettingsOpen((open) => !open);
+      } else if (key === 'q') {
+        event.preventDefault();
+        handleQuit();
       } else if (key === 'w' && activeRepoId) {
         event.preventDefault();
         closeTab(activeRepoId);
@@ -228,14 +267,101 @@ function AppShell() {
     );
   }
 
+  const appMenuItems: MenuEntry[] = [
+    {
+      kind: 'item',
+      key: 'open-repo',
+      label: t('menu.openRepository'),
+      icon: <FolderOpen aria-hidden className="size-3.5" />,
+      shortcut: 'Ctrl+O',
+      onSelect: () => void opener.pickAndOpen(t('picker.dialogTitle')),
+    },
+    {
+      kind: 'item',
+      key: 'close-tab',
+      label: t('menu.closeTab'),
+      icon: <X aria-hidden className="size-3.5" />,
+      shortcut: 'Ctrl+W',
+      disabled: !activeRepoId,
+      onSelect: () => {
+        if (activeRepoId) {
+          handleCloseTab(activeRepoId);
+        }
+      },
+    },
+    { kind: 'separator', key: 'sep-nav' },
+    {
+      kind: 'item',
+      key: 'command-palette',
+      label: t('menu.commandPalette'),
+      icon: <Search aria-hidden className="size-3.5" />,
+      shortcut: 'Ctrl+K',
+      disabled: !activeRepository,
+      onSelect: () => setPaletteOpen(true),
+    },
+    { kind: 'separator', key: 'sep-app' },
+    {
+      kind: 'item',
+      key: 'settings',
+      label: t('menu.settings'),
+      icon: <Settings aria-hidden className="size-3.5" />,
+      shortcut: 'Ctrl+,',
+      onSelect: () => setSettingsOpen(true),
+    },
+    {
+      kind: 'item',
+      key: 'shortcuts',
+      label: t('menu.shortcuts'),
+      icon: <Keyboard aria-hidden className="size-3.5" />,
+      shortcut: '?',
+      onSelect: () => setShortcutsOpen(true),
+    },
+    {
+      kind: 'item',
+      key: 'diagnostics',
+      label: t('menu.diagnostics'),
+      icon: <Activity aria-hidden className="size-3.5" />,
+      onSelect: () => setDiagnosticsOpen(true),
+    },
+    {
+      kind: 'item',
+      key: 'about',
+      label: t('menu.about'),
+      icon: <Info aria-hidden className="size-3.5" />,
+      onSelect: () => setAboutOpen(true),
+    },
+    { kind: 'separator', key: 'sep-quit' },
+    {
+      kind: 'item',
+      key: 'quit',
+      label: t('menu.quit'),
+      icon: <LogOut aria-hidden className="size-3.5" />,
+      shortcut: 'Ctrl+Q',
+      onSelect: handleQuit,
+    },
+  ];
+
   return (
     <PreferencesProvider value={preferences}>
       <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border bg-surface px-3">
-          <div className="flex shrink-0 items-center gap-2">
-            <RamettoLogo className="size-6" />
-            <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
-          </div>
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border bg-surface px-2.5">
+          <ActionMenu
+            align="start"
+            contentClassName="w-60"
+            items={appMenuItems}
+            trigger={
+              <button
+                type="button"
+                aria-label={t('menu.open')}
+                title={t('menu.open')}
+                className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none data-[state=open]:bg-surface-muted"
+              >
+                <RamettoLogo className="size-5" />
+                <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
+                <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+              </button>
+            }
+          />
 
           {tabs.length > 0 ? (
             <div
@@ -302,116 +428,15 @@ function AppShell() {
           ) : (
             <div className="min-w-0 flex-1" />
           )}
-
-          <div className="flex shrink-0 items-center gap-1">
-            <Popover
-              trigger={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label={t('settings.button')}
-                  title={t('settings.button')}
-                >
-                  <Settings aria-hidden className="size-4" />
-                </Button>
-              }
-              className="w-68"
-            >
-              <div className="flex flex-col gap-3 text-xs">
-                <p className="font-semibold text-muted-foreground">{t('settings.title')}</p>
-                <label className="flex flex-col gap-1">
-                  <span>{t('settings.theme')}</span>
-                  <Select
-                    aria-label={t('settings.theme')}
-                    value={preferences.preferences.theme ?? ''}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      preferences.setTheme(value === '' ? null : (value as ThemePreferenceDto));
-                    }}
-                  >
-                    <option value="">{t('settings.themeSystem')}</option>
-                    <option value="light">{t('settings.themeLight')}</option>
-                    <option value="dark">{t('settings.themeDark')}</option>
-                  </Select>
-                </label>
-
-                <div className="flex flex-col gap-1.5">
-                  <span>{t('settings.palette')}</span>
-                  <div className="flex flex-wrap gap-1">
-                    {COLOR_PALETTES.map((palette) => {
-                      const selected = activePalette === palette.id;
-                      return (
-                        <button
-                          key={palette.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => preferences.setPalette(palette.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
-                            selected
-                              ? 'border-primary bg-accent font-medium text-accent-foreground'
-                              : 'border-border bg-surface text-foreground hover:bg-surface-muted'
-                          }`}
-                        >
-                          <span
-                            aria-hidden
-                            className="size-2.5 rounded-full"
-                            style={{ backgroundColor: palette.swatch }}
-                          />
-                          <span>{t(`settings.palettes.${palette.id}`)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <label className="flex flex-col gap-1">
-                  <span>{t('settings.density')}</span>
-                  <Select
-                    aria-label={t('settings.density')}
-                    value={density}
-                    onChange={(event) => preferences.setDensity(event.target.value as DensityDto)}
-                  >
-                    <option value="compact">{t('settings.densityCompact')}</option>
-                    <option value="comfortable">{t('settings.densityComfortable')}</option>
-                  </Select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span>{t('settings.language')}</span>
-                  <Select
-                    aria-label={t('settings.language')}
-                    value={preferences.preferences.locale ?? ''}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      preferences.setLocale(value === '' ? null : (value as UiLocaleDto));
-                    }}
-                  >
-                    <option value="">{t('settings.languageSystem')}</option>
-                    <option value="en">{t('settings.languageEn')}</option>
-                    <option value="it">{t('settings.languageIt')}</option>
-                    <option value="es">{t('settings.languageEs')}</option>
-                    <option value="fr">{t('settings.languageFr')}</option>
-                  </Select>
-                </label>
-
-                <div className="border-t border-border pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 w-full justify-center text-xs"
-                    onClick={() => setDiagnosticsOpen(true)}
-                  >
-                    {t('settings.diagnosticsButton')}
-                  </Button>
-                </div>
-              </div>
-            </Popover>
-          </div>
         </header>
 
+        <SettingsDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          onOpenDiagnostics={() => setDiagnosticsOpen(true)}
+        />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
         <DiagnosticsDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
 
         {tabs.length > 0 && pickerOpenErrorKey ? (
@@ -430,7 +455,7 @@ function AppShell() {
             {t('session.restoreSkipped')}
           </p>
         ) : null}
-        {preferences.saveError ? (
+        {preferences.saveError && !settingsOpen ? (
           <p
             role="alert"
             className="border-b border-border bg-surface px-4 py-1.5 text-xs text-danger"
@@ -446,6 +471,9 @@ function AppShell() {
               repository={activeRepository}
               onClose={() => handleCloseTab(activeRepository.repoId)}
               onOpenRepository={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
+              paletteOpen={paletteOpen}
+              onPaletteOpenChange={setPaletteOpen}
+              onOpenShortcuts={() => setShortcutsOpen(true)}
             />
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">

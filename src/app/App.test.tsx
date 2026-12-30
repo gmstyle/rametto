@@ -642,16 +642,15 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Passa al tema chiaro' })).toBeInTheDocument();
     expect(saveAppSettings).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Impostazioni' }));
+    await user.click(screen.getByRole('button', { name: 'Menu applicazione' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Impostazioni/ }));
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText("Lingua dell'interfaccia"), 'en');
-    expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
+    expect(await within(dialog).findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('en');
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument();
 
     await user.selectOptions(within(dialog).getByLabelText('Theme'), '');
     expect(document.documentElement).not.toHaveClass('dark');
-    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Teal' }));
     expect(document.documentElement.dataset.palette).toBe('teal');
@@ -671,6 +670,11 @@ describe('App shell', () => {
         graphSplitPct: null,
       }),
     );
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
   });
 
   it('shows a non-fatal notice when saving settings fails', async () => {
@@ -682,7 +686,8 @@ describe('App shell', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'No repository open' });
 
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Settings/ }));
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText('Density'), 'compact');
 
@@ -752,6 +757,32 @@ describe('App shell', () => {
     await user.keyboard('{Control>}w{/Control}');
     expect(closeRepository).toHaveBeenCalledWith('repo-2');
     expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
+
+    await user.keyboard('{Control>},{/Control}');
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('opens About and Keyboard shortcuts dialogs from the top-left application menu', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'No repository open' });
+
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /About Rametto/ }));
+    const aboutDialog = await screen.findByRole('dialog', { name: 'About Rametto' });
+    expect(within(aboutDialog).getByText(/GPL-3.0-or-later/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Keyboard shortcuts/ }));
+    const shortcutsDialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(shortcutsDialog).getByText('Ctrl/Cmd+,')).toBeInTheDocument();
+    expect(within(shortcutsDialog).getByText('Ctrl/Cmd+Q')).toBeInTheDocument();
   });
 
   it('does not close the active tab when Ctrl+W is pressed inside an editable field', async () => {

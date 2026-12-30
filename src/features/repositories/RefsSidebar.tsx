@@ -202,6 +202,9 @@ export function RefsSidebar({
   const stateQuery = useRepositoryState(repoId);
   const statusQuery = useRepositoryStatus(repoId);
   const [pinnedNames, setPinnedNames] = useState<string[]>([]);
+  const [selectedRef, setSelectedRef] = useState<{ fullName: string; commitOid: string } | null>(
+    null,
+  );
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [branchDialog, setBranchDialog] = useState<BranchDialogState | null>(null);
   const [tagDialog, setTagDialog] = useState<TagDialogState | null>(null);
@@ -290,6 +293,27 @@ export function RefsSidebar({
     }
     return groups;
   }, [filter, refs]);
+
+  const activeSelectedRefFullName = useMemo(() => {
+    if (!selectedCommitOid) {
+      return null;
+    }
+    if (selectedRef && selectedRef.commitOid === selectedCommitOid) {
+      return selectedRef.fullName;
+    }
+    const matching = refs.filter((ref) => ref.commitOid === selectedCommitOid);
+    if (matching.length === 0) {
+      return null;
+    }
+    return (
+      matching.find((ref) => ref.isHead)?.fullName ??
+      matching.find((ref) => ref.kind === 'localBranch')?.fullName ??
+      matching.find((ref) => ref.kind === 'remoteBranch')?.fullName ??
+      matching.find((ref) => ref.kind === 'tag')?.fullName ??
+      matching[0]?.fullName ??
+      null
+    );
+  }, [refs, selectedCommitOid, selectedRef]);
 
   const hasAny = refs.length > 0;
   const hasMatches = [...grouped.values()].some((entries) => entries.length > 0);
@@ -420,7 +444,7 @@ export function RefsSidebar({
     indented = false,
   ) => {
     const commitOid = ref.commitOid;
-    const selected = commitOid !== null && commitOid === selectedCommitOid;
+    const selected = ref.fullName === activeSelectedRefFullName;
     const menuItems = buildRefMenu(ref);
     const Icon = ref.kind === 'tag' ? Tag : ref.kind === 'remoteBranch' ? Cloud : GitBranch;
 
@@ -429,7 +453,7 @@ export function RefsSidebar({
         className={cn(
           'group flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-muted',
           indented && 'pl-3',
-          ref.isHead && 'bg-surface-muted/80 font-semibold',
+          ref.isHead && 'font-semibold',
           selected && 'bg-accent text-accent-foreground',
         )}
       >
@@ -441,6 +465,7 @@ export function RefsSidebar({
           title={commitOid === null ? t('refs.targetUnavailable') : ref.fullName}
           onClick={() => {
             if (commitOid !== null) {
+              setSelectedRef({ fullName: ref.fullName, commitOid });
               onSelectCommit(commitOid);
             }
           }}

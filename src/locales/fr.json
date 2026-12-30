@@ -2,6 +2,23 @@
   "app": {
     "name": "Rametto"
   },
+  "menu": {
+    "open": "Menu de l'application",
+    "openRepository": "Ouvrir un dépôt…",
+    "closeTab": "Fermer l'onglet actif",
+    "commandPalette": "Palette de commandes…",
+    "settings": "Paramètres…",
+    "shortcuts": "Raccourcis clavier",
+    "diagnostics": "Diagnostics et mises à jour…",
+    "about": "À propos de Rametto",
+    "quit": "Quitter"
+  },
+  "about": {
+    "title": "À propos de Rametto",
+    "version": "Version {{version}}",
+    "description": "Un client Git de bureau rapide et local-first pour Linux.",
+    "license": "Sous licence GPL-3.0-or-later"
+  },
   "startup": {
     "loading": "Démarrage de Rametto",
     "loadingPreferences": "Chargement de l'espace de travail…",
@@ -417,6 +434,8 @@
     "commandPalette": "Ouvrir la palette de commandes",
     "openRepository": "Ouvrir un dépôt",
     "closeTab": "Fermer l'onglet du dépôt actif",
+    "settings": "Ouvrir les paramètres",
+    "quit": "Quitter Rametto",
     "help": "Afficher les raccourcis clavier",
     "closeDialog": "Fermer la boîte de dialogue"
   },

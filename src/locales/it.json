@@ -2,6 +2,23 @@
   "app": {
     "name": "Rametto"
   },
+  "menu": {
+    "open": "Menu applicazione",
+    "openRepository": "Apri repository…",
+    "closeTab": "Chiudi scheda corrente",
+    "commandPalette": "Palette dei comandi…",
+    "settings": "Impostazioni…",
+    "shortcuts": "Scorciatoie da tastiera",
+    "diagnostics": "Diagnostica e aggiornamenti…",
+    "about": "Informazioni su Rametto",
+    "quit": "Esci"
+  },
+  "about": {
+    "title": "Informazioni su Rametto",
+    "version": "Versione {{version}}",
+    "description": "Un client Git desktop veloce e local-first per Linux.",
+    "license": "Distribuito con licenza GPL-3.0-or-later"
+  },
   "startup": {
     "loading": "Avvio di Rametto",
     "loadingPreferences": "Caricamento dell'area di lavoro…",
@@ -417,6 +434,8 @@
     "commandPalette": "Apri la palette dei comandi",
     "openRepository": "Apri repository",
     "closeTab": "Chiudi la scheda del repository attivo",
+    "settings": "Apri impostazioni",
+    "quit": "Esci da Rametto",
     "help": "Mostra le scorciatoie da tastiera",
     "closeDialog": "Chiudi finestra di dialogo"
   },

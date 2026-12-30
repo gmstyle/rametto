@@ -22,7 +22,25 @@ export type MenuEntry =
       onSelect: () => void;
       disabled?: boolean;
       destructive?: boolean;
+      icon?: ReactNode;
+      shortcut?: string;
     };
+
+function renderMenuItemContent(entry: Extract<MenuEntry, { kind: 'item' }>) {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        {entry.icon ? <span className="shrink-0 text-muted-foreground">{entry.icon}</span> : null}
+        <span className="truncate">{entry.label}</span>
+      </span>
+      {entry.shortcut ? (
+        <kbd className="ml-4 shrink-0 font-mono text-[10px] text-muted-foreground">
+          {entry.shortcut}
+        </kbd>
+      ) : null}
+    </>
+  );
+}
 
 interface ActionMenuProps {
   /** Trigger element (typically a subtle `⋯` icon button). */
@@ -31,15 +49,21 @@ interface ActionMenuProps {
   items: readonly MenuEntry[];
   /** Alignment relative to the trigger. */
   align?: 'start' | 'center' | 'end';
+  /** Additional classes for the menu surface. */
+  contentClassName?: string;
 }
 
 /** Accessible dropdown action menu wrapping Radix DropdownMenu. */
-export function ActionMenu({ trigger, items, align = 'end' }: ActionMenuProps) {
+export function ActionMenu({ trigger, items, align = 'end', contentClassName }: ActionMenuProps) {
   return (
     <RadixDropdownMenu.Root>
       <RadixDropdownMenu.Trigger asChild>{trigger}</RadixDropdownMenu.Trigger>
       <RadixDropdownMenu.Portal>
-        <RadixDropdownMenu.Content align={align} sideOffset={4} className={menuContentClass}>
+        <RadixDropdownMenu.Content
+          align={align}
+          sideOffset={4}
+          className={cn(menuContentClass, contentClassName)}
+        >
           {items.map((entry) =>
             entry.kind === 'separator' ? (
               <RadixDropdownMenu.Separator key={entry.key} className="my-1 h-px bg-border" />
@@ -50,7 +74,7 @@ export function ActionMenu({ trigger, items, align = 'end' }: ActionMenuProps) {
                 onSelect={entry.onSelect}
                 className={cn(menuItemClass, entry.destructive && menuDangerClass)}
               >
-                {entry.label}
+                {renderMenuItemContent(entry)}
               </RadixDropdownMenu.Item>
             ),
           )}
@@ -84,7 +108,7 @@ export function RowContextMenu({ children, items }: RowContextMenuProps) {
                 onSelect={entry.onSelect}
                 className={cn(menuItemClass, entry.destructive && menuDangerClass)}
               >
-                {entry.label}
+                {renderMenuItemContent(entry)}
               </RadixContextMenu.Item>
             ),
           )}

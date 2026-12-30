@@ -133,6 +133,33 @@ describe('RefsSidebar', () => {
     expect(dangling).toHaveAttribute('title', 'This reference does not point to a commit.');
   });
 
+  it('highlights only one ref when multiple branches point to the same commit', async () => {
+    const user = userEvent.setup();
+    const sharedOid = '1111111111111111111111111111111111111111';
+    repositoryRefs.mockResolvedValue({
+      status: 'ok',
+      data: [
+        makeRef('main', { isHead: true, commitOid: sharedOid }),
+        makeRef('test', { isHead: false, commitOid: sharedOid }),
+      ],
+    });
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={sharedOid} onSelectCommit={vi.fn()} />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    const mainButton = await within(sidebar).findByRole('button', { name: 'Select main' });
+    const testButton = within(sidebar).getByRole('button', { name: 'Select test' });
+
+    expect(mainButton).toHaveAttribute('aria-pressed', 'true');
+    expect(testButton).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(testButton);
+
+    expect(mainButton).toHaveAttribute('aria-pressed', 'false');
+    expect(testButton).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('filters references by name or full name and reports empty matches', async () => {
     const user = userEvent.setup();
     renderWithQueryClient(

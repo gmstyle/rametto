@@ -25,6 +25,7 @@ import { StashDetail } from './StashDetail';
 import { useHistoryOperations } from './use-history-operations';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { useSyncOperations } from './use-sync-operations';
+import { ShortcutsDialog } from '../settings/ShortcutsDialog';
 import { usePreferencesContext } from '../settings/preferences-context';
 
 const CommitGraph = lazy(() => import('./CommitGraph'));
@@ -39,6 +40,12 @@ interface RepositoryWorkspaceProps {
   onClose: () => void;
   /** Opens the global repository picker from the command palette. */
   onOpenRepository?: () => void;
+  /** Optional controlled open state for the command palette. */
+  paletteOpen?: boolean;
+  /** Optional callback updating the controlled command palette open state. */
+  onPaletteOpenChange?: (open: boolean) => void;
+  /** Optional callback to open the global keyboard shortcuts dialog. */
+  onOpenShortcuts?: () => void;
 }
 
 /** Fork-style viewport-locked repository workspace with resizable splits and Diff Peek. */
@@ -46,14 +53,34 @@ export function RepositoryWorkspace({
   repository,
   onClose,
   onOpenRepository,
+  paletteOpen: controlledPaletteOpen,
+  onPaletteOpenChange,
+  onOpenShortcuts,
 }: RepositoryWorkspaceProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const preferences = usePreferencesContext();
   const [selection, setSelection] = useState<Selection>(null);
   const [scrollRequest, setScrollRequest] = useState<{ oid: string; seq: number } | null>(null);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [localPaletteOpen, setLocalPaletteOpen] = useState(false);
+  const [localShortcutsOpen, setLocalShortcutsOpen] = useState(false);
+  const paletteOpen = controlledPaletteOpen ?? localPaletteOpen;
+  const setPaletteOpen = (next: boolean | ((open: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(paletteOpen) : next;
+    if (onPaletteOpenChange) {
+      onPaletteOpenChange(resolved);
+    } else {
+      setLocalPaletteOpen(resolved);
+    }
+  };
+  const shortcutsOpen = localShortcutsOpen;
+  const setShortcutsOpen = (open: boolean) => {
+    if (onOpenShortcuts && open) {
+      onOpenShortcuts();
+    } else {
+      setLocalShortcutsOpen(open);
+    }
+  };
   const [reflogOpen, setReflogOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
   const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
@@ -660,30 +687,7 @@ export function RepositoryWorkspace({
         history={history}
       />
 
-      <Dialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        title={t('shortcuts.title')}
-        description={t('shortcuts.description')}
-      >
-        <ul className="flex flex-col gap-2 text-sm">
-          {[
-            ['Ctrl/Cmd+K', t('shortcuts.commandPalette')],
-            ['Space', t('workspace.diffPeek')],
-            ['Ctrl/Cmd+O', t('shortcuts.openRepository')],
-            ['Ctrl/Cmd+W', t('shortcuts.closeTab')],
-            ['?', t('shortcuts.help')],
-            ['Esc', t('shortcuts.closeDialog')],
-          ].map(([keys, label]) => (
-            <li key={keys} className="flex items-center justify-between gap-4">
-              <span>{label}</span>
-              <kbd className="rounded-md border border-border bg-surface-muted px-2 py-0.5 font-mono text-xs">
-                {keys}
-              </kbd>
-            </li>
-          ))}
-        </ul>
-      </Dialog>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 }
