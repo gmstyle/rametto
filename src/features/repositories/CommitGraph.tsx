@@ -394,9 +394,11 @@ export default function CommitGraph({
               {t('commits.scopeHead')}
             </button>
           </div>
-          <span className="hidden text-muted-foreground/80 xl:inline">
-            · {t('workspace.diffPeekHint')}
-          </span>
+          {layout !== 'right' ? (
+            <span className="hidden shrink-0 whitespace-nowrap text-muted-foreground/80 xl:inline">
+              · {t('workspace.diffPeekHint')}
+            </span>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <div className="relative">

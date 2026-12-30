@@ -7,7 +7,13 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { Select } from '@/components/ui/select';
-import type { FileChangeKindDto, FileDiffDto_Serialize, ResetModeDto } from '@/lib/bindings';
+import { SplitHandle } from '@/components/ui/split-handle';
+import type {
+  FileChangeKindDto,
+  FileDiffDto_Serialize,
+  InspectorLayoutDto,
+  ResetModeDto,
+} from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
@@ -24,6 +30,8 @@ interface CommitDetailProps {
   oid: string;
   /** Repository root path used when copying full file paths. */
   repoRootDisplay?: string;
+  /** Inspector docking position controlling whether files sit beside or above the diff. */
+  inspectorLayout?: InspectorLayoutDto;
   /** Selects another commit, for example a parent. */
   onSelectCommit: (oid: string) => void;
   /** Optional history controller enabling cherry-pick, revert, and reset actions. */
@@ -96,6 +104,7 @@ export function CommitDetail({
   repoId,
   oid,
   repoRootDisplay,
+  inspectorLayout = 'bottom',
   onSelectCommit,
   history,
 }: CommitDetailProps) {
@@ -110,6 +119,8 @@ export function CommitDetail({
   const [noCommit, setNoCommit] = useState(false);
   const [mainline, setMainline] = useState(1);
   const [resetMode, setResetMode] = useState<ResetModeDto>('mixed');
+  const [filesHeight, setFilesHeight] = useState(192);
+  const stacked = inspectorLayout === 'right';
 
   const fullDiffMutation = useMutation({
     mutationFn: (target: FileDiffDto_Serialize) =>
@@ -440,8 +451,16 @@ export function CommitDetail({
       {files.length === 0 ? (
         <p className="p-4 text-sm text-muted-foreground">{t('detail.filesEmpty')}</p>
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
+        <div
+          className={cn('flex min-h-0 flex-1 overflow-hidden', stacked ? 'flex-col' : 'flex-row')}
+        >
+          <div
+            style={stacked ? { height: filesHeight } : undefined}
+            className={cn(
+              'flex shrink-0 flex-col overflow-hidden bg-surface',
+              stacked ? 'border-b border-border' : 'w-60 border-r border-border',
+            )}
+          >
             <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-background px-2.5 text-xs text-muted-foreground">
               <span className="font-semibold">
                 {t('workspace.filesCount', { count: files.length })}
@@ -495,6 +514,16 @@ export function CommitDetail({
                   ))}
             </div>
           </div>
+
+          {stacked ? (
+            <SplitHandle
+              orientation="horizontal"
+              label={t('workspace.resizeFiles')}
+              onDelta={(delta) =>
+                setFilesHeight((height) => Math.max(96, Math.min(420, height + delta)))
+              }
+            />
+          ) : null}
 
           <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-2">
             {selectedFile ? (

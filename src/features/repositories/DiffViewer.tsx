@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { WrapText } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -205,15 +206,18 @@ function buildSideBySideRows(hunks: DiffHunkDto_Serialize[]): DiffRow[] {
 function HighlightedContent({
   line,
   tokens,
+  wrapLines,
 }: {
   line: DiffLineDto_Serialize;
   tokens: ThemedToken[] | undefined;
+  wrapLines: boolean;
 }) {
+  const wrapClass = wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre';
   if (!tokens || tokens.length === 0) {
-    return <span className="whitespace-pre">{line.content}</span>;
+    return <span className={wrapClass}>{line.content}</span>;
   }
   return (
-    <span className="whitespace-pre">
+    <span className={wrapClass}>
       {tokens.map((token, index) => (
         <span key={`${line.id}:${String(index)}`} style={{ color: token.color }}>
           {token.content}
@@ -234,6 +238,7 @@ export default function DiffViewer({
   const { t } = useTranslation();
   const { resolvedTheme, preferences } = usePreferencesContext();
   const [layout, setLayout] = useState<DiffLayout>('unified');
+  const [wrapLines, setWrapLines] = useState(false);
   const [highlight, setHighlight] = useState<{
     key: string;
     tokens: Map<string, ThemedToken[]>;
@@ -391,6 +396,17 @@ export default function DiffViewer({
           >
             {t('diff.sideBySide')}
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={wrapLines ? 'default' : 'outline'}
+            aria-pressed={wrapLines}
+            onClick={() => setWrapLines((value) => !value)}
+            title={t('diff.wrap')}
+          >
+            <WrapText aria-hidden className="size-3.5" />
+            <span className="hidden sm:inline">{t('diff.wrap')}</span>
+          </Button>
         </div>
       </div>
 
@@ -453,12 +469,25 @@ export default function DiffViewer({
       ) : null}
 
       {hasBody ? (
-        <div ref={scrollRef} className="max-h-[60vh] overflow-auto rounded-md border border-border">
+        <div
+          ref={scrollRef}
+          className="r-scroll max-h-[min(74vh,calc(100vh-12rem))] overflow-auto rounded-md border border-border"
+        >
           {layout === 'unified' ? (
             <table
               aria-label={t('diff.unifiedLabel')}
-              className="w-full border-collapse font-mono text-xs leading-[var(--diff-line-height)]"
+              className={cn(
+                wrapLines ? 'w-full table-fixed' : 'w-max min-w-full',
+                'border-collapse font-mono text-xs leading-[var(--diff-line-height)]',
+              )}
             >
+              <colgroup>
+                <col className="w-11" />
+                <col className="w-11" />
+                <col className="w-6" />
+                <col />
+                {actions ? <col className="w-28" /> : null}
+              </colgroup>
               <tbody>
                 {paddingTop > 0 ? (
                   <tr aria-hidden style={{ height: paddingTop }}>
@@ -474,7 +503,10 @@ export default function DiffViewer({
                     <UnifiedRow
                       key={row.key}
                       row={row}
+                      rowIndex={virtualRow.index}
                       rowHeight={rowHeight}
+                      wrapLines={wrapLines}
+                      measureRef={wrapLines ? rowVirtualizer.measureElement : undefined}
                       tokens={tokens}
                       noNewlineLabel={t('diff.noNewline')}
                       actions={actions}
@@ -493,8 +525,18 @@ export default function DiffViewer({
           ) : (
             <table
               aria-label={t('diff.sideBySideLabel')}
-              className="w-full table-fixed border-collapse font-mono text-xs leading-[var(--diff-line-height)]"
+              className={cn(
+                wrapLines ? 'w-full table-fixed' : 'w-max min-w-full',
+                'border-collapse font-mono text-xs leading-[var(--diff-line-height)]',
+              )}
             >
+              <colgroup>
+                <col className="w-11" />
+                <col />
+                <col className="w-11" />
+                <col />
+                {actions ? <col className="w-28" /> : null}
+              </colgroup>
               <thead>
                 <tr className="bg-surface-muted text-left text-[0.6875rem] text-muted-foreground">
                   <th
@@ -529,10 +571,12 @@ export default function DiffViewer({
                     return (
                       <tr
                         key={row.key}
+                        data-index={virtualRow.index}
+                        ref={wrapLines ? rowVirtualizer.measureElement : undefined}
                         className="bg-diff-hunk-bg text-muted-foreground"
-                        style={{ height: rowHeight }}
+                        style={wrapLines ? { minHeight: rowHeight } : { height: rowHeight }}
                       >
-                        <td colSpan={4} className="px-2 py-0.5">
+                        <td colSpan={4} className="px-2 py-0.5 whitespace-nowrap">
                           {row.header}
                         </td>
                         {actions ? (
@@ -559,16 +603,23 @@ export default function DiffViewer({
                       line !== undefined && line.kind !== 'context',
                   );
                   return (
-                    <tr key={row.key} style={{ height: rowHeight }}>
+                    <tr
+                      key={row.key}
+                      data-index={virtualRow.index}
+                      ref={wrapLines ? rowVirtualizer.measureElement : undefined}
+                      style={wrapLines ? { minHeight: rowHeight } : { height: rowHeight }}
+                    >
                       <SideBySideCell
                         line={row.left}
                         side="left"
+                        wrapLines={wrapLines}
                         tokens={row.left ? tokens?.get(row.left.id) : undefined}
                         noNewlineLabel={t('diff.noNewline')}
                       />
                       <SideBySideCell
                         line={row.right}
                         side="right"
+                        wrapLines={wrapLines}
                         tokens={row.right ? tokens?.get(row.right.id) : undefined}
                         noNewlineLabel={t('diff.noNewline')}
                       />
@@ -613,7 +664,10 @@ export default function DiffViewer({
 
 function UnifiedRow({
   row,
+  rowIndex,
   rowHeight,
+  wrapLines,
+  measureRef,
   tokens,
   noNewlineLabel,
   actions,
@@ -621,7 +675,10 @@ function UnifiedRow({
   lineActionLabel,
 }: {
   row: DiffRow;
+  rowIndex: number;
   rowHeight: number;
+  wrapLines: boolean;
+  measureRef?: (node: Element | null) => void;
   tokens: Map<string, ThemedToken[]> | undefined;
   noNewlineLabel: string;
   actions: DiffStagingActions | undefined;
@@ -629,10 +686,16 @@ function UnifiedRow({
   lineActionLabel: string;
 }) {
   const { t } = useTranslation();
+  const rowStyle = wrapLines ? { minHeight: rowHeight } : { height: rowHeight };
   if (row.kind === 'hunk') {
     return (
-      <tr className="bg-diff-hunk-bg text-muted-foreground" style={{ height: rowHeight }}>
-        <td colSpan={4} className="px-2 py-0.5">
+      <tr
+        data-index={rowIndex}
+        ref={measureRef}
+        className="bg-diff-hunk-bg text-muted-foreground"
+        style={rowStyle}
+      >
+        <td colSpan={4} className="px-2 py-0.5 whitespace-nowrap">
           {row.header}
         </td>
         {actions ? (
@@ -653,7 +716,12 @@ function UnifiedRow({
   }
   if (row.kind === 'noNewline') {
     return (
-      <tr className={lineRowClass(row.line.kind)} style={{ height: rowHeight }}>
+      <tr
+        data-index={rowIndex}
+        ref={measureRef}
+        className={lineRowClass(row.line.kind)}
+        style={rowStyle}
+      >
         <td colSpan={actions ? 4 : 4} className="px-2 text-muted-foreground">
           <span aria-hidden>\</span> {noNewlineLabel}
         </td>
@@ -668,16 +736,16 @@ function UnifiedRow({
   const marker = markerFor(line.kind);
   const changed = line.kind !== 'context';
   return (
-    <tr className={lineRowClass(line.kind)} style={{ height: rowHeight }}>
-      <td className="w-10 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
+    <tr data-index={rowIndex} ref={measureRef} className={lineRowClass(line.kind)} style={rowStyle}>
+      <td className="w-11 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
         {line.oldLine ?? ''}
       </td>
-      <td className="w-10 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
+      <td className="w-11 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
         {line.newLine ?? ''}
       </td>
-      <td className="w-5 px-1 text-center select-none">{marker}</td>
-      <td className="overflow-hidden px-2">
-        <HighlightedContent line={line} tokens={tokens?.get(line.id)} />
+      <td className="w-6 px-1 text-center select-none">{marker}</td>
+      <td className={cn('px-2', wrapLines ? 'min-w-0 break-words' : 'whitespace-pre')}>
+        <HighlightedContent line={line} tokens={tokens?.get(line.id)} wrapLines={wrapLines} />
       </td>
       {actions ? (
         <td className="px-2 py-0.5 text-right align-top">
@@ -705,19 +773,21 @@ function UnifiedRow({
 function SideBySideCell({
   line,
   side,
+  wrapLines,
   tokens,
   noNewlineLabel,
 }: {
   line: DiffLineDto_Serialize | undefined;
   side: 'left' | 'right';
+  wrapLines: boolean;
   tokens: ThemedToken[] | undefined;
   noNewlineLabel: string;
 }) {
   if (!line) {
     return (
       <>
-        <td className="w-10 border-r border-border bg-surface-muted" />
-        <td className="border-r border-border bg-surface-muted" />
+        <td className="w-11 border-r border-border bg-surface-muted" />
+        <td className={cn('border-r border-border bg-surface-muted', !wrapLines && 'min-w-72')} />
       </>
     );
   }
@@ -726,27 +796,28 @@ function SideBySideCell({
   if (isBlankSide) {
     return (
       <>
-        <td className="w-10 border-r border-border bg-surface-muted" />
-        <td className="border-r border-border bg-surface-muted" />
+        <td className="w-11 border-r border-border bg-surface-muted" />
+        <td className={cn('border-r border-border bg-surface-muted', !wrapLines && 'min-w-72')} />
       </>
     );
   }
   const lineNumber = side === 'left' ? line.oldLine : line.newLine;
   return (
     <>
-      <td className="w-10 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
+      <td className="w-11 border-r border-border px-2 text-right text-muted-foreground tabular-nums select-none">
         {lineNumber ?? ''}
       </td>
       <td
         className={cn(
-          'overflow-hidden border-r border-border px-1 align-top',
+          'border-r border-border px-1 align-top',
+          wrapLines ? 'min-w-0 break-words' : 'min-w-72 whitespace-pre',
           lineRowClass(line.kind),
         )}
       >
         <div className="flex gap-1">
           <span className="w-3 shrink-0 text-center select-none">{markerFor(line.kind)}</span>
-          <div className="min-w-0">
-            <HighlightedContent line={line} tokens={tokens} />
+          <div className={wrapLines ? 'min-w-0 break-words' : 'min-w-0'}>
+            <HighlightedContent line={line} tokens={tokens} wrapLines={wrapLines} />
             {line.noNewlineAtEof ? (
               <div className="text-muted-foreground">
                 <span aria-hidden>\</span> {noNewlineLabel}

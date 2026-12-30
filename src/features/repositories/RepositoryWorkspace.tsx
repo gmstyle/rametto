@@ -404,6 +404,7 @@ export function RepositoryWorkspace({
                     repoId={repository.repoId}
                     stash={selectedStash}
                     repoRootDisplay={repository.root.display}
+                    inspectorLayout={layout}
                     onSelectChanges={() => setSelection({ kind: 'changes' })}
                     onStashMutated={() => setSelection(null)}
                   />
@@ -412,6 +413,7 @@ export function RepositoryWorkspace({
                     repoId={repository.repoId}
                     oid={selectedCommitOid}
                     repoRootDisplay={repository.root.display}
+                    inspectorLayout={layout}
                     onSelectCommit={focusCommit}
                     history={history}
                   />

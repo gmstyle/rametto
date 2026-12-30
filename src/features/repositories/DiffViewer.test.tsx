@@ -186,4 +186,38 @@ describe('DiffViewer', () => {
     await user.click(screen.getByRole('button', { name: 'Load full diff' }));
     expect(onLoadFullDiff).toHaveBeenCalledTimes(1);
   });
+
+  it('uses explicit colgroup with horizontal scroll by default and toggles Wrap mode', async () => {
+    const user = userEvent.setup();
+    render(
+      <DiffViewer
+        file={makeFileDiff('wide.ts', {
+          hunks: [
+            makeHunk([
+              makeDiffLine('l1', 'context', 'const veryLongLine = "abcdef".repeat(20);', {
+                oldLine: 1,
+                newLine: 1,
+              }),
+            ]),
+          ],
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Side by side' }));
+    const table = screen.getByRole('table', { name: 'Side-by-side diff' });
+    expect(table.querySelector('colgroup')).not.toBeNull();
+    expect(table.className).toContain('w-max');
+    expect(table.className).not.toContain('table-fixed');
+
+    const wrapButton = screen.getByRole('button', { name: 'Wrap' });
+    expect(wrapButton).toHaveAttribute('aria-pressed', 'false');
+    await user.click(wrapButton);
+
+    expect(wrapButton).toHaveAttribute('aria-pressed', 'true');
+    expect(table.className).toContain('table-fixed');
+    expect(within(table).getAllByText('const veryLongLine = "abcdef".repeat(20);')[0]).toHaveClass(
+      'whitespace-pre-wrap',
+    );
+  });
 });

@@ -7,7 +7,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
-import type { FileChangeKindDto, FileDiffDto_Serialize } from '@/lib/bindings';
+import { SplitHandle } from '@/components/ui/split-handle';
+import type { FileChangeKindDto, FileDiffDto_Serialize, InspectorLayoutDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +32,8 @@ interface StashDetailProps {
   stash: { index: number; oid: string; message: string };
   /** Repository root path used when copying full file paths. */
   repoRootDisplay?: string;
+  /** Inspector docking position controlling whether files sit beside or above the diff. */
+  inspectorLayout?: InspectorLayoutDto;
   /** Switches to Local Changes (used on conflict recovery). */
   onSelectChanges?: () => void;
   /** Called after the stash is removed via pop or drop. */
@@ -93,6 +96,7 @@ export function StashDetail({
   repoId,
   stash,
   repoRootDisplay,
+  inspectorLayout = 'bottom',
   onSelectChanges,
   onStashMutated,
 }: StashDetailProps) {
@@ -106,6 +110,8 @@ export function StashDetail({
   const [dropConfirmOpen, setDropConfirmOpen] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
+  const [filesHeight, setFilesHeight] = useState(192);
+  const stacked = inspectorLayout === 'right';
 
   const actionMutation = useMutation({
     mutationFn: (kind: StashActionKind) => {
@@ -409,8 +415,16 @@ export function StashDetail({
       ) : files.length === 0 ? (
         <p className="p-4 text-sm text-muted-foreground">{t('stashes.filesEmpty')}</p>
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
+        <div
+          className={cn('flex min-h-0 flex-1 overflow-hidden', stacked ? 'flex-col' : 'flex-row')}
+        >
+          <div
+            style={stacked ? { height: filesHeight } : undefined}
+            className={cn(
+              'flex shrink-0 flex-col overflow-hidden bg-surface',
+              stacked ? 'border-b border-border' : 'w-60 border-r border-border',
+            )}
+          >
             <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-background px-2.5 text-xs text-muted-foreground">
               <span className="font-semibold">
                 {t('workspace.filesCount', { count: files.length })}
@@ -464,6 +478,16 @@ export function StashDetail({
                   ))}
             </div>
           </div>
+
+          {stacked ? (
+            <SplitHandle
+              orientation="horizontal"
+              label={t('workspace.resizeFiles')}
+              onDelta={(delta) =>
+                setFilesHeight((height) => Math.max(96, Math.min(420, height + delta)))
+              }
+            />
+          ) : null}
 
           <div className="r-scroll min-h-0 min-w-0 flex-1 overflow-auto p-2">
             {selectedFile && query.data ? (
