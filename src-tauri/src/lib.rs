@@ -85,6 +85,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::fetch_remote,
             commands::pull_branch,
             commands::push_branch,
+            commands::push_tags,
+            commands::delete_remote_ref,
             commands::cancel_job,
             commands::merge_ref,
             commands::rebase_onto,

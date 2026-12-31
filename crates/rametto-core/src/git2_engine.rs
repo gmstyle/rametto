@@ -137,10 +137,26 @@ impl GitEngine for Git2Engine {
                         .and_then(|resolved| resolved.target())
                 })
                 .map(|oid| oid.to_string());
-            let commit_oid = reference
-                .peel_to_commit()
-                .ok()
-                .map(|commit| commit.id().to_string());
+            let peeled_commit = reference.peel_to_commit().ok();
+            let commit_oid = peeled_commit.as_ref().map(|commit| commit.id().to_string());
+            let (is_annotated, tag_message, tagger_date) = if kind == RefKind::Tag {
+                let commit_time = peeled_commit
+                    .as_ref()
+                    .map(|commit| commit.committer().when().seconds());
+                match reference.peel_to_tag() {
+                    Ok(tag) => (
+                        true,
+                        tag.message()
+                            .ok()
+                            .flatten()
+                            .and_then(crate::refs::extract_tag_subject),
+                        tag.tagger().map(|sig| sig.when().seconds()).or(commit_time),
+                    ),
+                    Err(_) => (false, None, commit_time),
+                }
+            } else {
+                (false, None, None)
+            };
             let is_head = head_branch.as_deref() == Some(full_name.as_str());
             refs.push(RefInfo {
                 name,
@@ -149,6 +165,9 @@ impl GitEngine for Git2Engine {
                 target_oid,
                 commit_oid,
                 is_head,
+                is_annotated,
+                tag_message,
+                tagger_date,
             });
         }
         RefInfo::sort(&mut refs);

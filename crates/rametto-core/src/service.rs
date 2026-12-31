@@ -826,6 +826,46 @@ impl GitRouter {
         self.execute(|engine| engine.push(repository, request, cancel, on_progress))
     }
 
+    /// Pushes one tag or all tags via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::push_tags`].
+    pub fn push_tags(
+        &self,
+        repository: &Path,
+        request: &crate::PushTagsRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.push_tags(repository, request, cancel, on_progress)
+    }
+
+    /// Deletes a branch or tag on a remote via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::delete_remote_ref`].
+    pub fn delete_remote_ref(
+        &self,
+        repository: &Path,
+        request: &crate::DeleteRemoteRefRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.delete_remote_ref(repository, request, cancel, on_progress)
+    }
+
     /// Merges a ref or commit into the current branch.
     ///
     /// # Errors
@@ -1783,6 +1823,37 @@ impl RepositoryService {
         self.router.pull(repository, request, cancel, on_progress)
     }
 
+    /// Creates a local branch with optional upstream tracking and immediate checkout.
+    ///
+    /// Rolls back the newly created branch if setting upstream or checking out fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when branch creation, upstream setup, or checkout fails.
+    pub fn create_branch_with_options(
+        &self,
+        repository: &Path,
+        name: &str,
+        target_oid: Option<&str>,
+        checkout: bool,
+        track_upstream: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.create_branch(repository, name, target_oid)?;
+        if let Some(upstream) = track_upstream
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            && let Err(error) = self.set_upstream(repository, name, Some(upstream))
+        {
+            let _ = self.delete_branch(repository, name);
+            return Err(error);
+        }
+        if checkout && let Err(error) = self.checkout_branch(repository, name) {
+            let _ = self.delete_branch(repository, name);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Pushes changes to a remote.
     ///
     /// # Errors
@@ -1796,6 +1867,38 @@ impl RepositoryService {
         on_progress: &mut dyn FnMut(SyncProgress),
     ) -> Result<SyncSummary, EngineError> {
         self.router.push(repository, request, cancel, on_progress)
+    }
+
+    /// Pushes a single tag or all local tags to one or all remotes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when pushing tags fails or is cancelled.
+    pub fn push_tags(
+        &self,
+        repository: &Path,
+        request: &crate::PushTagsRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.router
+            .push_tags(repository, request, cancel, on_progress)
+    }
+
+    /// Deletes a branch or tag on a remote.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when remote ref deletion fails or is cancelled.
+    pub fn delete_remote_ref(
+        &self,
+        repository: &Path,
+        request: &crate::DeleteRemoteRefRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.router
+            .delete_remote_ref(repository, request, cancel, on_progress)
     }
 
     /// Merges a ref or commit into the current branch.

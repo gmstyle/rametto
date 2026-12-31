@@ -46,6 +46,8 @@ function makeController(
     runFetch: vi.fn().mockResolvedValue(undefined),
     runPull: vi.fn().mockResolvedValue(undefined),
     runPush: vi.fn().mockResolvedValue(undefined),
+    runPushTags: vi.fn().mockResolvedValue(true),
+    runDeleteRemoteRef: vi.fn().mockResolvedValue(true),
     cancelActiveJob: vi.fn().mockResolvedValue(undefined),
     clearFeedback: vi.fn(),
     ...overrides,

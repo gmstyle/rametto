@@ -28,6 +28,7 @@ import { OperationBanner } from './OperationBanner';
 import {
   repositoryKeys,
   useRepositoryLog,
+  useRepositoryRemotes,
   useRepositoryState,
   useRepositoryStatus,
   useRepositorySubmodules,
@@ -127,10 +128,18 @@ export function RepositoryWorkspace({
   const [rebaseBaseOid, setRebaseBaseOid] = useState<string | null>(null);
   const [addWorktreeOpen, setAddWorktreeOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
-  const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
-  const [tagAtOid, setTagAtOid] = useState<{ oid: string; name: string; message: string } | null>(
-    null,
-  );
+  const [branchAtOid, setBranchAtOid] = useState<{
+    oid: string;
+    name: string;
+    checkout: boolean;
+  } | null>(null);
+  const [tagAtOid, setTagAtOid] = useState<{
+    oid: string;
+    name: string;
+    message: string;
+    pushAfterCreate: boolean;
+    pushRemote: string;
+  } | null>(null);
   const [resetAtOid, setResetAtOid] = useState<{ oid: string; mode: ResetModeDto } | null>(null);
   const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
   const [dragGraphPct, setDragGraphPct] = useState<number | null>(null);
@@ -147,6 +156,9 @@ export function RepositoryWorkspace({
   const logQuery = useRepositoryLog(repository.repoId);
   const worktreesQuery = useRepositoryWorktrees(repository.repoId);
   const submodulesQuery = useRepositorySubmodules(repository.repoId);
+  const remotesQuery = useRepositoryRemotes(repository.repoId);
+  const remoteNames = (remotesQuery.data ?? []).map((remote) => remote.name);
+  const defaultPushRemote = remoteNames.includes('origin') ? 'origin' : (remoteNames[0] ?? '');
   const isLinkedWorktree = (worktreesQuery.data ?? []).some(
     (entry) => entry.isCurrent && !entry.isMain,
   );
@@ -176,16 +188,34 @@ export function RepositoryWorkspace({
   const isChangesMode = effectiveSelection?.kind === 'changes';
 
   const createBranchMutation = useMutation({
-    mutationFn: (args: { name: string; targetOid: string }) =>
+    mutationFn: (args: { name: string; targetOid: string; checkout: boolean }) =>
       createBranch(repository.repoId, args),
     onSuccess: () => {
       setBranchAtOid(null);
-      invalidateRepositoryScopesFor(queryClient, repository.repoId, ['head', 'refs']);
+      invalidateRepositoryScopesFor(queryClient, repository.repoId, [
+        'head',
+        'refs',
+        'status',
+        'operations',
+      ]);
     },
   });
   const createTagMutation = useMutation({
-    mutationFn: (args: { name: string; targetOid: string; message: string | null }) =>
-      createTag(repository.repoId, args),
+    mutationFn: async (args: {
+      name: string;
+      targetOid: string;
+      message: string | null;
+      pushRemote: string | null;
+    }) => {
+      await createTag(repository.repoId, {
+        name: args.name,
+        targetOid: args.targetOid,
+        message: args.message,
+      });
+      if (args.pushRemote) {
+        await sync.runPushTags({ remote: args.pushRemote, tagName: args.name });
+      }
+    },
     onSuccess: () => {
       setTagAtOid(null);
       invalidateRepositoryScopesFor(queryClient, repository.repoId, ['refs']);
@@ -347,6 +377,8 @@ export function RepositoryWorkspace({
               onFetchRemote={(remoteName) =>
                 void sync.runFetch({ remote: remoteName, prune: false, tags: false })
               }
+              onPushTags={sync.runPushTags}
+              onDeleteRemoteRef={sync.runDeleteRemoteRef}
               onRemotesChanged={sync.clearFeedback}
               onMergeRef={(target, strategy, message) =>
                 history.runMerge({ target, strategy, message })
@@ -427,11 +459,17 @@ export function RepositoryWorkspace({
                     onPeekCommit={(oid) => setPeekOid(oid)}
                     onCreateBranch={(oid) => {
                       createBranchMutation.reset();
-                      setBranchAtOid({ oid, name: '' });
+                      setBranchAtOid({ oid, name: '', checkout: true });
                     }}
                     onCreateTag={(oid) => {
                       createTagMutation.reset();
-                      setTagAtOid({ oid, name: '', message: '' });
+                      setTagAtOid({
+                        oid,
+                        name: '',
+                        message: '',
+                        pushAfterCreate: false,
+                        pushRemote: defaultPushRemote,
+                      });
                     }}
                     onCherryPick={(oid) =>
                       void history.runCherryPick({
@@ -614,6 +652,7 @@ export function RepositoryWorkspace({
                   createBranchMutation.mutate({
                     name: branchAtOid.name.trim(),
                     targetOid: branchAtOid.oid,
+                    checkout: branchAtOid.checkout,
                   });
                 }
               }}
@@ -623,19 +662,33 @@ export function RepositoryWorkspace({
           </>
         }
       >
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{t('refs.branchNameLabel')}</span>
-          <Input
-            autoFocus
-            value={branchAtOid?.name ?? ''}
-            placeholder={t('refs.branchNamePlaceholder')}
-            onChange={(event) => {
-              if (branchAtOid) {
-                setBranchAtOid({ ...branchAtOid, name: event.target.value });
-              }
-            }}
-          />
-        </label>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>{t('refs.branchNameLabel')}</span>
+            <Input
+              autoFocus
+              value={branchAtOid?.name ?? ''}
+              placeholder={t('refs.branchNamePlaceholder')}
+              onChange={(event) => {
+                if (branchAtOid) {
+                  setBranchAtOid({ ...branchAtOid, name: event.target.value });
+                }
+              }}
+            />
+          </label>
+          {branchAtOid ? (
+            <label className="inline-flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={branchAtOid.checkout}
+                onChange={(event) =>
+                  setBranchAtOid({ ...branchAtOid, checkout: event.target.checked })
+                }
+              />
+              {t('refs.checkoutAfterCreate')}
+            </label>
+          ) : null}
+        </div>
         {createBranchMutation.isError ? (
           <p role="alert" className="mt-2 text-sm text-danger">
             {t(branchErrorKey ?? 'refs.actionError')}
@@ -672,6 +725,8 @@ export function RepositoryWorkspace({
                     name: tagAtOid.name.trim(),
                     targetOid: tagAtOid.oid,
                     message: tagAtOid.message.trim() ? tagAtOid.message.trim() : null,
+                    pushRemote:
+                      tagAtOid.pushAfterCreate && tagAtOid.pushRemote ? tagAtOid.pushRemote : null,
                   });
                 }
               }}
@@ -707,6 +762,34 @@ export function RepositoryWorkspace({
               }}
             />
           </label>
+          {remoteNames.length > 0 && tagAtOid ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={tagAtOid.pushAfterCreate}
+                  onChange={(event) =>
+                    setTagAtOid({ ...tagAtOid, pushAfterCreate: event.target.checked })
+                  }
+                />
+                {t('refs.pushAfterCreate', { remote: tagAtOid.pushRemote || defaultPushRemote })}
+              </label>
+              {remoteNames.length > 1 && tagAtOid.pushAfterCreate ? (
+                <Select
+                  aria-label={t('refs.pushRemoteLabel')}
+                  value={tagAtOid.pushRemote || defaultPushRemote}
+                  onChange={(event) => setTagAtOid({ ...tagAtOid, pushRemote: event.target.value })}
+                  className="h-7 w-auto text-xs"
+                >
+                  {remoteNames.map((remote) => (
+                    <option key={remote} value={remote}>
+                      {remote}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {createTagMutation.isError ? (
           <p role="alert" className="mt-2 text-sm text-danger">

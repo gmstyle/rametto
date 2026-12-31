@@ -383,6 +383,131 @@ impl GitCliEngine {
         })
     }
 
+    /// Pushes a single tag or all local tags to one remote or all configured remotes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`], [`EngineError::ReferenceNotFound`],
+    /// [`EngineError::InvalidRemoteName`], [`EngineError::RemoteNotFound`],
+    /// [`EngineError::Cancelled`] or a classified sync error.
+    pub fn push_tags(
+        &self,
+        repository: &Path,
+        request: &crate::PushTagsRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.ensure_repository(repository)?;
+        if let Some(tag) = request.tag_name.as_deref() {
+            validate_tag_name(tag)?;
+            let tag_ref = format!("refs/tags/{tag}");
+            let exists = self.run(repository, &["show-ref", "--verify", "--quiet", &tag_ref])?;
+            if !exists.success {
+                return Err(EngineError::ReferenceNotFound(tag.to_owned()));
+            }
+        }
+        let target_remotes = if let Some(remote) = request.remote.as_deref() {
+            validate_remote_name(remote)?;
+            if !self.remote_exists(repository, remote)? {
+                return Err(EngineError::RemoteNotFound(remote.to_owned()));
+            }
+            vec![remote.to_owned()]
+        } else {
+            let remotes = self.remotes(repository)?;
+            if remotes.is_empty() {
+                return Err(EngineError::RemoteNotFound(
+                    "no remotes configured".to_owned(),
+                ));
+            }
+            remotes.into_iter().map(|entry| entry.name).collect()
+        };
+
+        let mut total_updates = 0u32;
+        let mut messages = Vec::with_capacity(target_remotes.len());
+        for remote in &target_remotes {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(EngineError::Cancelled);
+            }
+            let mut args: Vec<OsString> =
+                vec!["push".into(), "--progress".into(), "--porcelain".into()];
+            if let Some(tag) = request.tag_name.as_deref() {
+                args.push(remote.into());
+                args.push(format!("refs/tags/{tag}").into());
+            } else {
+                args.push("--tags".into());
+                args.push(remote.into());
+            }
+            let (stdout, stderr) =
+                self.run_sync_command(Some(repository), &args, cancel, on_progress)?;
+            total_updates = total_updates.saturating_add(count_push_porcelain_updates(&stdout));
+            let text = redact_url_credentials(if stdout.trim().is_empty() {
+                stderr.trim()
+            } else {
+                stdout.trim()
+            });
+            if !text.is_empty() {
+                messages.push(text);
+            }
+        }
+
+        Ok(SyncSummary {
+            remote: (target_remotes.len() == 1).then(|| target_remotes[0].clone()),
+            updated_refs: total_updates,
+            message: messages.join("\n"),
+        })
+    }
+
+    /// Deletes a branch or tag on the specified remote via `git push <remote> :<ref>`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidRemoteName`], [`EngineError::RemoteNotFound`],
+    /// [`EngineError::InvalidReferenceName`], [`EngineError::Cancelled`] or a
+    /// classified sync error.
+    pub fn delete_remote_ref(
+        &self,
+        repository: &Path,
+        request: &crate::DeleteRemoteRefRequest,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(SyncProgress),
+    ) -> Result<SyncSummary, EngineError> {
+        self.ensure_repository(repository)?;
+        validate_remote_name(&request.remote)?;
+        if !self.remote_exists(repository, &request.remote)? {
+            return Err(EngineError::RemoteNotFound(request.remote.clone()));
+        }
+        let refspec = match request.kind {
+            crate::RemoteRefKind::Branch => {
+                validate_branch_name(&request.name)?;
+                format!(":refs/heads/{}", request.name)
+            }
+            crate::RemoteRefKind::Tag => {
+                validate_tag_name(&request.name)?;
+                format!(":refs/tags/{}", request.name)
+            }
+        };
+        let args: Vec<OsString> = vec![
+            "push".into(),
+            "--progress".into(),
+            "--porcelain".into(),
+            request.remote.clone().into(),
+            refspec.into(),
+        ];
+        let (stdout, stderr) =
+            self.run_sync_command(Some(repository), &args, cancel, on_progress)?;
+        let updated_refs = count_push_porcelain_updates(&stdout);
+        let message = redact_url_credentials(if stdout.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        });
+        Ok(SyncSummary {
+            remote: Some(request.remote.clone()),
+            updated_refs,
+            message,
+        })
+    }
+
     pub(super) fn compute_branch_tracking(
         &self,
         repository: &Path,
@@ -781,11 +906,17 @@ pub(super) fn classify_sync_error(stderr: &str, stdout: &str, code: Option<i32>)
     {
         return EngineError::AuthenticationFailed(redacted);
     }
+    if lower.contains("pre-receive hook declined")
+        || lower.contains("update hook declined")
+        || lower.contains("hook declined")
+        || lower.contains("pre-push hook")
+    {
+        return EngineError::HookFailed(redacted);
+    }
     if lower.contains("non-fast-forward")
         || lower.contains("[rejected]")
         || lower.contains("fetch first")
         || lower.contains("stale info")
-        || lower.contains("failed to push some refs")
         || lower.contains("not possible to fast-forward")
         || lower.contains("cannot fast-forward")
         || lower.contains("updates were rejected")

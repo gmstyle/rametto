@@ -261,6 +261,12 @@ pub struct RepositoryRefDto {
     pub commit_oid: Option<String>,
     /// Whether `HEAD` is attached to this reference.
     pub is_head: bool,
+    /// Whether this tag is an annotated tag object.
+    pub is_annotated: bool,
+    /// First non-empty line of an annotated tag message, when present.
+    pub tag_message: Option<String>,
+    /// Tagger Unix timestamp for annotated tags, or commit timestamp for lightweight tags.
+    pub tagger_date: Option<i64>,
 }
 
 impl From<RefInfo> for RepositoryRefDto {
@@ -272,6 +278,9 @@ impl From<RefInfo> for RepositoryRefDto {
             target_oid: info.target_oid,
             commit_oid: info.commit_oid,
             is_head: info.is_head,
+            is_annotated: info.is_annotated,
+            tag_message: info.tag_message,
+            tagger_date: info.tagger_date,
         }
     }
 }
@@ -847,6 +856,12 @@ pub struct CreateBranchDto {
     pub name: String,
     /// Target commit id, or `None` for `HEAD`.
     pub target_oid: Option<String>,
+    /// Whether to check out the newly created branch immediately.
+    #[serde(default)]
+    pub checkout: bool,
+    /// Optional remote-tracking branch to configure as upstream (e.g. `origin/main`).
+    #[serde(default)]
+    pub track_upstream: Option<String>,
 }
 
 /// Request to rename a local branch.
@@ -1152,6 +1167,68 @@ impl From<PushRequestDto> for PushRequest {
             set_upstream: request.set_upstream,
             force_with_lease: request.force_with_lease,
             tags: request.tags,
+        }
+    }
+}
+
+/// Request to push one tag or all tags to one or all remotes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PushTagsRequestDto {
+    /// Explicit remote name, or `None` for all configured remotes.
+    #[serde(default)]
+    pub remote: Option<String>,
+    /// Specific tag name to push, or `None` for all local tags.
+    #[serde(default)]
+    pub tag_name: Option<String>,
+}
+
+impl From<PushTagsRequestDto> for rametto_core::PushTagsRequest {
+    fn from(request: PushTagsRequestDto) -> Self {
+        Self {
+            remote: request.remote,
+            tag_name: request.tag_name,
+        }
+    }
+}
+
+/// Category of a remote reference targeted for deletion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteRefKindDto {
+    /// Remote branch under `refs/heads/`.
+    Branch,
+    /// Remote tag under `refs/tags/`.
+    Tag,
+}
+
+impl From<RemoteRefKindDto> for rametto_core::RemoteRefKind {
+    fn from(kind: RemoteRefKindDto) -> Self {
+        match kind {
+            RemoteRefKindDto::Branch => Self::Branch,
+            RemoteRefKindDto::Tag => Self::Tag,
+        }
+    }
+}
+
+/// Request to delete a branch or tag on a remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteRemoteRefRequestDto {
+    /// Target remote name.
+    pub remote: String,
+    /// Whether `name` refers to a branch or a tag.
+    pub kind: RemoteRefKindDto,
+    /// Short branch or tag name.
+    pub name: String,
+}
+
+impl From<DeleteRemoteRefRequestDto> for rametto_core::DeleteRemoteRefRequest {
+    fn from(request: DeleteRemoteRefRequestDto) -> Self {
+        Self {
+            remote: request.remote,
+            kind: rametto_core::RemoteRefKind::from(request.kind),
+            name: request.name,
         }
     }
 }

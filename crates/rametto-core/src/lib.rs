@@ -74,9 +74,9 @@ pub use signing::{
 };
 pub use status::{ChangeKind, StatusEntry, StatusReport, StatusSummary};
 pub use sync::{
-    BranchTracking, CloneRequest, FetchRequest, PullRequest, PullStrategy, PushRequest, RemoteInfo,
-    SyncPhase, SyncProgress, SyncSummary, parse_git_progress_line, redact_url_credentials,
-    validate_remote_name, validate_remote_url,
+    BranchTracking, CloneRequest, DeleteRemoteRefRequest, FetchRequest, PullRequest, PullStrategy,
+    PushRequest, PushTagsRequest, RemoteInfo, RemoteRefKind, SyncPhase, SyncProgress, SyncSummary,
+    parse_git_progress_line, redact_url_credentials, validate_remote_name, validate_remote_url,
 };
 pub use util::{resolve_common_git_dir, sanitize_appimage_env, strip_appimage_paths};
 pub use worktree::{

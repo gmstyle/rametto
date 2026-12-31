@@ -710,6 +710,22 @@ mod tests {
         }
 
         assert!(matches!(
+            sync::classify_sync_error(
+                " ! [remote rejected] v0.4.0 -> v0.4.0 (pre-receive hook declined)\nerror: failed to push some refs to '/tmp/origin.git'",
+                "",
+                Some(1)
+            ),
+            EngineError::HookFailed(_)
+        ));
+        assert!(matches!(
+            sync::classify_sync_error(
+                "error: unable to delete 'refs/tags/missing': remote ref does not exist\nerror: failed to push some refs to '/tmp/origin.git'",
+                "",
+                Some(1)
+            ),
+            EngineError::CommandFailed { .. }
+        ));
+        assert!(matches!(
             sync::classify_sync_error(" ! [rejected] main -> main (non-fast-forward)", "", Some(1)),
             EngineError::NonFastForward(_)
         ));

@@ -241,6 +241,64 @@ pub async fn push_branch(
     Ok(SyncSummaryDto::from(summary))
 }
 
+/// Pushes one tag or all local tags to one or all remotes with live progress.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `reference_not_found`, `remote_not_found`,
+/// `authentication_failed`, `network_error`, `cancelled` or an engine error.
+#[tauri::command]
+pub async fn push_tags(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: crate::dto::PushTagsRequestDto,
+    on_progress: tauri::ipc::Channel<SyncProgressDto>,
+) -> Result<SyncSummaryDto, CommandError> {
+    let request = request.into();
+    let summary = run_sync_job(
+        &state,
+        &app,
+        repo_id,
+        "push tags",
+        vec![RepoChangeScope::Refs],
+        on_progress,
+        move |service, root, cancel, progress| service.push_tags(&root, &request, cancel, progress),
+    )
+    .await?;
+    Ok(SyncSummaryDto::from(summary))
+}
+
+/// Deletes a branch or tag on a remote with live progress.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `remote_not_found`, `invalid_reference_name`,
+/// `authentication_failed`, `network_error`, `cancelled` or an engine error.
+#[tauri::command]
+pub async fn delete_remote_ref(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: crate::dto::DeleteRemoteRefRequestDto,
+    on_progress: tauri::ipc::Channel<SyncProgressDto>,
+) -> Result<SyncSummaryDto, CommandError> {
+    let request = request.into();
+    let summary = run_sync_job(
+        &state,
+        &app,
+        repo_id,
+        "delete remote ref",
+        vec![RepoChangeScope::Refs, RepoChangeScope::Head],
+        on_progress,
+        move |service, root, cancel, progress| {
+            service.delete_remote_ref(&root, &request, cancel, progress)
+        },
+    )
+    .await?;
+    Ok(SyncSummaryDto::from(summary))
+}
+
 /// Requests cooperative cancellation of a running background job.
 ///
 /// # Errors

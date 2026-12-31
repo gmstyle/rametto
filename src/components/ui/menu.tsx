@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { ContextMenu as RadixContextMenu, DropdownMenu as RadixDropdownMenu } from 'radix-ui';
 import type { ReactNode } from 'react';
 
@@ -24,6 +25,14 @@ export type MenuEntry =
       destructive?: boolean;
       icon?: ReactNode;
       shortcut?: string;
+    }
+  | {
+      kind: 'submenu';
+      key: string;
+      label: string;
+      icon?: ReactNode;
+      disabled?: boolean;
+      items: readonly MenuEntry[];
     };
 
 function renderMenuItemContent(entry: Extract<MenuEntry, { kind: 'item' }>) {
@@ -40,6 +49,82 @@ function renderMenuItemContent(entry: Extract<MenuEntry, { kind: 'item' }>) {
       ) : null}
     </>
   );
+}
+
+function renderDropdownEntries(items: readonly MenuEntry[]): ReactNode {
+  return items.map((entry) => {
+    if (entry.kind === 'separator') {
+      return <RadixDropdownMenu.Separator key={entry.key} className="my-1 h-px bg-border" />;
+    }
+    if (entry.kind === 'submenu') {
+      return (
+        <RadixDropdownMenu.Sub key={entry.key}>
+          <RadixDropdownMenu.SubTrigger disabled={entry.disabled} className={menuItemClass}>
+            <span className="flex min-w-0 items-center gap-2">
+              {entry.icon ? (
+                <span className="shrink-0 text-muted-foreground">{entry.icon}</span>
+              ) : null}
+              <span className="truncate">{entry.label}</span>
+            </span>
+            <ChevronRight aria-hidden className="ml-4 size-3.5 shrink-0 text-muted-foreground" />
+          </RadixDropdownMenu.SubTrigger>
+          <RadixDropdownMenu.Portal>
+            <RadixDropdownMenu.SubContent sideOffset={4} className={menuContentClass}>
+              {renderDropdownEntries(entry.items)}
+            </RadixDropdownMenu.SubContent>
+          </RadixDropdownMenu.Portal>
+        </RadixDropdownMenu.Sub>
+      );
+    }
+    return (
+      <RadixDropdownMenu.Item
+        key={entry.key}
+        disabled={entry.disabled}
+        onSelect={entry.onSelect}
+        className={cn(menuItemClass, entry.destructive && menuDangerClass)}
+      >
+        {renderMenuItemContent(entry)}
+      </RadixDropdownMenu.Item>
+    );
+  });
+}
+
+function renderContextEntries(items: readonly MenuEntry[]): ReactNode {
+  return items.map((entry) => {
+    if (entry.kind === 'separator') {
+      return <RadixContextMenu.Separator key={entry.key} className="my-1 h-px bg-border" />;
+    }
+    if (entry.kind === 'submenu') {
+      return (
+        <RadixContextMenu.Sub key={entry.key}>
+          <RadixContextMenu.SubTrigger disabled={entry.disabled} className={menuItemClass}>
+            <span className="flex min-w-0 items-center gap-2">
+              {entry.icon ? (
+                <span className="shrink-0 text-muted-foreground">{entry.icon}</span>
+              ) : null}
+              <span className="truncate">{entry.label}</span>
+            </span>
+            <ChevronRight aria-hidden className="ml-4 size-3.5 shrink-0 text-muted-foreground" />
+          </RadixContextMenu.SubTrigger>
+          <RadixContextMenu.Portal>
+            <RadixContextMenu.SubContent sideOffset={4} className={menuContentClass}>
+              {renderContextEntries(entry.items)}
+            </RadixContextMenu.SubContent>
+          </RadixContextMenu.Portal>
+        </RadixContextMenu.Sub>
+      );
+    }
+    return (
+      <RadixContextMenu.Item
+        key={entry.key}
+        disabled={entry.disabled}
+        onSelect={entry.onSelect}
+        className={cn(menuItemClass, entry.destructive && menuDangerClass)}
+      >
+        {renderMenuItemContent(entry)}
+      </RadixContextMenu.Item>
+    );
+  });
 }
 
 interface ActionMenuProps {
@@ -73,20 +158,7 @@ export function ActionMenu({
           onCloseAutoFocus={onCloseAutoFocus}
           className={cn(menuContentClass, contentClassName)}
         >
-          {items.map((entry) =>
-            entry.kind === 'separator' ? (
-              <RadixDropdownMenu.Separator key={entry.key} className="my-1 h-px bg-border" />
-            ) : (
-              <RadixDropdownMenu.Item
-                key={entry.key}
-                disabled={entry.disabled}
-                onSelect={entry.onSelect}
-                className={cn(menuItemClass, entry.destructive && menuDangerClass)}
-              >
-                {renderMenuItemContent(entry)}
-              </RadixDropdownMenu.Item>
-            ),
-          )}
+          {renderDropdownEntries(items)}
         </RadixDropdownMenu.Content>
       </RadixDropdownMenu.Portal>
     </RadixDropdownMenu.Root>
@@ -107,20 +179,7 @@ export function RowContextMenu({ children, items }: RowContextMenuProps) {
       <RadixContextMenu.Trigger asChild>{children}</RadixContextMenu.Trigger>
       <RadixContextMenu.Portal>
         <RadixContextMenu.Content className={menuContentClass}>
-          {items.map((entry) =>
-            entry.kind === 'separator' ? (
-              <RadixContextMenu.Separator key={entry.key} className="my-1 h-px bg-border" />
-            ) : (
-              <RadixContextMenu.Item
-                key={entry.key}
-                disabled={entry.disabled}
-                onSelect={entry.onSelect}
-                className={cn(menuItemClass, entry.destructive && menuDangerClass)}
-              >
-                {renderMenuItemContent(entry)}
-              </RadixContextMenu.Item>
-            ),
-          )}
+          {renderContextEntries(items)}
         </RadixContextMenu.Content>
       </RadixContextMenu.Portal>
     </RadixContextMenu.Root>

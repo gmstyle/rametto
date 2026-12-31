@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   pending?: boolean;
   /** Optional error message shown inside the dialog. */
   error?: ReactNode;
+  /** Optional extra content (e.g. checkboxes) shown inside the dialog body. */
+  children?: ReactNode;
   /** Called when the user confirms. */
   onConfirm: () => void;
   /** Called when the dialog is dismissed. */
@@ -34,6 +36,7 @@ export function ConfirmDialog({
   destructive = false,
   pending = false,
   error,
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -64,8 +67,9 @@ export function ConfirmDialog({
         </>
       }
     >
+      {children}
       {error ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className={children ? 'mt-2 text-sm text-danger' : 'text-sm text-danger'}>
           {error}
         </p>
       ) : null}

@@ -99,6 +99,9 @@ export function makeRef(
     targetOid: overrides.targetOid === undefined ? commitOid : overrides.targetOid,
     commitOid,
     isHead: false,
+    isAnnotated: false,
+    tagMessage: null,
+    taggerDate: null,
     ...overrides,
   };
 }

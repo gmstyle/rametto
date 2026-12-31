@@ -220,14 +220,30 @@ pub async fn create_branch(
     repo_id: String,
     request: CreateBranchDto,
 ) -> Result<(), CommandError> {
+    let scopes = if request.checkout {
+        vec![
+            RepoChangeScope::Head,
+            RepoChangeScope::Refs,
+            RepoChangeScope::Status,
+            RepoChangeScope::Operations,
+        ]
+    } else {
+        vec![RepoChangeScope::Head, RepoChangeScope::Refs]
+    };
     run_mutation(
         &state,
         &app,
         repo_id,
         "create branch",
-        vec![RepoChangeScope::Head, RepoChangeScope::Refs],
+        scopes,
         move |service, root| {
-            service.create_branch(&root, &request.name, request.target_oid.as_deref())
+            service.create_branch_with_options(
+                &root,
+                &request.name,
+                request.target_oid.as_deref(),
+                request.checkout,
+                request.track_upstream.as_deref(),
+            )
         },
     )
     .await

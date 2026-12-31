@@ -101,6 +101,35 @@ pub struct PushRequest {
     pub tags: bool,
 }
 
+/// Request to push one tag or all tags to one or all remotes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushTagsRequest {
+    /// Explicit remote name, or `None` to push to every configured remote.
+    pub remote: Option<String>,
+    /// Specific tag name to push, or `None` to push all local tags (`--tags`).
+    pub tag_name: Option<String>,
+}
+
+/// Category of a remote reference targeted for deletion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteRefKind {
+    /// Remote branch under `refs/heads/`.
+    Branch,
+    /// Remote tag under `refs/tags/`.
+    Tag,
+}
+
+/// Request to delete a branch or tag on a configured remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeleteRemoteRefRequest {
+    /// Remote name owning the ref to delete.
+    pub remote: String,
+    /// Whether `name` refers to a branch or a tag.
+    pub kind: RemoteRefKind,
+    /// Short branch or tag name (without `refs/heads/` or `refs/tags/`).
+    pub name: String,
+}
+
 /// Coarse progress phase parsed from Git stderr output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncPhase {

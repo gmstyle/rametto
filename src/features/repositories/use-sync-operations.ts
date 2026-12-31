@@ -2,15 +2,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 
 import type {
+  DeleteRemoteRefRequestDto,
   FetchRequestDto_Deserialize,
   PullRequestDto_Deserialize,
   PushRequestDto_Deserialize,
+  PushTagsRequestDto_Deserialize,
   SyncProgressDto_Serialize,
   SyncSummaryDto_Serialize,
 } from '@/lib/bindings';
 import { BackendCommandError } from '@/lib/errors';
 
-import { cancelJob, fetchRemote, pullBranch, pushBranch } from './api';
+import { cancelJob, deleteRemoteRef, fetchRemote, pullBranch, pushBranch, pushTags } from './api';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 
 /** Type of network synchronization operation. */
@@ -39,6 +41,8 @@ export interface SyncOperationsController {
   runFetch: (request: FetchRequestDto_Deserialize) => Promise<void>;
   runPull: (request: PullRequestDto_Deserialize) => Promise<void>;
   runPush: (request: PushRequestDto_Deserialize) => Promise<void>;
+  runPushTags: (request: PushTagsRequestDto_Deserialize) => Promise<boolean>;
+  runDeleteRemoteRef: (request: DeleteRemoteRefRequestDto) => Promise<boolean>;
   cancelActiveJob: () => Promise<void>;
   clearFeedback: () => void;
 }
@@ -68,7 +72,7 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
       task: (
         onProgress: (progress: SyncProgressDto_Serialize) => void,
       ) => Promise<SyncSummaryDto_Serialize>,
-    ) => {
+    ): Promise<boolean> => {
       setNotice(null);
       setError(null);
       setActiveJob({ kind, progress: null, cancelling: false });
@@ -80,6 +84,7 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
         });
         setNotice({ kind, summary });
         invalidateRepositoryScopesFor(queryClient, repoId, scopes);
+        return true;
       } catch (caught) {
         if (
           kind === 'push' &&
@@ -89,6 +94,7 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
           setPushDialogRequested(true);
         }
         setError(caught);
+        return false;
       } finally {
         setActiveJob(null);
       }
@@ -97,22 +103,43 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
   );
 
   const runFetch = useCallback(
-    (request: FetchRequestDto_Deserialize) =>
-      execute('fetch', ['refs', 'head'], (onProgress) => fetchRemote(repoId, request, onProgress)),
+    async (request: FetchRequestDto_Deserialize) => {
+      await execute('fetch', ['refs', 'head'], (onProgress) =>
+        fetchRemote(repoId, request, onProgress),
+      );
+    },
     [execute, repoId],
   );
 
   const runPull = useCallback(
-    (request: PullRequestDto_Deserialize) =>
-      execute('pull', ['head', 'refs', 'status', 'operations'], (onProgress) =>
+    async (request: PullRequestDto_Deserialize) => {
+      await execute('pull', ['head', 'refs', 'status', 'operations'], (onProgress) =>
         pullBranch(repoId, request, onProgress),
-      ),
+      );
+    },
     [execute, repoId],
   );
 
   const runPush = useCallback(
-    (request: PushRequestDto_Deserialize) =>
-      execute('push', ['head', 'refs'], (onProgress) => pushBranch(repoId, request, onProgress)),
+    async (request: PushRequestDto_Deserialize) => {
+      await execute('push', ['head', 'refs'], (onProgress) =>
+        pushBranch(repoId, request, onProgress),
+      );
+    },
+    [execute, repoId],
+  );
+
+  const runPushTags = useCallback(
+    (request: PushTagsRequestDto_Deserialize) =>
+      execute('push', ['refs'], (onProgress) => pushTags(repoId, request, onProgress)),
+    [execute, repoId],
+  );
+
+  const runDeleteRemoteRef = useCallback(
+    (request: DeleteRemoteRefRequestDto) =>
+      execute('push', ['refs', 'head'], (onProgress) =>
+        deleteRemoteRef(repoId, request, onProgress),
+      ),
     [execute, repoId],
   );
 
@@ -147,6 +174,8 @@ export function useSyncOperations(repoId: string): SyncOperationsController {
     runFetch,
     runPull,
     runPush,
+    runPushTags,
+    runDeleteRemoteRef,
     cancelActiveJob,
     clearFeedback,
   };

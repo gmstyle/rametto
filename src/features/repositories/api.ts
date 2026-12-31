@@ -15,6 +15,7 @@ import {
   type ConflictFileDto_Serialize,
   type CreateBranchDto_Deserialize,
   type CreateTagDto_Deserialize,
+  type DeleteRemoteRefRequestDto,
   type DiffSideDto,
   type ExternalDirectoryTargetDto,
   type FetchRequestDto_Deserialize,
@@ -30,6 +31,7 @@ import {
   type PatchRequestDto_Deserialize,
   type PullRequestDto_Deserialize,
   type PushRequestDto_Deserialize,
+  type PushTagsRequestDto_Deserialize,
   type RawPathDto,
   type RebaseRequestDto,
   type RecentRepositoryDto,
@@ -390,6 +392,28 @@ export function pushBranch(
   const channel = new Channel<SyncProgressDto_Serialize>();
   channel.onmessage = (message) => onProgress?.(message);
   return unwrapCommand(commands.pushBranch(repoId, request, channel));
+}
+
+/** Pushes one tag or all local tags to one or all remotes with streaming progress. */
+export function pushTags(
+  repoId: string,
+  request: PushTagsRequestDto_Deserialize,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<SyncSummaryDto_Serialize> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  channel.onmessage = (message) => onProgress?.(message);
+  return unwrapCommand(commands.pushTags(repoId, request, channel));
+}
+
+/** Deletes a branch or tag on a remote with streaming progress. */
+export function deleteRemoteRef(
+  repoId: string,
+  request: DeleteRemoteRefRequestDto,
+  onProgress?: (progress: SyncProgressDto_Serialize) => void,
+): Promise<SyncSummaryDto_Serialize> {
+  const channel = new Channel<SyncProgressDto_Serialize>();
+  channel.onmessage = (message) => onProgress?.(message);
+  return unwrapCommand(commands.deleteRemoteRef(repoId, request, channel));
 }
 
 /** Requests cooperative cancellation of a running sync job. */

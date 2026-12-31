@@ -100,7 +100,7 @@ impl GitCliEngine {
             repository,
             &[
                 "for-each-ref",
-                "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(symref)",
+                "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(contents:subject)",
                 "refs/",
             ],
         )?;
@@ -136,19 +136,35 @@ impl GitCliEngine {
             } else {
                 None
             };
+            let (is_annotated, tag_message, tagger_date) = if kind == RefKind::Tag {
+                let annotated = object_type == "tag";
+                let message = if annotated {
+                    fields
+                        .get(5)
+                        .map(|raw| String::from_utf8_lossy(raw))
+                        .and_then(|text| crate::refs::extract_tag_subject(&text))
+                } else {
+                    None
+                };
+                let date = fields
+                    .get(4)
+                    .and_then(|raw| String::from_utf8_lossy(raw).trim().parse::<i64>().ok());
+                (annotated, message, date)
+            } else {
+                (false, None, None)
+            };
+            let is_head = head_branch.as_deref() == Some(full_name.as_str());
             refs.push(RefInfo {
                 name,
                 full_name,
                 kind,
                 target_oid,
                 commit_oid,
-                is_head: head_branch.is_some(),
+                is_head,
+                is_annotated,
+                tag_message,
+                tagger_date,
             });
-            if let Some(entry) = refs.last_mut()
-                && let Some(branch) = head_branch.as_deref()
-            {
-                entry.is_head = entry.full_name == branch;
-            }
         }
         RefInfo::sort(&mut refs);
         Ok(refs)

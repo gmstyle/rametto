@@ -22,6 +22,8 @@ vi.mock('@/lib/bindings', () => ({
     checkoutBranch: vi.fn(),
     createTag: vi.fn(),
     deleteTag: vi.fn(),
+    pushTags: vi.fn(),
+    deleteRemoteRef: vi.fn(),
     stashPush: vi.fn(),
     stashApply: vi.fn(),
     stashPop: vi.fn(),
@@ -58,6 +60,8 @@ const deleteBranch = vi.mocked(commands.deleteBranch);
 const checkoutBranch = vi.mocked(commands.checkoutBranch);
 const createTag = vi.mocked(commands.createTag);
 const deleteTag = vi.mocked(commands.deleteTag);
+const pushTags = vi.mocked(commands.pushTags);
+const deleteRemoteRef = vi.mocked(commands.deleteRemoteRef);
 const stashPush = vi.mocked(commands.stashPush);
 const stashApply = vi.mocked(commands.stashApply);
 const stashPop = vi.mocked(commands.stashPop);
@@ -113,6 +117,14 @@ describe('RefsSidebar', () => {
     checkoutBranch.mockResolvedValue({ status: 'ok', data: null });
     createTag.mockResolvedValue({ status: 'ok', data: null });
     deleteTag.mockResolvedValue({ status: 'ok', data: null });
+    pushTags.mockResolvedValue({
+      status: 'ok',
+      data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
+    });
+    deleteRemoteRef.mockResolvedValue({
+      status: 'ok',
+      data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
+    });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     stashApply.mockResolvedValue({ status: 'ok', data: null });
     stashPop.mockResolvedValue({ status: 'ok', data: null });
@@ -276,6 +288,14 @@ describe('RefsSidebar local write flows', () => {
     checkoutBranch.mockResolvedValue({ status: 'ok', data: null });
     createTag.mockResolvedValue({ status: 'ok', data: null });
     deleteTag.mockResolvedValue({ status: 'ok', data: null });
+    pushTags.mockResolvedValue({
+      status: 'ok',
+      data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
+    });
+    deleteRemoteRef.mockResolvedValue({
+      status: 'ok',
+      data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
+    });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     stashApply.mockResolvedValue({ status: 'ok', data: null });
     stashPop.mockResolvedValue({ status: 'ok', data: null });
@@ -297,6 +317,8 @@ describe('RefsSidebar local write flows', () => {
       expect(createBranch).toHaveBeenCalledWith('repo-1', {
         name: 'new-feature',
         targetOid: 'oid-feature',
+        checkout: true,
+        trackUpstream: null,
       }),
     );
     await waitFor(() =>
@@ -491,5 +513,226 @@ describe('RefsSidebar local write flows', () => {
     fireEvent.contextMenu(localChanges);
     await user.click(await screen.findByRole('menuitem', { name: 'Stage all' }));
     await waitFor(() => expect(stageAll).toHaveBeenCalledWith('repo-1'));
+  });
+
+  it('creates branches from local/remote refs with tracking and manages tags & remote deletes', async () => {
+    const user = userEvent.setup();
+    const onPushTags = vi.fn().mockResolvedValue(true);
+    const onDeleteRemoteRef = vi.fn().mockResolvedValue(true);
+    repositoryRemotes.mockResolvedValue({
+      status: 'ok',
+      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+    });
+    repositoryRefs.mockResolvedValue({
+      status: 'ok',
+      data: [
+        makeRef('main', { isHead: true, commitOid: 'oid-main' }),
+        makeRef('feature', { commitOid: 'oid-feature' }),
+        makeRef('origin/feature', { kind: 'remoteBranch', commitOid: 'oid-feature' }),
+        makeRef('v0.1.0', { kind: 'tag', commitOid: 'oid-1', taggerDate: 100 }),
+        makeRef('v0.2.0', {
+          kind: 'tag',
+          commitOid: 'oid-2',
+          isAnnotated: true,
+          tagMessage: 'Release v0.2.0',
+          taggerDate: 200,
+        }),
+      ],
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        onSelectCommit={vi.fn()}
+        onPushTags={onPushTags}
+        onDeleteRemoteRef={onDeleteRemoteRef}
+      />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    await within(sidebar).findByRole('button', { name: 'Select origin/feature' });
+
+    // Branch from remote ref pre-fills stripped name and tracks upstream.
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for origin/feature' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'New branch from origin/feature…' }),
+    );
+    let dialog = screen.getByRole('dialog', { name: 'Create branch' });
+    expect(within(dialog).getByLabelText('Branch name')).toHaveValue('feature');
+    expect(within(dialog).getByText('Will track origin/feature')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Create branch' }));
+    await waitFor(() =>
+      expect(createBranch).toHaveBeenCalledWith('repo-1', {
+        name: 'feature',
+        targetOid: 'oid-feature',
+        checkout: true,
+        trackUpstream: 'origin/feature',
+      }),
+    );
+
+    // Delete local branch with "Also delete from remote origin" checked.
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for feature' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete branch feature' }));
+    dialog = screen.getByRole('dialog', { name: 'Delete branch?' });
+    await user.click(within(dialog).getByLabelText('Also delete from remote origin'));
+    await user.click(within(dialog).getByRole('button', { name: 'Delete branch' }));
+    await waitFor(() => expect(deleteBranch).toHaveBeenCalledWith('repo-1', 'feature'));
+    await waitFor(() =>
+      expect(onDeleteRemoteRef).toHaveBeenCalledWith({
+        remote: 'origin',
+        kind: 'branch',
+        name: 'feature',
+      }),
+    );
+
+    // Tags section header right-click pushes all tags to origin.
+    const tagsHeading = within(sidebar).getByText('Tags');
+    fireEvent.contextMenu(tagsHeading);
+    await user.click(await screen.findByRole('menuitem', { name: 'Push all tags to origin' }));
+    await waitFor(() =>
+      expect(onPushTags).toHaveBeenCalledWith({ remote: 'origin', tagName: null }),
+    );
+
+    // Annotated tag exposes its annotation in the tooltip title and supports single-tag push.
+    const v020 = within(sidebar).getByRole('button', { name: 'Select v0.2.0' });
+    expect(v020.getAttribute('title')).toContain('Release v0.2.0');
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for v0.2.0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Push tag to origin' }));
+    await waitFor(() =>
+      expect(onPushTags).toHaveBeenCalledWith({ remote: 'origin', tagName: 'v0.2.0' }),
+    );
+
+    // Create tag with "Push tag to origin" checked.
+    await user.click(within(sidebar).getByRole('button', { name: 'New tag' }));
+    dialog = screen.getByRole('dialog', { name: 'Create tag' });
+    await user.type(within(dialog).getByLabelText('Tag name'), 'v0.3.0');
+    await user.click(within(dialog).getByLabelText('Push tag to origin'));
+    await user.click(within(dialog).getByRole('button', { name: 'Create tag' }));
+    await waitFor(() =>
+      expect(createTag).toHaveBeenCalledWith('repo-1', {
+        name: 'v0.3.0',
+        targetOid: null,
+        message: null,
+      }),
+    );
+    await waitFor(() =>
+      expect(onPushTags).toHaveBeenCalledWith({ remote: 'origin', tagName: 'v0.3.0' }),
+    );
+
+    // Delete tag with "Also delete from remote origin" checked.
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for v0.1.0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete tag v0.1.0' }));
+    dialog = screen.getByRole('dialog', { name: 'Delete tag?' });
+    await user.click(within(dialog).getByLabelText('Also delete from remote origin'));
+    await user.click(within(dialog).getByRole('button', { name: 'Delete tag' }));
+    await waitFor(() => expect(deleteTag).toHaveBeenCalledWith('repo-1', 'v0.1.0'));
+    await waitFor(() =>
+      expect(onDeleteRemoteRef).toHaveBeenCalledWith({
+        remote: 'origin',
+        kind: 'tag',
+        name: 'v0.1.0',
+      }),
+    );
+  });
+
+  it('shows current HEAD target when opening New tag on HEAD with another commit selected', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid="oid-feature" onSelectCommit={vi.fn()} />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    const tagsHeading = await within(sidebar).findByText('Tags');
+    fireEvent.contextMenu(tagsHeading);
+    await user.click(await screen.findByRole('menuitem', { name: 'New tag on HEAD…' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create tag' });
+    expect(within(dialog).getByText('Target: current HEAD')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Target commit oid-fea')).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Tag name'), 'snapshot');
+    await user.click(within(dialog).getByRole('button', { name: 'Create tag' }));
+    await waitFor(() =>
+      expect(createTag).toHaveBeenCalledWith('repo-1', {
+        name: 'snapshot',
+        targetOid: null,
+        message: null,
+      }),
+    );
+  });
+
+  it('does not show pushed notice when pushing a newly created tag fails', async () => {
+    const user = userEvent.setup();
+    const onPushTags = vi.fn().mockResolvedValue(false);
+    repositoryRemotes.mockResolvedValue({
+      status: 'ok',
+      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        onSelectCommit={vi.fn()}
+        onPushTags={onPushTags}
+      />,
+    );
+
+    await screen.findByRole('button', { name: 'New tag' });
+    await user.click(screen.getByRole('button', { name: 'New tag' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create tag' });
+    await user.type(within(dialog).getByLabelText('Tag name'), 'v0.4.0');
+    await user.click(within(dialog).getByLabelText('Push tag to origin'));
+    await user.click(within(dialog).getByRole('button', { name: 'Create tag' }));
+
+    await waitFor(() =>
+      expect(onPushTags).toHaveBeenCalledWith({ remote: 'origin', tagName: 'v0.4.0' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create tag' })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('Tag v0.4.0 pushed.')).not.toBeInTheDocument();
+  });
+
+  it('does not show remote deleted notice when deleting a remote branch fails', async () => {
+    const user = userEvent.setup();
+    const onDeleteRemoteRef = vi.fn().mockResolvedValue(false);
+    repositoryRemotes.mockResolvedValue({
+      status: 'ok',
+      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid={null}
+        onSelectCommit={vi.fn()}
+        onDeleteRemoteRef={onDeleteRemoteRef}
+      />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    await within(sidebar).findByRole('button', { name: 'Select origin/feature' });
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for origin/feature' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Delete remote branch origin/feature' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Delete remote branch?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete remote branch' }));
+
+    await waitFor(() =>
+      expect(onDeleteRemoteRef).toHaveBeenCalledWith({
+        remote: 'origin',
+        kind: 'branch',
+        name: 'feature',
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Delete remote branch?' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('Deleted origin/feature from remote.')).not.toBeInTheDocument();
   });
 });

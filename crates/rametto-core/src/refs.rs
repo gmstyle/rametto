@@ -24,6 +24,9 @@ impl RefKind {
     }
 }
 
+/// Maximum character length kept for an annotated tag subject line.
+const MAX_TAG_MESSAGE_CHARS: usize = 240;
+
 /// A reference read from the repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefInfo {
@@ -39,6 +42,12 @@ pub struct RefInfo {
     pub commit_oid: Option<String>,
     /// Whether `HEAD` is attached to this branch.
     pub is_head: bool,
+    /// Whether this tag is an annotated tag object (`false` for lightweight tags and non-tags).
+    pub is_annotated: bool,
+    /// First non-empty line of the annotated tag message, when present.
+    pub tag_message: Option<String>,
+    /// Tagger Unix timestamp for annotated tags, or commit committer timestamp for lightweight tags.
+    pub tagger_date: Option<i64>,
 }
 
 impl RefInfo {
@@ -64,6 +73,22 @@ pub(crate) fn validate_branch_name(name: &str) -> Result<(), crate::EngineError>
         return Err(crate::EngineError::InvalidReferenceName(name.to_owned()));
     }
     Ok(())
+}
+
+/// Extracts the trimmed first non-empty line of an annotated tag message,
+/// truncated safely on character boundaries to `MAX_TAG_MESSAGE_CHARS`.
+pub(crate) fn extract_tag_subject(raw: &str) -> Option<String> {
+    let line = raw
+        .lines()
+        .map(str::trim)
+        .find(|candidate| !candidate.is_empty())?;
+    let mut chars = line.chars();
+    let truncated: String = chars.by_ref().take(MAX_TAG_MESSAGE_CHARS).collect();
+    if chars.next().is_some() {
+        Some(format!("{truncated}…"))
+    } else {
+        Some(truncated)
+    }
 }
 
 /// Validates a tag name.
