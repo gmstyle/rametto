@@ -44,6 +44,8 @@ fn setup_repo_with_spaces() -> (TempDir, std::path::PathBuf, Vec<String>) {
     let repo = root.path().join("repo with spaces");
     fs::create_dir_all(&repo).expect("create repo dir");
     git(&repo, &["init", "--initial-branch", "main"]);
+    git(&repo, &["config", "user.name", "Alice"]);
+    git(&repo, &["config", "user.email", "alice@example.com"]);
     let c0 = commit_file(&repo, "base.txt", "base\n", "Base commit");
     let c1 = commit_file(&repo, "a.txt", "a1\n", "Add a");
     let c2 = commit_file(&repo, "b.txt", "b1\n", "Add b");
@@ -205,6 +207,8 @@ fn interactive_rebase_conflict_resolves_and_abort_cleans_state() {
     let root = tempfile::tempdir().expect("tempdir");
     let repo = root.path();
     git(repo, &["init", "--initial-branch", "main"]);
+    git(repo, &["config", "user.name", "Alice"]);
+    git(repo, &["config", "user.email", "alice@example.com"]);
     let c0 = commit_file(repo, "f.txt", "line0\n", "Base");
     let c1 = commit_file(repo, "f.txt", "line1\n", "One");
     let c2 = commit_file(repo, "f.txt", "line2\n", "Two");
