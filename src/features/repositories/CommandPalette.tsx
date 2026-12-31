@@ -55,6 +55,10 @@ interface CommandPaletteProps {
   onCopyRepoPath?: () => void;
   /** Optional repository settings dialog opener. */
   onOpenRepoSettings?: () => void;
+  /** Optional worktree creation dialog opener. */
+  onAddWorktree?: () => void;
+  /** Optional update all submodules handler. */
+  onUpdateSubmodules?: () => void;
 }
 
 interface PaletteCommand {
@@ -116,6 +120,8 @@ function CommandPaletteContent({
   onPush,
   onOpenReflog,
   onOpenRepoSettings,
+  onAddWorktree,
+  onUpdateSubmodules,
   onContinueOperation,
   onAbortOperation,
   onSkipOperation,
@@ -157,6 +163,18 @@ function CommandPaletteContent({
       ...(onPush ? [{ id: 'push', label: t('palette.commands.push'), run: onPush }] : []),
       ...(onOpenReflog
         ? [{ id: 'reflog', label: t('palette.commands.reflog'), run: onOpenReflog }]
+        : []),
+      ...(onAddWorktree
+        ? [{ id: 'add-worktree', label: t('palette.commands.addWorktree'), run: onAddWorktree }]
+        : []),
+      ...(onUpdateSubmodules
+        ? [
+            {
+              id: 'update-submodules',
+              label: t('palette.commands.updateSubmodules'),
+              run: onUpdateSubmodules,
+            },
+          ]
         : []),
       ...(onContinueOperation
         ? [
@@ -281,6 +299,8 @@ function CommandPaletteContent({
       onOpenInTerminal,
       onOpenReflog,
       onOpenRepoSettings,
+      onAddWorktree,
+      onUpdateSubmodules,
       onOpenRepository,
       onPull,
       onPush,

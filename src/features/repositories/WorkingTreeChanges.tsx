@@ -866,9 +866,103 @@ export function WorkingTreeChanges({
     return entries;
   };
 
+  const renderWorktreeRow = (item: WorktreeItem) => {
+    const isChecked = selectedSet.has(item.key);
+    const isFocused = selectedItem?.key === item.key;
+    return (
+      <li
+        key={item.key}
+        className={cn(
+          'group relative flex items-center rounded-md transition-colors hover:bg-surface-muted',
+          (isChecked || (selectedItems.length === 0 && isFocused)) &&
+            'bg-accent text-accent-foreground',
+        )}
+        onContextMenu={() => {
+          if (!selectedSet.has(item.key)) {
+            setSelectedKeys([item.key]);
+            setActiveKey(item.key);
+            setAnchorKey(item.key);
+          }
+        }}
+      >
+        <RowContextMenu items={buildFileContextMenu(item)}>
+          <button
+            type="button"
+            aria-pressed={isChecked || (selectedItems.length === 0 && isFocused)}
+            title={item.pathDisplay}
+            onClick={(event) => handleItemClick(item, event)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-primary"
+          >
+            <Badge className={kindClass(item.kind)}>{t(changeLabelKeys[item.kind])}</Badge>
+            <span className="min-w-0 truncate font-mono">{item.pathDisplay}</span>
+            {item.originalPathDisplay && item.originalPathDisplay !== item.pathDisplay ? (
+              <span className="min-w-0 truncate font-mono text-muted-foreground">
+                ← {item.originalPathDisplay}
+              </span>
+            ) : null}
+          </button>
+        </RowContextMenu>
+        {item.group === 'staged' ? (
+          <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-1.5 text-[0.6875rem]"
+              disabled={batchBusy || tokenFor('staged', item) === null}
+              aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
+              onClick={() => runWholeFile('staged', item)}
+            >
+              {t('staging.unstage')}
+            </Button>
+          </div>
+        ) : null}
+        {item.group === 'unstaged' ? (
+          <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-1.5 text-[0.6875rem]"
+              disabled={batchBusy || tokenFor('unstaged', item) === null}
+              aria-label={t('staging.stageFile', { path: item.pathDisplay })}
+              onClick={() => runWholeFile('unstaged', item)}
+            >
+              {t('staging.stage')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-[0.6875rem] text-danger"
+              disabled={batchBusy}
+              aria-label={t('staging.discardFile', { path: item.pathDisplay })}
+              onClick={() => {
+                discardMutation.reset();
+                setDiscardTargets([item]);
+              }}
+            >
+              {t('staging.discard')}
+            </Button>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
+  const conflictedItems = grouped.get('conflicted') ?? [];
+  const unstagedItems = grouped.get('unstaged') ?? [];
+  const stagedItems = grouped.get('staged') ?? [];
+  const hasTopBanner =
+    statusQuery.isPending ||
+    statusQuery.isError ||
+    Boolean(visibleStageError) ||
+    (Boolean(actionErrorText) && stashDialog === null) ||
+    Boolean(noticeText);
+
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      {/* Left column: scrollable status groups + anchored Commit Composer */}
+      {/* Left column: split conflicted / unstaged / staged panes + anchored Commit Composer */}
       <div className="flex w-80 shrink-0 flex-col overflow-hidden border-r border-border bg-surface">
         <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-background px-3 py-2">
           <div className="flex items-center justify-between gap-2">
@@ -976,206 +1070,166 @@ export function WorkingTreeChanges({
         ) : null}
 
         <div
-          className="r-scroll min-h-0 flex-1 overflow-auto p-2 select-none"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden select-none"
           onKeyDown={handleListKeyDown}
         >
-          {statusQuery.isPending ? (
-            <p role="status" className="p-2 text-xs text-muted-foreground">
-              {t('changes.loading')}
-            </p>
-          ) : null}
+          {hasTopBanner ? (
+            <div className="flex shrink-0 flex-col gap-1.5 border-b border-border p-2">
+              {statusQuery.isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('changes.loading')}
+                </p>
+              ) : null}
 
-          {statusQuery.isError ? (
-            <p role="alert" className="p-2 text-xs text-danger">
-              {t(statusErrorKey ?? 'changes.error')}
-            </p>
-          ) : null}
+              {statusQuery.isError ? (
+                <p role="alert" className="text-xs text-danger">
+                  {t(statusErrorKey ?? 'changes.error')}
+                </p>
+              ) : null}
 
-          {visibleStageError ? (
-            <p
-              role="alert"
-              className="mb-2 rounded-md bg-diff-deletion-bg p-2 text-xs text-diff-deletion-foreground"
-            >
-              {t(visibleStageError)}
-            </p>
-          ) : null}
+              {visibleStageError ? (
+                <p
+                  role="alert"
+                  className="rounded-md bg-diff-deletion-bg p-2 text-xs text-diff-deletion-foreground"
+                >
+                  {t(visibleStageError)}
+                </p>
+              ) : null}
 
-          {actionErrorText && stashDialog === null ? (
-            <div
-              role="alert"
-              className="mb-2 flex items-center justify-between gap-2 rounded-md bg-diff-deletion-bg px-2 py-1.5 text-xs text-diff-deletion-foreground"
-            >
-              <span className="min-w-0 break-words">{actionErrorText}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
-                onClick={() => setActionErrorText(null)}
-              >
-                {t('history.dismiss')}
-              </Button>
-            </div>
-          ) : noticeText ? (
-            <div
-              role="status"
-              className="mb-2 flex items-center justify-between gap-2 rounded-md bg-surface-muted px-2 py-1 text-xs text-foreground"
-            >
-              <span className="min-w-0 truncate">{noticeText}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
-                onClick={() => setNoticeText(null)}
-              >
-                {t('history.dismiss')}
-              </Button>
+              {actionErrorText && stashDialog === null ? (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-md bg-diff-deletion-bg px-2 py-1.5 text-xs text-diff-deletion-foreground"
+                >
+                  <span className="min-w-0 break-words">{actionErrorText}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                    onClick={() => setActionErrorText(null)}
+                  >
+                    {t('history.dismiss')}
+                  </Button>
+                </div>
+              ) : noticeText ? (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-2 rounded-md bg-surface-muted px-2 py-1 text-xs text-foreground"
+                >
+                  <span className="min-w-0 truncate">{noticeText}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                    onClick={() => setNoticeText(null)}
+                  >
+                    {t('history.dismiss')}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
           {statusQuery.isSuccess && items.length === 0 ? (
-            <p className="p-2 text-xs text-muted-foreground">{t('changes.clean')}</p>
+            <p className="p-3 text-xs text-muted-foreground">{t('changes.clean')}</p>
           ) : null}
 
           {items.length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {groupOrder.map((group) => {
-                const groupItems = grouped.get(group) ?? [];
-                if (groupItems.length === 0) {
-                  return null;
-                }
-                const headingId = `worktree-group-${group}`;
-                return (
-                  <section key={group} aria-labelledby={headingId}>
-                    <div className="flex items-center justify-between gap-2 px-1">
-                      <h3
-                        id={headingId}
-                        className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-                      >
-                        <span>{t(groupLabelKeys[group])}</span>
-                        <span className="font-mono tabular-nums">{groupItems.length}</span>
-                      </h3>
-                      {group === 'unstaged' ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-5 px-1.5 text-[0.6875rem]"
-                          disabled={batchBusy}
-                          onClick={() => stageAllMutation.mutate()}
-                        >
-                          {t('staging.stageAll')}
-                        </Button>
-                      ) : group === 'staged' ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-5 px-1.5 text-[0.6875rem]"
-                          disabled={batchBusy}
-                          onClick={() => unstageAllMutation.mutate()}
-                        >
-                          {t('staging.unstageAll')}
-                        </Button>
-                      ) : null}
-                    </div>
-                    <ul className="mt-1 space-y-0.5">
-                      {groupItems.map((item) => {
-                        const isChecked = selectedSet.has(item.key);
-                        const isFocused = selectedItem?.key === item.key;
-                        return (
-                          <li
-                            key={item.key}
-                            className={cn(
-                              'group relative flex items-center rounded-md transition-colors hover:bg-surface-muted',
-                              (isChecked || (selectedItems.length === 0 && isFocused)) &&
-                                'bg-accent text-accent-foreground',
-                            )}
-                            onContextMenu={() => {
-                              if (!selectedSet.has(item.key)) {
-                                setSelectedKeys([item.key]);
-                                setActiveKey(item.key);
-                                setAnchorKey(item.key);
-                              }
-                            }}
-                          >
-                            <RowContextMenu items={buildFileContextMenu(item)}>
-                              <button
-                                type="button"
-                                aria-pressed={
-                                  isChecked || (selectedItems.length === 0 && isFocused)
-                                }
-                                title={item.pathDisplay}
-                                onClick={(event) => handleItemClick(item, event)}
-                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-primary"
-                              >
-                                <Badge className={kindClass(item.kind)}>
-                                  {t(changeLabelKeys[item.kind])}
-                                </Badge>
-                                <span className="min-w-0 truncate font-mono">
-                                  {item.pathDisplay}
-                                </span>
-                                {item.originalPathDisplay &&
-                                item.originalPathDisplay !== item.pathDisplay ? (
-                                  <span className="min-w-0 truncate font-mono text-muted-foreground">
-                                    ← {item.originalPathDisplay}
-                                  </span>
-                                ) : null}
-                              </button>
-                            </RowContextMenu>
-                            {item.group === 'staged' ? (
-                              <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-6 px-1.5 text-[0.6875rem]"
-                                  disabled={batchBusy || tokenFor('staged', item) === null}
-                                  aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
-                                  onClick={() => runWholeFile('staged', item)}
-                                >
-                                  {t('staging.unstage')}
-                                </Button>
-                              </div>
-                            ) : null}
-                            {item.group === 'unstaged' ? (
-                              <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-6 px-1.5 text-[0.6875rem]"
-                                  disabled={batchBusy || tokenFor('unstaged', item) === null}
-                                  aria-label={t('staging.stageFile', { path: item.pathDisplay })}
-                                  onClick={() => runWholeFile('unstaged', item)}
-                                >
-                                  {t('staging.stage')}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 px-1.5 text-[0.6875rem] text-danger"
-                                  disabled={batchBusy}
-                                  aria-label={t('staging.discardFile', { path: item.pathDisplay })}
-                                  onClick={() => {
-                                    discardMutation.reset();
-                                    setDiscardTargets([item]);
-                                  }}
-                                >
-                                  {t('staging.discard')}
-                                </Button>
-                              </div>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                );
-              })}
-            </div>
+            <>
+              {conflictedItems.length > 0 ? (
+                <section
+                  aria-labelledby="worktree-group-conflicted"
+                  className="flex max-h-[30%] min-h-0 shrink-0 flex-col border-b border-border"
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-2 bg-surface-muted/40 px-2.5 py-1.5">
+                    <h3
+                      id="worktree-group-conflicted"
+                      className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                    >
+                      <span>{t(groupLabelKeys.conflicted)}</span>
+                      <span className="font-mono tabular-nums">{conflictedItems.length}</span>
+                    </h3>
+                  </div>
+                  <div className="r-scroll min-h-0 flex-1 overflow-auto px-1.5 py-1">
+                    <ul className="space-y-0.5">{conflictedItems.map(renderWorktreeRow)}</ul>
+                  </div>
+                </section>
+              ) : null}
+
+              <section
+                aria-labelledby="worktree-group-unstaged"
+                className="flex min-h-0 flex-1 flex-col border-b border-border"
+              >
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-surface-muted/40 px-2.5 py-1.5">
+                  <h3
+                    id="worktree-group-unstaged"
+                    className="flex min-w-0 items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                  >
+                    <span className="truncate">{t(groupLabelKeys.unstaged)}</span>
+                    <span className="shrink-0 font-mono tabular-nums">{unstagedItems.length}</span>
+                  </h3>
+                  {unstagedItems.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                      disabled={batchBusy}
+                      onClick={() => stageAllMutation.mutate()}
+                    >
+                      {t('staging.stageAll')}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="r-scroll min-h-0 flex-1 overflow-auto px-1.5 py-1">
+                  {unstagedItems.length > 0 ? (
+                    <ul className="space-y-0.5">{unstagedItems.map(renderWorktreeRow)}</ul>
+                  ) : (
+                    <p className="px-1.5 py-1.5 text-xs text-muted-foreground">
+                      {t('changes.emptyUnstaged')}
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <section
+                aria-labelledby="worktree-group-staged"
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-surface-muted/40 px-2.5 py-1.5">
+                  <h3
+                    id="worktree-group-staged"
+                    className="flex min-w-0 items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                  >
+                    <span className="truncate">{t(groupLabelKeys.staged)}</span>
+                    <span className="shrink-0 font-mono tabular-nums">{stagedItems.length}</span>
+                  </h3>
+                  {stagedItems.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                      disabled={batchBusy}
+                      onClick={() => unstageAllMutation.mutate()}
+                    >
+                      {t('staging.unstageAll')}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="r-scroll min-h-0 flex-1 overflow-auto px-1.5 py-1">
+                  {stagedItems.length > 0 ? (
+                    <ul className="space-y-0.5">{stagedItems.map(renderWorktreeRow)}</ul>
+                  ) : (
+                    <p className="px-1.5 py-1.5 text-xs text-muted-foreground">
+                      {t('changes.emptyStaged')}
+                    </p>
+                  )}
+                </div>
+              </section>
+            </>
           ) : null}
         </div>
 

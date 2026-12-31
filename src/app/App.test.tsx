@@ -76,6 +76,15 @@ vi.mock('@/lib/bindings', () => ({
     repositoryGitConfig: vi.fn(),
     updateRepositoryGitConfig: vi.fn(),
     repositoryRemotes: vi.fn(),
+    repositoryWorktrees: vi.fn(),
+    addWorktree: vi.fn(),
+    removeWorktree: vi.fn(),
+    lockWorktree: vi.fn(),
+    unlockWorktree: vi.fn(),
+    pruneWorktrees: vi.fn(),
+    repositorySubmodules: vi.fn(),
+    updateSubmodules: vi.fn(),
+    openLinkedDirectoryExternal: vi.fn(),
     mergeRef: vi.fn(),
     rebaseOnto: vi.fn(),
     interactiveRebasePlan: vi.fn(),
@@ -138,6 +147,8 @@ const stashList = vi.mocked(commands.stashList);
 const searchRepository = vi.mocked(commands.searchRepository);
 const focusRepository = vi.mocked(commands.focusRepository);
 const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
+const repositoryWorktrees = vi.mocked(commands.repositoryWorktrees);
+const repositorySubmodules = vi.mocked(commands.repositorySubmodules);
 const loadSession = vi.mocked(commands.loadSession);
 const saveSession = vi.mocked(commands.saveSession);
 const loadAppSettings = vi.mocked(commands.loadAppSettings);
@@ -309,6 +320,8 @@ function installRepositoryMocks() {
   focusRepository.mockResolvedValue({ status: 'ok', data: null });
   stashList.mockResolvedValue({ status: 'ok', data: [] });
   repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
+  repositoryWorktrees.mockResolvedValue({ status: 'ok', data: [] });
+  repositorySubmodules.mockResolvedValue({ status: 'ok', data: [] });
   searchRepository.mockResolvedValue({
     status: 'ok',
     data: { results: [], nextOffset: null },

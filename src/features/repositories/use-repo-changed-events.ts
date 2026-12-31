@@ -4,12 +4,12 @@ import { useEffect } from 'react';
 import { events, type RepoChangeScope, type RepoChangedEvent } from '@/lib/bindings';
 
 const scopeQueryParts: Record<RepoChangeScope, readonly string[]> = {
-  status: ['status', 'worktree-diff', 'conflict'],
-  head: ['state', 'log', 'refs', 'reflog'],
-  refs: ['refs', 'remotes'],
+  status: ['status', 'worktree-diff', 'conflict', 'submodules'],
+  head: ['state', 'log', 'refs', 'reflog', 'worktrees', 'submodules'],
+  refs: ['refs', 'remotes', 'worktrees'],
   stash: ['stash'],
   operations: ['state', 'conflict'],
-  config: ['config', 'remotes'],
+  config: ['config', 'remotes', 'worktrees', 'submodules'],
 };
 
 /** Lists the repository query parts invalidated by a set of change scopes. */

@@ -4,6 +4,7 @@ mod mutations;
 mod repository;
 mod settings;
 mod sync;
+mod worktrees;
 
 pub use diff::*;
 pub use history::*;
@@ -11,6 +12,7 @@ pub use mutations::*;
 pub use repository::*;
 pub use settings::*;
 pub use sync::*;
+pub use worktrees::*;
 
 use std::path::PathBuf;
 use std::sync::Arc;

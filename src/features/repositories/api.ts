@@ -3,6 +3,7 @@ import { Channel } from '@tauri-apps/api/core';
 import {
   commands,
   type AddRemoteDto,
+  type AddWorktreeRequestDto_Deserialize,
   type CherryPickRequestDto_Deserialize,
   type CloneRepositoryDto_Deserialize,
   type CommitDiffDto_Serialize,
@@ -15,6 +16,7 @@ import {
   type CreateBranchDto_Deserialize,
   type CreateTagDto_Deserialize,
   type DiffSideDto,
+  type ExternalDirectoryTargetDto,
   type FetchRequestDto_Deserialize,
   type FileBlameDto_Serialize,
   type FileDiffDto_Serialize,
@@ -23,6 +25,7 @@ import {
   type InitRepositoryDto_Deserialize,
   type InteractiveRebasePlanDto,
   type InteractiveRebaseRequestDto,
+  type LockWorktreeRequestDto_Deserialize,
   type MergeRequestDto_Deserialize,
   type PatchRequestDto_Deserialize,
   type PullRequestDto_Deserialize,
@@ -32,6 +35,7 @@ import {
   type RecentRepositoryDto,
   type ReflogEntryDto_Serialize,
   type RemoteDto_Serialize,
+  type RemoveWorktreeRequestDto,
   type RenameBranchDto,
   type RenameRemoteDto,
   type RepositoryDto,
@@ -47,13 +51,16 @@ import {
   type SessionDto_Serialize,
   type SetRemoteUrlDto,
   type LogScopeDto,
+  type SubmoduleInfoDto_Serialize,
   type UpdateRepositoryGitConfigDto_Deserialize,
+  type UpdateSubmodulesRequestDto,
   type SetUpstreamDto_Deserialize,
   type StashEntryDto,
   type StashPushDto_Deserialize,
   type SyncProgressDto_Serialize,
   type SyncSummaryDto_Serialize,
   type WorktreeDiffDto_Serialize,
+  type WorktreeInfoDto_Serialize,
 } from '@/lib/bindings';
 import { BackendCommandError } from '@/lib/errors';
 
@@ -512,4 +519,65 @@ export function fetchFileBlame(
   revision: string | null = null,
 ): Promise<FileBlameDto_Serialize> {
   return unwrapCommand(commands.fileBlame(repoId, path, revision));
+}
+
+/** Lists main and linked worktrees for a repository. */
+export function fetchRepositoryWorktrees(repoId: string): Promise<WorktreeInfoDto_Serialize[]> {
+  return unwrapCommand(commands.repositoryWorktrees(repoId));
+}
+
+/** Creates a new linked worktree. */
+export function addWorktree(
+  repoId: string,
+  request: AddWorktreeRequestDto_Deserialize,
+): Promise<WorktreeInfoDto_Serialize> {
+  return unwrapCommand(commands.addWorktree(repoId, request));
+}
+
+/** Removes a linked worktree. */
+export async function removeWorktree(
+  repoId: string,
+  request: RemoveWorktreeRequestDto,
+): Promise<void> {
+  await unwrapCommand(commands.removeWorktree(repoId, request));
+}
+
+/** Locks a linked worktree with an optional reason. */
+export async function lockWorktree(
+  repoId: string,
+  request: LockWorktreeRequestDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.lockWorktree(repoId, request));
+}
+
+/** Unlocks a linked worktree. */
+export async function unlockWorktree(repoId: string, path: RawPathDto): Promise<void> {
+  await unwrapCommand(commands.unlockWorktree(repoId, path));
+}
+
+/** Prunes stale worktree administrative metadata. */
+export async function pruneWorktrees(repoId: string): Promise<void> {
+  await unwrapCommand(commands.pruneWorktrees(repoId));
+}
+
+/** Lists submodules declared in `.gitmodules`. */
+export function fetchRepositorySubmodules(repoId: string): Promise<SubmoduleInfoDto_Serialize[]> {
+  return unwrapCommand(commands.repositorySubmodules(repoId));
+}
+
+/** Initializes and/or updates submodules. */
+export function updateSubmodules(
+  repoId: string,
+  request: UpdateSubmodulesRequestDto,
+): Promise<SubmoduleInfoDto_Serialize[]> {
+  return unwrapCommand(commands.updateSubmodules(repoId, request));
+}
+
+/** Opens a verified linked worktree or initialized submodule in a terminal or file manager. */
+export async function openLinkedDirectoryExternal(
+  repoId: string,
+  path: RawPathDto,
+  target: ExternalDirectoryTargetDto,
+): Promise<void> {
+  await unwrapCommand(commands.openLinkedDirectoryExternal(repoId, path, target));
 }

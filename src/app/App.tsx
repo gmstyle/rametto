@@ -33,7 +33,7 @@ import { SettingsDialog } from '@/features/settings/SettingsDialog';
 import { ShortcutsDialog } from '@/features/settings/ShortcutsDialog';
 import { usePreferences } from '@/features/settings/use-preferences';
 import { COLOR_PALETTES } from '@/features/theme/use-theme';
-import type { RepositoryDto } from '@/lib/bindings';
+import type { RawPathDto, RepositoryDto } from '@/lib/bindings';
 import type { CommandMessageKey } from '@/lib/errors';
 
 import { AppHeader } from './AppHeader';
@@ -228,6 +228,15 @@ function AppShell() {
     void closeRepository(repoId).catch(() => undefined);
   };
 
+  const handleOpenPathInTab = (path: RawPathDto) => {
+    const existing = tabs.find((tab) => tab.root.display === path.display);
+    if (existing) {
+      activateTab(existing.repoId);
+      return;
+    }
+    opener.openPath(path);
+  };
+
   if (!bootReady) {
     return (
       <PreferencesProvider value={preferences}>
@@ -310,6 +319,7 @@ function AppShell() {
               repoSettingsOpen={repoSettingsOpen}
               onRepoSettingsOpenChange={setRepoSettingsOpen}
               onOpenShortcuts={() => setShortcutsOpen(true)}
+              onOpenPathInTab={handleOpenPathInTab}
               globalDialogOpen={anyGlobalDialogOpen}
             />
           ) : (

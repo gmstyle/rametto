@@ -197,6 +197,140 @@ impl GitRouter {
         cli.update_repository_git_config(repository, request)
     }
 
+    /// Lists the main and linked worktrees for a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::list_worktrees`].
+    pub fn list_worktrees(
+        &self,
+        repository: &Path,
+    ) -> Result<Vec<crate::WorktreeInfo>, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.list_worktrees(repository)
+    }
+
+    /// Creates a new linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::add_worktree`].
+    pub fn add_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::AddWorktreeRequest,
+    ) -> Result<crate::WorktreeInfo, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.add_worktree(repository, request)
+    }
+
+    /// Removes a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::remove_worktree`].
+    pub fn remove_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::RemoveWorktreeRequest,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.remove_worktree(repository, request)
+    }
+
+    /// Locks a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::lock_worktree`].
+    pub fn lock_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::LockWorktreeRequest,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.lock_worktree(repository, request)
+    }
+
+    /// Unlocks a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::unlock_worktree`].
+    pub fn unlock_worktree(&self, repository: &Path, path: &RawPath) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.unlock_worktree(repository, path)
+    }
+
+    /// Prunes stale worktree metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::prune_worktrees`].
+    pub fn prune_worktrees(&self, repository: &Path) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.prune_worktrees(repository)
+    }
+
+    /// Lists submodules declared in `.gitmodules`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::list_submodules`].
+    pub fn list_submodules(
+        &self,
+        repository: &Path,
+    ) -> Result<Vec<crate::SubmoduleInfo>, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.list_submodules(repository)
+    }
+
+    /// Initializes and/or updates submodules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::update_submodules`].
+    pub fn update_submodules(
+        &self,
+        repository: &Path,
+        request: &crate::UpdateSubmodulesRequest,
+    ) -> Result<Vec<crate::SubmoduleInfo>, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.update_submodules(repository, request)
+    }
+
     /// Clones a Git repository with live progress and cooperative cancellation.
     ///
     /// # Errors
@@ -987,6 +1121,100 @@ impl RepositoryService {
     ) -> Result<crate::RepositoryGitConfig, EngineError> {
         self.router
             .update_repository_git_config(repository, request)
+    }
+
+    /// Lists the main and linked worktrees for a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when worktrees cannot be listed.
+    pub fn list_worktrees(
+        &self,
+        repository: &Path,
+    ) -> Result<Vec<crate::WorktreeInfo>, EngineError> {
+        self.router.list_worktrees(repository)
+    }
+
+    /// Creates a new linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when adding the worktree fails.
+    pub fn add_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::AddWorktreeRequest,
+    ) -> Result<crate::WorktreeInfo, EngineError> {
+        self.router.add_worktree(repository, request)
+    }
+
+    /// Removes a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when removing the worktree fails.
+    pub fn remove_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::RemoveWorktreeRequest,
+    ) -> Result<(), EngineError> {
+        self.router.remove_worktree(repository, request)
+    }
+
+    /// Locks a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when locking the worktree fails.
+    pub fn lock_worktree(
+        &self,
+        repository: &Path,
+        request: &crate::LockWorktreeRequest,
+    ) -> Result<(), EngineError> {
+        self.router.lock_worktree(repository, request)
+    }
+
+    /// Unlocks a linked worktree.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when unlocking the worktree fails.
+    pub fn unlock_worktree(&self, repository: &Path, path: &RawPath) -> Result<(), EngineError> {
+        self.router.unlock_worktree(repository, path)
+    }
+
+    /// Prunes stale worktree metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when pruning fails.
+    pub fn prune_worktrees(&self, repository: &Path) -> Result<(), EngineError> {
+        self.router.prune_worktrees(repository)
+    }
+
+    /// Lists submodules declared in `.gitmodules`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when submodules cannot be listed.
+    pub fn list_submodules(
+        &self,
+        repository: &Path,
+    ) -> Result<Vec<crate::SubmoduleInfo>, EngineError> {
+        self.router.list_submodules(repository)
+    }
+
+    /// Initializes and/or updates submodules.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when updating submodules fails.
+    pub fn update_submodules(
+        &self,
+        repository: &Path,
+        request: &crate::UpdateSubmodulesRequest,
+    ) -> Result<Vec<crate::SubmoduleInfo>, EngineError> {
+        self.router.update_submodules(repository, request)
     }
 
     /// Clones a Git repository and opens the resulting working tree.

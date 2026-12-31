@@ -19,13 +19,17 @@ describe('repository change event invalidation', () => {
       'log',
       'refs',
       'reflog',
+      'worktrees',
+      'submodules',
     ]);
     expect(queryPartsForScopes(['status', 'refs', 'stash', 'config'])).toEqual([
       'status',
       'worktree-diff',
       'conflict',
+      'submodules',
       'refs',
       'remotes',
+      'worktrees',
       'stash',
       'config',
     ]);
@@ -52,6 +56,12 @@ describe('repository change event invalidation', () => {
       queryKey: ['repository', 'repo-1', 'reflog'],
     });
     expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['repository', 'repo-1', 'worktrees'],
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['repository', 'repo-1', 'submodules'],
+    });
+    expect(invalidate).toHaveBeenCalledWith({
       queryKey: ['repository', 'repo-1', 'status'],
     });
     expect(invalidate).toHaveBeenCalledWith({
@@ -60,6 +70,6 @@ describe('repository change event invalidation', () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ['repository', 'repo-1', 'conflict'],
     });
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(9);
   });
 });

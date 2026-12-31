@@ -18,6 +18,8 @@ import {
   fetchRepositoryRemotes,
   fetchRepositoryState,
   fetchRepositoryStatus,
+  fetchRepositorySubmodules,
+  fetchRepositoryWorktrees,
   fetchStashDiff,
   fetchStashes,
   fetchWorktreeDiff,
@@ -41,6 +43,8 @@ export const repositoryKeys = {
       ? (['repository', repoId, 'signature', oid] as const)
       : (['repository', repoId, 'signature'] as const),
   gitConfig: (repoId: string) => ['repository', repoId, 'git-config'] as const,
+  worktrees: (repoId: string) => ['repository', repoId, 'worktrees'] as const,
+  submodules: (repoId: string) => ['repository', repoId, 'submodules'] as const,
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
     ['repository', repoId, 'worktree-diff', side] as const,
   stashes: (repoId: string) => ['repository', repoId, 'stash'] as const,
@@ -248,5 +252,23 @@ export function useRepositoryGitConfig(repoId: string, enabled = true) {
     queryKey: repositoryKeys.gitConfig(repoId),
     queryFn: () => fetchRepositoryGitConfig(repoId),
     enabled,
+  });
+}
+
+/** Reads main and linked worktrees for a repository. */
+export function useRepositoryWorktrees(repoId: string | null) {
+  return useQuery({
+    queryKey: repositoryKeys.worktrees(repoId ?? ''),
+    queryFn: () => fetchRepositoryWorktrees(repoId ?? ''),
+    enabled: repoId !== null,
+  });
+}
+
+/** Reads submodules declared in `.gitmodules` for a repository. */
+export function useRepositorySubmodules(repoId: string | null) {
+  return useQuery({
+    queryKey: repositoryKeys.submodules(repoId ?? ''),
+    queryFn: () => fetchRepositorySubmodules(repoId ?? ''),
+    enabled: repoId !== null,
   });
 }

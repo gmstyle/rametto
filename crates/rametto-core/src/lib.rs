@@ -22,6 +22,7 @@ mod signing;
 mod status;
 mod sync;
 mod util;
+mod worktree;
 
 pub use diff::{
     CommitDiff, DEFAULT_MAX_DIFF_BYTES, DEFAULT_MAX_DIFF_LINES, DiffHunk, DiffLimits, DiffLine,
@@ -78,3 +79,9 @@ pub use sync::{
     validate_remote_name, validate_remote_url,
 };
 pub use util::{resolve_common_git_dir, sanitize_appimage_env, strip_appimage_paths};
+pub use worktree::{
+    AddWorktreeRequest, LockWorktreeRequest, RemoveWorktreeRequest, SubmoduleInfo,
+    SubmoduleStatusKind, UpdateSubmodulesRequest, WorktreeBranchMode, WorktreeInfo,
+    parse_dirty_submodule_paths, parse_submodule_status, parse_worktree_list_porcelain,
+    validate_lock_reason, validate_worktree_path,
+};

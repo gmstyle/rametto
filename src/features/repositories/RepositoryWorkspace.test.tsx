@@ -38,6 +38,15 @@ vi.mock('@/lib/bindings', () => ({
     openInEditor: vi.fn(),
     revealInFileManager: vi.fn(),
     repositoryRemotes: vi.fn(),
+    repositoryWorktrees: vi.fn(),
+    addWorktree: vi.fn(),
+    removeWorktree: vi.fn(),
+    lockWorktree: vi.fn(),
+    unlockWorktree: vi.fn(),
+    pruneWorktrees: vi.fn(),
+    repositorySubmodules: vi.fn(),
+    updateSubmodules: vi.fn(),
+    openLinkedDirectoryExternal: vi.fn(),
     fetchRemote: vi.fn(),
     pullBranch: vi.fn(),
     pushBranch: vi.fn(),
@@ -66,6 +75,8 @@ const worktreeDiff = vi.mocked(commands.worktreeDiff);
 const stashList = vi.mocked(commands.stashList);
 const stashDiff = vi.mocked(commands.stashDiff);
 const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
+const repositoryWorktrees = vi.mocked(commands.repositoryWorktrees);
+const repositorySubmodules = vi.mocked(commands.repositorySubmodules);
 const searchRepository = vi.mocked(commands.searchRepository);
 
 const repository = makeRepository('repo-1', 'demo');
@@ -127,6 +138,8 @@ describe('RepositoryWorkspace', () => {
       },
     });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryWorktrees.mockResolvedValue({ status: 'ok', data: [] });
+    repositorySubmodules.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
       data: { results: [], nextOffset: null },
@@ -302,6 +315,8 @@ describe('RepositoryWorkspace keyboard flows', () => {
       },
     });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryWorktrees.mockResolvedValue({ status: 'ok', data: [] });
+    repositorySubmodules.mockResolvedValue({ status: 'ok', data: [] });
     searchRepository.mockResolvedValue({
       status: 'ok',
       data: {

@@ -23,6 +23,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import type {
   MergeStrategyDto,
+  RawPathDto,
   RefKindDto,
   RepositoryRefDto_Serialize,
   StashEntryDto,
@@ -51,7 +52,9 @@ import {
   useRepositoryStatus,
 } from './queries';
 import { RemotesSection } from './RemotesSection';
+import { SubmodulesSection } from './SubmodulesSection';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
+import { WorktreesSection } from './WorktreesSection';
 
 interface RefsSidebarProps {
   /** Repository identifier. */
@@ -82,6 +85,14 @@ interface RefsSidebarProps {
   ) => Promise<unknown>;
   /** Optional callback to rebase HEAD onto a branch/ref. */
   onRebaseOnto?: (onto: string) => Promise<unknown>;
+  /** Repository root path used to suggest sibling worktree folders. */
+  repoRootPath?: string;
+  /** Opens a linked worktree or initialized submodule directory in a tab. */
+  onOpenPathInTab?: (path: RawPathDto) => void;
+  /** Optional controlled open state for the Add Worktree dialog. */
+  addWorktreeOpen?: boolean;
+  /** Optional callback updating the controlled Add Worktree dialog state. */
+  onAddWorktreeOpenChange?: (open: boolean) => void;
 }
 
 const groupOrder: readonly RefKindDto[] = ['localBranch', 'remoteBranch', 'tag', 'other'];
@@ -193,6 +204,10 @@ export function RefsSidebar({
   onRemotesChanged,
   onMergeRef,
   onRebaseOnto,
+  repoRootPath,
+  onOpenPathInTab,
+  addWorktreeOpen,
+  onAddWorktreeOpenChange,
 }: RefsSidebarProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -909,6 +924,16 @@ export function RefsSidebar({
           onFetchRemote={onFetchRemote}
           onRemotesChanged={onRemotesChanged}
         />
+
+        <WorktreesSection
+          repoId={repoId}
+          repoRootPath={repoRootPath}
+          onOpenPathInTab={onOpenPathInTab}
+          createDialogOpen={addWorktreeOpen}
+          onCreateDialogOpenChange={onAddWorktreeOpenChange}
+        />
+
+        <SubmodulesSection repoId={repoId} onOpenPathInTab={onOpenPathInTab} />
       </div>
 
       {actionErrorText && !hasOpenDialog ? (

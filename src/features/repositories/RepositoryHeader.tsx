@@ -1,7 +1,8 @@
-import { ExternalLink, History, Search, Settings, X } from 'lucide-react';
+import { ExternalLink, FolderGit2, History, Search, Settings, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import type { RepositoryDto } from '@/lib/bindings';
@@ -25,6 +26,8 @@ interface RepositoryHeaderProps {
   onOpenReflog?: () => void;
   /** Opens repository settings (identity & commit signing). */
   onOpenRepoSettings?: () => void;
+  /** Whether the currently active tab is a linked worktree rather than the main worktree. */
+  isLinkedWorktree?: boolean;
 }
 
 /** Single-row Fork-style repository action bar. */
@@ -35,6 +38,7 @@ export function RepositoryHeader({
   sync,
   onOpenReflog,
   onOpenRepoSettings,
+  isLinkedWorktree = false,
 }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
@@ -113,6 +117,12 @@ export function RepositoryHeader({
                 <span aria-hidden className="size-1.5 rounded-full bg-primary" />
                 {data.head.detached ? t('repository.detached') : data.head.branch}
               </span>
+              {isLinkedWorktree ? (
+                <Badge variant="muted" className="shrink-0 gap-1 px-1.5 py-0.5">
+                  <FolderGit2 aria-hidden className="size-3" />
+                  {t('worktrees.linkedBadge')}
+                </Badge>
+              ) : null}
               {data.head.unborn && !data.head.detached ? (
                 <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-muted-foreground">
                   {t('repository.unborn')}

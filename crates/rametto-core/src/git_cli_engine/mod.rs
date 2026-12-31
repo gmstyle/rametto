@@ -3,6 +3,7 @@ mod mutations;
 mod read;
 mod signing;
 mod sync;
+mod worktree;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};

@@ -2672,6 +2672,273 @@ impl From<UpdateRepositoryGitConfigDto> for rametto_core::UpdateRepositoryGitCon
     }
 }
 
+/// Summary of a single Git worktree sent across IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeInfoDto {
+    /// Filesystem path of the worktree root.
+    pub path: RawPathDto,
+    /// Folder basename used for compact display.
+    pub name: String,
+    /// Full 40-hex `HEAD` object id, when available.
+    pub head_oid: Option<String>,
+    /// Abbreviated `HEAD` object id, when available.
+    pub short_oid: Option<String>,
+    /// Checked-out local branch short name, if any.
+    pub branch: Option<String>,
+    /// Whether this is the primary (main) worktree.
+    pub is_main: bool,
+    /// Whether this matches the currently open repository tab.
+    pub is_current: bool,
+    /// Whether this worktree is bare.
+    pub is_bare: bool,
+    /// Whether `HEAD` is detached in this worktree.
+    pub is_detached: bool,
+    /// Whether this worktree is locked.
+    pub is_locked: bool,
+    /// Optional lock reason recorded by Git.
+    pub lock_reason: Option<String>,
+    /// Whether this worktree directory is missing or eligible for pruning.
+    pub is_prunable: bool,
+    /// Optional prune reason recorded by Git.
+    pub prune_reason: Option<String>,
+}
+
+impl From<rametto_core::WorktreeInfo> for WorktreeInfoDto {
+    fn from(info: rametto_core::WorktreeInfo) -> Self {
+        Self {
+            path: RawPathDto::from(&info.path),
+            name: info.name,
+            head_oid: info.head_oid,
+            short_oid: info.short_oid,
+            branch: info.branch,
+            is_main: info.is_main,
+            is_current: info.is_current,
+            is_bare: info.is_bare,
+            is_detached: info.is_detached,
+            is_locked: info.is_locked,
+            lock_reason: info.lock_reason,
+            is_prunable: info.is_prunable,
+            prune_reason: info.prune_reason,
+        }
+    }
+}
+
+/// Branch checkout mode when adding a new linked worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WorktreeBranchModeDto {
+    /// Check out an existing local branch.
+    Existing {
+        /// Existing local branch name.
+        branch: String,
+    },
+    /// Create a new local branch at `startPoint` (or `HEAD`).
+    NewBranch {
+        /// New local branch name.
+        branch: String,
+        /// Optional starting revision.
+        #[serde(rename = "startPoint")]
+        start_point: Option<String>,
+    },
+    /// Check out a detached `HEAD`.
+    Detached {
+        /// Optional target revision.
+        target: Option<String>,
+    },
+}
+
+impl From<WorktreeBranchModeDto> for rametto_core::WorktreeBranchMode {
+    fn from(mode: WorktreeBranchModeDto) -> Self {
+        match mode {
+            WorktreeBranchModeDto::Existing { branch } => Self::Existing { branch },
+            WorktreeBranchModeDto::NewBranch {
+                branch,
+                start_point,
+            } => Self::NewBranch {
+                branch,
+                start_point,
+            },
+            WorktreeBranchModeDto::Detached { target } => Self::Detached { target },
+        }
+    }
+}
+
+/// Request payload for adding a linked worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AddWorktreeRequestDto {
+    /// Destination directory path for the new worktree.
+    pub path: RawPathDto,
+    /// Branch/HEAD checkout mode.
+    pub mode: WorktreeBranchModeDto,
+}
+
+impl AddWorktreeRequestDto {
+    /// Converts the IPC payload into the core domain request.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when `path` cannot be base64-decoded.
+    pub fn into_core(self) -> Result<rametto_core::AddWorktreeRequest, CommandError> {
+        Ok(rametto_core::AddWorktreeRequest {
+            path: self.path.decode()?,
+            mode: self.mode.into(),
+        })
+    }
+}
+
+/// Request payload for removing a linked worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveWorktreeRequestDto {
+    /// Path of the linked worktree to remove.
+    pub path: RawPathDto,
+    /// Force removal even with uncommitted or untracked files.
+    pub force: bool,
+}
+
+impl RemoveWorktreeRequestDto {
+    /// Converts the IPC payload into the core domain request.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when `path` cannot be base64-decoded.
+    pub fn into_core(self) -> Result<rametto_core::RemoveWorktreeRequest, CommandError> {
+        Ok(rametto_core::RemoveWorktreeRequest {
+            path: self.path.decode()?,
+            force: self.force,
+        })
+    }
+}
+
+/// Request payload for locking a linked worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LockWorktreeRequestDto {
+    /// Path of the linked worktree to lock.
+    pub path: RawPathDto,
+    /// Optional lock reason.
+    pub reason: Option<String>,
+}
+
+impl LockWorktreeRequestDto {
+    /// Converts the IPC payload into the core domain request.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when `path` cannot be base64-decoded.
+    pub fn into_core(self) -> Result<rametto_core::LockWorktreeRequest, CommandError> {
+        Ok(rametto_core::LockWorktreeRequest {
+            path: self.path.decode()?,
+            reason: self.reason,
+        })
+    }
+}
+
+/// Synchronization status of a Git submodule sent across IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmoduleStatusKindDto {
+    /// Aligned with the commit recorded by the superproject.
+    Clean,
+    /// Not yet initialized.
+    Uninitialized,
+    /// Checked out at a different commit than recorded by the superproject.
+    Modified,
+    /// In a merge conflict state.
+    Conflicted,
+}
+
+impl From<rametto_core::SubmoduleStatusKind> for SubmoduleStatusKindDto {
+    fn from(kind: rametto_core::SubmoduleStatusKind) -> Self {
+        match kind {
+            rametto_core::SubmoduleStatusKind::Clean => Self::Clean,
+            rametto_core::SubmoduleStatusKind::Uninitialized => Self::Uninitialized,
+            rametto_core::SubmoduleStatusKind::Modified => Self::Modified,
+            rametto_core::SubmoduleStatusKind::Conflicted => Self::Conflicted,
+        }
+    }
+}
+
+/// Summary of a single Git submodule sent across IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleInfoDto {
+    /// Display name (relative path).
+    pub name: String,
+    /// Repository-relative submodule path.
+    pub path: RawPathDto,
+    /// Absolute filesystem path to the submodule directory.
+    pub absolute_path: RawPathDto,
+    /// Full 40-hex commit object id.
+    pub oid: String,
+    /// Abbreviated commit object id.
+    pub short_oid: String,
+    /// Optional tag/branch description reported by Git.
+    pub describe: Option<String>,
+    /// Synchronization status.
+    pub status: SubmoduleStatusKindDto,
+    /// Whether the initialized submodule has uncommitted working-tree changes.
+    pub is_dirty: bool,
+}
+
+impl From<rametto_core::SubmoduleInfo> for SubmoduleInfoDto {
+    fn from(info: rametto_core::SubmoduleInfo) -> Self {
+        Self {
+            name: info.name,
+            path: RawPathDto::from(&info.path),
+            absolute_path: RawPathDto::from(&info.absolute_path),
+            oid: info.oid,
+            short_oid: info.short_oid,
+            describe: info.describe,
+            status: info.status.into(),
+            is_dirty: info.is_dirty,
+        }
+    }
+}
+
+/// Request payload for initializing and/or updating submodules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSubmodulesRequestDto {
+    /// Repository-relative submodule paths (empty updates all submodules).
+    pub paths: Vec<RawPathDto>,
+    /// Pass `--init` to initialize uninitialized submodules.
+    pub init: bool,
+    /// Pass `--recursive` to update nested submodules.
+    pub recursive: bool,
+}
+
+impl UpdateSubmodulesRequestDto {
+    /// Converts the IPC payload into the core domain request.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when any path cannot be base64-decoded.
+    pub fn into_core(self) -> Result<rametto_core::UpdateSubmodulesRequest, CommandError> {
+        let mut paths = Vec::with_capacity(self.paths.len());
+        for path in self.paths {
+            paths.push(path.decode()?);
+        }
+        Ok(rametto_core::UpdateSubmodulesRequest {
+            paths,
+            init: self.init,
+            recursive: self.recursive,
+        })
+    }
+}
+
+/// External desktop target for opening a linked worktree or submodule directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExternalDirectoryTargetDto {
+    /// Launch a terminal emulator inside the directory.
+    Terminal,
+    /// Reveal the directory in the system file manager.
+    FileManager,
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {

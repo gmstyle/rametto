@@ -9,16 +9,30 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
 import { Textarea } from '@/components/ui/textarea';
-import type { RepositoryDto, ResetModeDto } from '@/lib/bindings';
+import type { RawPathDto, RepositoryDto, ResetModeDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
-import { createBranch, createTag, openInEditor, openInTerminal, revealInFileManager } from './api';
+import {
+  createBranch,
+  createTag,
+  openInEditor,
+  openInTerminal,
+  revealInFileManager,
+  updateSubmodules,
+} from './api';
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
 import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
 import { InteractiveRebaseDialog } from './InteractiveRebaseDialog';
 import { OperationBanner } from './OperationBanner';
-import { useRepositoryLog, useRepositoryState, useRepositoryStatus } from './queries';
+import {
+  repositoryKeys,
+  useRepositoryLog,
+  useRepositoryState,
+  useRepositoryStatus,
+  useRepositorySubmodules,
+  useRepositoryWorktrees,
+} from './queries';
 import { ReflogDialog } from './ReflogDialog';
 import { RefsSidebar } from './RefsSidebar';
 import { RepositoryHeader } from './RepositoryHeader';
@@ -57,6 +71,8 @@ interface RepositoryWorkspaceProps {
   onRepoSettingsOpenChange?: (open: boolean) => void;
   /** Optional callback to open the global keyboard shortcuts dialog. */
   onOpenShortcuts?: () => void;
+  /** Opens a linked worktree or initialized submodule directory in a tab. */
+  onOpenPathInTab?: (path: RawPathDto) => void;
   /** Whether a shell-level modal dialog is currently open. */
   globalDialogOpen?: boolean;
 }
@@ -73,6 +89,7 @@ export function RepositoryWorkspace({
   repoSettingsOpen: controlledRepoSettingsOpen,
   onRepoSettingsOpenChange,
   onOpenShortcuts,
+  onOpenPathInTab,
   globalDialogOpen = false,
 }: RepositoryWorkspaceProps) {
   const { t } = useTranslation();
@@ -111,6 +128,7 @@ export function RepositoryWorkspace({
   };
   const [fileInspector, setFileInspector] = useState<FileInspectorTarget | null>(null);
   const [rebaseBaseOid, setRebaseBaseOid] = useState<string | null>(null);
+  const [addWorktreeOpen, setAddWorktreeOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
   const [branchAtOid, setBranchAtOid] = useState<{ oid: string; name: string } | null>(null);
   const [tagAtOid, setTagAtOid] = useState<{ oid: string; name: string; message: string } | null>(
@@ -130,6 +148,20 @@ export function RepositoryWorkspace({
   const stateQuery = useRepositoryState(repository.repoId);
   const statusQuery = useRepositoryStatus(repository.repoId);
   const logQuery = useRepositoryLog(repository.repoId);
+  const worktreesQuery = useRepositoryWorktrees(repository.repoId);
+  const submodulesQuery = useRepositorySubmodules(repository.repoId);
+  const isLinkedWorktree = (worktreesQuery.data ?? []).some(
+    (entry) => entry.isCurrent && !entry.isMain,
+  );
+  const hasSubmodules = (submodulesQuery.data?.length ?? 0) > 0;
+  const updateAllSubmodulesMutation = useMutation({
+    mutationFn: () =>
+      updateSubmodules(repository.repoId, { paths: [], init: true, recursive: true }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(repositoryKeys.submodules(repository.repoId), updated);
+      invalidateRepositoryScopesFor(queryClient, repository.repoId, ['status']);
+    },
+  });
   const sync = useSyncOperations(repository.repoId);
   const headOid = stateQuery.data?.head.oid ?? null;
   const history = useHistoryOperations(
@@ -191,6 +223,7 @@ export function RepositoryWorkspace({
         !globalDialogOpen &&
         !fileInspector &&
         !rebaseBaseOid &&
+        !addWorktreeOpen &&
         !repoSettingsOpen &&
         !paletteOpen &&
         !reflogOpen &&
@@ -208,6 +241,7 @@ export function RepositoryWorkspace({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    addWorktreeOpen,
     branchAtOid,
     fileInspector,
     globalDialogOpen,
@@ -280,6 +314,7 @@ export function RepositoryWorkspace({
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}
+        isLinkedWorktree={isLinkedWorktree}
         sync={sync}
       />
       <OperationBanner
@@ -321,6 +356,10 @@ export function RepositoryWorkspace({
                 history.runMerge({ target, strategy, message })
               }
               onRebaseOnto={(onto) => history.runRebase({ onto })}
+              repoRootPath={repository.root.display}
+              onOpenPathInTab={onOpenPathInTab}
+              addWorktreeOpen={addWorktreeOpen}
+              onAddWorktreeOpenChange={setAddWorktreeOpen}
             />
           </ErrorBoundary>
         </div>
@@ -489,6 +528,8 @@ export function RepositoryWorkspace({
         onShowShortcuts={() => setShortcutsOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}
+        onAddWorktree={() => setAddWorktreeOpen(true)}
+        onUpdateSubmodules={hasSubmodules ? () => updateAllSubmodulesMutation.mutate() : undefined}
         onOpenInTerminal={() => void openInTerminal(repository.repoId).catch(() => undefined)}
         onOpenInEditor={() => void openInEditor(repository.repoId).catch(() => undefined)}
         onRevealInFileManager={() =>

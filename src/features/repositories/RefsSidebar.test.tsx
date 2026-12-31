@@ -31,6 +31,15 @@ vi.mock('@/lib/bindings', () => ({
     renameRemote: vi.fn(),
     removeRemote: vi.fn(),
     setRemoteUrl: vi.fn(),
+    repositoryWorktrees: vi.fn(),
+    addWorktree: vi.fn(),
+    removeWorktree: vi.fn(),
+    lockWorktree: vi.fn(),
+    unlockWorktree: vi.fn(),
+    pruneWorktrees: vi.fn(),
+    repositorySubmodules: vi.fn(),
+    updateSubmodules: vi.fn(),
+    openLinkedDirectoryExternal: vi.fn(),
   },
 }));
 
@@ -41,6 +50,8 @@ const stashList = vi.mocked(commands.stashList);
 const stageAll = vi.mocked(commands.stageAll);
 const unstageAll = vi.mocked(commands.unstageAll);
 const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
+const repositoryWorktrees = vi.mocked(commands.repositoryWorktrees);
+const repositorySubmodules = vi.mocked(commands.repositorySubmodules);
 const createBranch = vi.mocked(commands.createBranch);
 const renameBranch = vi.mocked(commands.renameBranch);
 const deleteBranch = vi.mocked(commands.deleteBranch);
@@ -94,6 +105,8 @@ describe('RefsSidebar', () => {
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryWorktrees.mockResolvedValue({ status: 'ok', data: [] });
+    repositorySubmodules.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
     deleteBranch.mockResolvedValue({ status: 'ok', data: null });
@@ -255,6 +268,8 @@ describe('RefsSidebar local write flows', () => {
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
     repositoryRemotes.mockResolvedValue({ status: 'ok', data: [] });
+    repositoryWorktrees.mockResolvedValue({ status: 'ok', data: [] });
+    repositorySubmodules.mockResolvedValue({ status: 'ok', data: [] });
     createBranch.mockResolvedValue({ status: 'ok', data: null });
     renameBranch.mockResolvedValue({ status: 'ok', data: null });
     deleteBranch.mockResolvedValue({ status: 'ok', data: null });
