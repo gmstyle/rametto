@@ -985,7 +985,7 @@ export function WorkingTreeChanges({
               {t('stashes.pushShort')}
             </Button>
           </div>
-          <StatusSummary repoId={repoId} compact />
+          {items.length === 0 ? <StatusSummary repoId={repoId} compact /> : null}
         </div>
 
         {selectedItems.length > 1 ? (

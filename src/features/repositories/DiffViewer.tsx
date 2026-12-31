@@ -1,10 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { History, Users, WrapText } from 'lucide-react';
+import { Check, History, MoreHorizontal, Users, WrapText } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import type {
   DiffHunkDto_Serialize,
   DiffLineDto_Serialize,
@@ -367,9 +368,75 @@ export default function DiffViewer({
       ? rowVirtualizer.getTotalSize() - (virtualRows[virtualRows.length - 1]?.end ?? 0)
       : 0;
 
+  const diffMenuItems: MenuEntry[] = [
+    {
+      kind: 'item',
+      key: 'unified',
+      label: t('diff.unified'),
+      icon:
+        layout === 'unified' ? (
+          <Check aria-hidden className="size-3.5 text-primary" />
+        ) : (
+          <span aria-hidden className="inline-block size-3.5" />
+        ),
+      onSelect: () => setLayout('unified'),
+    },
+    {
+      kind: 'item',
+      key: 'side-by-side',
+      label: t('diff.sideBySide'),
+      icon:
+        layout === 'sideBySide' ? (
+          <Check aria-hidden className="size-3.5 text-primary" />
+        ) : (
+          <span aria-hidden className="inline-block size-3.5" />
+        ),
+      onSelect: () => setLayout('sideBySide'),
+    },
+    { kind: 'separator', key: 'sep-wrap' },
+    {
+      kind: 'item',
+      key: 'wrap',
+      label: t('diff.wrap'),
+      icon: wrapLines ? (
+        <Check aria-hidden className="size-3.5 text-primary" />
+      ) : (
+        <WrapText aria-hidden className="size-3.5 text-muted-foreground" />
+      ),
+      onSelect: () => setWrapLines((value) => !value),
+    },
+    ...(onOpenFileHistory || onOpenFileBlame
+      ? [
+          { kind: 'separator' as const, key: 'sep-inspect' },
+          ...(onOpenFileHistory
+            ? [
+                {
+                  kind: 'item' as const,
+                  key: 'file-history',
+                  label: t('fileInspector.historyMenu'),
+                  icon: <History aria-hidden className="size-3.5" />,
+                  onSelect: onOpenFileHistory,
+                },
+              ]
+            : []),
+          ...(onOpenFileBlame
+            ? [
+                {
+                  kind: 'item' as const,
+                  key: 'file-blame',
+                  label: t('fileInspector.blameMenu'),
+                  icon: <Users aria-hidden className="size-3.5" />,
+                  onSelect: onOpenFileBlame,
+                },
+              ]
+            : []),
+        ]
+      : []),
+  ];
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Badge className={statusBadgeClass(file.status)}>{t(statusLabelKeys[file.status])}</Badge>
           <code className="truncate font-mono text-xs text-foreground">{file.path.display}</code>
@@ -379,65 +446,21 @@ export default function DiffViewer({
             </span>
           ) : null}
         </div>
-        <div
-          role="group"
-          aria-label={t('diff.layoutLabel')}
-          className="flex shrink-0 items-center gap-1"
-        >
-          <Button
-            type="button"
-            size="sm"
-            variant={layout === 'unified' ? 'default' : 'outline'}
-            aria-pressed={layout === 'unified'}
-            onClick={() => setLayout('unified')}
-          >
-            {t('diff.unified')}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={layout === 'sideBySide' ? 'default' : 'outline'}
-            aria-pressed={layout === 'sideBySide'}
-            onClick={() => setLayout('sideBySide')}
-          >
-            {t('diff.sideBySide')}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={wrapLines ? 'default' : 'outline'}
-            aria-pressed={wrapLines}
-            onClick={() => setWrapLines((value) => !value)}
-            title={t('diff.wrap')}
-          >
-            <WrapText aria-hidden className="size-3.5" />
-            <span className="hidden sm:inline">{t('diff.wrap')}</span>
-          </Button>
-          {onOpenFileHistory ? (
+        <ActionMenu
+          trigger={
             <Button
               type="button"
-              size="sm"
               variant="outline"
-              onClick={onOpenFileHistory}
-              title={t('fileInspector.historyMenu')}
+              size="icon"
+              className="size-7 shrink-0"
+              aria-label={t('diff.layoutLabel')}
+              title={t('diff.layoutLabel')}
             >
-              <History aria-hidden className="size-3.5" />
-              <span className="hidden md:inline">{t('fileInspector.historyShort')}</span>
+              <MoreHorizontal aria-hidden className="size-3.5" />
             </Button>
-          ) : null}
-          {onOpenFileBlame ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onOpenFileBlame}
-              title={t('fileInspector.blameMenu')}
-            >
-              <Users aria-hidden className="size-3.5" />
-              <span className="hidden md:inline">{t('fileInspector.blameShort')}</span>
-            </Button>
-          ) : null}
-        </div>
+          }
+          items={diffMenuItems}
+        />
       </div>
 
       {file.encodingLossy ? (

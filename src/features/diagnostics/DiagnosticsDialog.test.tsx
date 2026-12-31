@@ -17,6 +17,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 vi.mock('@/lib/bindings', () => ({
   commands: {
+    engineStatus: vi.fn(),
     diagnosticsSummary: vi.fn(),
     exportDiagnosticsReport: vi.fn(),
     clearDiagnosticsLog: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/lib/bindings', () => ({
   },
 }));
 
+const engineStatus = vi.mocked(commands.engineStatus);
 const diagnosticsSummary = vi.mocked(commands.diagnosticsSummary);
 const exportDiagnosticsReport = vi.mocked(commands.exportDiagnosticsReport);
 const clearDiagnosticsLog = vi.mocked(commands.clearDiagnosticsLog);
@@ -33,6 +35,15 @@ describe('DiagnosticsDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dialogMocks.save.mockResolvedValue('/tmp/rametto-diagnostics.txt');
+    engineStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        engines: [
+          { backend: 'git2', available: true, version: '1.9.2' },
+          { backend: 'gitCli', available: true, version: '2.98.0' },
+        ],
+      },
+    });
     diagnosticsSummary.mockResolvedValue({
       status: 'ok',
       data: {
@@ -86,6 +97,10 @@ describe('DiagnosticsDialog', () => {
     expect(screen.getByText('linux/x86_64')).toBeInTheDocument();
     expect(screen.getByText('previous panic summary')).toBeInTheDocument();
     expect(screen.getByText('Rametto 0.1.0 started')).toBeInTheDocument();
+    expect(await screen.findByText('libgit2')).toBeInTheDocument();
+    expect(screen.getByText('1.9.2')).toBeInTheDocument();
+    expect(screen.getByText('Git CLI')).toBeInTheDocument();
+    expect(screen.getByText('2.98.0')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Check for updates' }));
     expect(

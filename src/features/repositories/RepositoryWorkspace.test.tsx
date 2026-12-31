@@ -146,9 +146,8 @@ describe('RepositoryWorkspace', () => {
     });
   });
 
-  it('shows repository state, three panes, clean working tree and close action', async () => {
+  it('shows repository state, three panes and clean working tree', async () => {
     const user = userEvent.setup();
-    const onClose = vi.fn();
     repositoryState.mockResolvedValue({
       status: 'ok',
       data: {
@@ -164,7 +163,7 @@ describe('RepositoryWorkspace', () => {
       },
     });
 
-    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={onClose} />);
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
 
     const head = screen.getByLabelText('Repository HEAD');
     expect(await within(head).findByText('Detached HEAD')).toBeInTheDocument();
@@ -184,9 +183,7 @@ describe('RepositoryWorkspace', () => {
 
     expect(await screen.findByText('Working tree clean')).toBeInTheDocument();
     expect(screen.getAllByText('No changes in the working tree.').length).toBeGreaterThan(0);
-
-    await user.click(screen.getByRole('button', { name: 'Close repository' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Close repository' })).not.toBeInTheDocument();
   });
 
   it('loads more commit pages and localizes status errors', async () => {
@@ -215,7 +212,7 @@ describe('RepositoryWorkspace', () => {
         },
       });
 
-    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
 
     const graph = await screen.findByRole('region', { name: 'Commits' });
     expect(await within(graph).findByText('Main commit')).toBeInTheDocument();
@@ -260,7 +257,7 @@ describe('RepositoryWorkspace', () => {
       }),
     );
 
-    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(
@@ -335,7 +332,7 @@ describe('RepositoryWorkspace keyboard flows', () => {
 
   it('opens the command palette with Ctrl+K, navigates search results and opens shortcuts', async () => {
     const user = userEvent.setup();
-    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(
@@ -380,7 +377,7 @@ describe('RepositoryWorkspace keyboard flows', () => {
         files: [],
       },
     });
-    renderWithQueryClient(<RepositoryWorkspace repository={repository} onClose={vi.fn()} />);
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
 
     const refs = screen.getByRole('complementary', { name: 'References' });
     await user.click(await within(refs).findByRole('button', { name: 'WIP stash preview' }));

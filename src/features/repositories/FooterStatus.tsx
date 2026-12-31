@@ -1,62 +1,48 @@
+import { Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { RepositoryDto } from '@/lib/bindings';
 
-import { useRepositoryState } from './queries';
-
 interface FooterStatusProps {
-  /** Active repository, when one is open. */
-  repository: RepositoryDto | null;
+  /** Active repository displayed in the minimal footer. */
+  repository: RepositoryDto;
 }
 
-/** Status bar summary of the active repository path and branch/operation. */
+/** Minimal footer display showing the active repository path (click to copy). */
 export function FooterStatus({ repository }: FooterStatusProps) {
   const { t } = useTranslation();
-  const stateQuery = useRepositoryState(repository?.repoId ?? null);
+  const [copied, setCopied] = useState(false);
 
-  if (!repository) {
-    return <div className="min-w-0 flex-1" />;
-  }
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
 
-  const state = stateQuery.data;
-  const branch = state
-    ? state.head.detached
-      ? t('repository.detached')
-      : (state.head.branch ?? '')
-    : null;
+  const handleCopy = () => {
+    void navigator.clipboard?.writeText(repository.root.display);
+    setCopied(true);
+  };
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-      <span className="truncate font-mono" title={repository.root.display}>
-        {repository.root.display}
-      </span>
-      {branch ? (
-        <>
-          <span aria-hidden>·</span>
-          <span className="truncate font-medium text-foreground">{branch}</span>
-        </>
-      ) : null}
-      {state?.tracking && (state.tracking.ahead > 0 || state.tracking.behind > 0) ? (
-        <span
-          aria-label={t('repository.trackingLabel', {
-            upstream: state.tracking.upstream,
-            ahead: state.tracking.ahead,
-            behind: state.tracking.behind,
-          })}
-          className="inline-flex shrink-0 items-center gap-1 tabular-nums"
-        >
-          {state.tracking.ahead > 0 ? <span>↑{state.tracking.ahead}</span> : null}
-          {state.tracking.behind > 0 ? <span>↓{state.tracking.behind}</span> : null}
-        </span>
-      ) : null}
-      {state?.operation ? (
-        <>
-          <span aria-hidden>·</span>
-          <span className="truncate text-warning">
-            {t(`repository.operations.${state.operation}`)}
+    <div className="flex min-w-0 flex-1 items-center gap-2 text-[0.6875rem] text-muted-foreground">
+      <button
+        type="button"
+        onClick={handleCopy}
+        title={t('external.copyRepoPath')}
+        className="inline-flex min-w-0 items-center gap-1.5 truncate rounded px-1 py-0.5 font-mono transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
+      >
+        <span className="truncate">{repository.root.display}</span>
+        {copied ? (
+          <span className="inline-flex shrink-0 items-center gap-1 font-sans text-success">
+            <Check aria-hidden className="size-3" />
+            {t('changes.pathCopied')}
           </span>
-        </>
-      ) : null}
+        ) : null}
+      </button>
     </div>
   );
 }

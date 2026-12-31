@@ -1,4 +1,4 @@
-import { ExternalLink, FolderGit2, History, Search, Settings, X } from 'lucide-react';
+import { ExternalLink, FolderGit2, History, Search, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,8 +16,6 @@ import type { SyncOperationsController } from './use-sync-operations';
 interface RepositoryHeaderProps {
   /** Opened repository identity. */
   repository: RepositoryDto;
-  /** Closes the current repository view. */
-  onClose: () => void;
   /** Opens the workspace command palette. */
   onOpenPalette?: () => void;
   /** Optional sync job controller for Fetch/Pull/Push toolbar. */
@@ -33,7 +31,6 @@ interface RepositoryHeaderProps {
 /** Single-row Fork-style repository action bar. */
 export function RepositoryHeader({
   repository,
-  onClose,
   onOpenPalette,
   sync,
   onOpenReflog,
@@ -206,7 +203,7 @@ export function RepositoryHeader({
               title={t('repoSettings.menuItem')}
               onClick={onOpenRepoSettings}
             >
-              <Settings aria-hidden className="size-3.5" />
+              <SlidersHorizontal aria-hidden className="size-3.5" />
             </Button>
           ) : null}
           {onOpenPalette ? (
@@ -221,20 +218,10 @@ export function RepositoryHeader({
               <Search aria-hidden className="size-3.5" />
               <span className="hidden md:inline">{t('palette.open')}</span>
               <kbd className="hidden rounded border border-border bg-surface-muted px-1 font-mono text-[0.6875rem] lg:inline">
-                ⌘K
+                Ctrl+K
               </kbd>
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label={t('repository.close')}
-            onClick={onClose}
-          >
-            <X aria-hidden className="size-3.5" />
-          </Button>
         </div>
       </div>
 

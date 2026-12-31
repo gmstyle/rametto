@@ -414,7 +414,7 @@ export default function CommitGraph({
               placeholder={t('workspace.filterPlaceholder')}
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
-              className="h-6 w-44 pl-7 text-xs"
+              className={cn('h-6 pl-7 text-xs', layout === 'right' ? 'w-36' : 'w-44')}
             />
           </div>
           {onLayoutChange ? (

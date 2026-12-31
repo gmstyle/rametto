@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { FolderOpen, Moon, Sun } from 'lucide-react';
+import { CircleHelp, FolderOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,7 +8,6 @@ import { StartupSplash } from '@/components/StartupSplash';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { DiagnosticsDialog } from '@/features/diagnostics/DiagnosticsDialog';
-import { EngineStatus } from '@/features/engine-status/EngineStatus';
 import { CloneRepositoryDialog } from '@/features/repositories/CloneRepositoryDialog';
 import { FooterStatus } from '@/features/repositories/FooterStatus';
 import { InitRepositoryDialog } from '@/features/repositories/InitRepositoryDialog';
@@ -32,7 +31,6 @@ import { PreferencesProvider } from '@/features/settings/preferences';
 import { SettingsDialog } from '@/features/settings/SettingsDialog';
 import { ShortcutsDialog } from '@/features/settings/ShortcutsDialog';
 import { usePreferences } from '@/features/settings/use-preferences';
-import { COLOR_PALETTES } from '@/features/theme/use-theme';
 import type { RawPathDto, RepositoryDto } from '@/lib/bindings';
 import type { CommandMessageKey } from '@/lib/errors';
 
@@ -68,9 +66,6 @@ function AppShell() {
   const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
   const opener = useOpenRepository({ onOpened: openTab });
   const isDraggingOver = useDragDropOpen((path) => opener.openPath(rawPathFromString(path)));
-  const isDark = preferences.resolvedTheme === 'dark';
-  const themeActionLabel = isDark ? t('theme.switchToLight') : t('theme.switchToDark');
-  const activePalette = preferences.preferences.palette ?? 'cobalt';
   const pickerOpenErrorKey: CommandMessageKey | null = opener.dialogError
     ? 'picker.openFailed'
     : (opener.errorKey ?? null);
@@ -310,7 +305,6 @@ function AppShell() {
             <RepositoryWorkspace
               key={activeRepository.repoId}
               repository={activeRepository}
-              onClose={() => handleCloseTab(activeRepository.repoId)}
               onOpenRepository={() => void opener.pickAndOpen(t('picker.dialogTitle'))}
               onCloneRepository={() => setCloneOpen(true)}
               onInitRepository={() => setInitOpen(true)}
@@ -344,54 +338,23 @@ function AppShell() {
           ) : null}
         </main>
 
-        <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-surface px-3 text-xs">
-          <FooterStatus repository={activeRepository} />
-          <div
-            className="hidden items-center gap-1 sm:flex"
-            role="group"
-            aria-label={t('settings.palette')}
-          >
-            {COLOR_PALETTES.map((palette) => {
-              const selected = activePalette === palette.id;
-              return (
-                <button
-                  key={palette.id}
-                  type="button"
-                  aria-label={t(`settings.palettes.${palette.id}`)}
-                  aria-pressed={selected}
-                  title={t(`settings.palettes.${palette.id}`)}
-                  onClick={() => preferences.setPalette(palette.id)}
-                  className={`grid size-4 place-items-center rounded-full border transition-transform hover:scale-110 ${
-                    selected ? 'border-primary ring-1 ring-primary/40' : 'border-border'
-                  }`}
-                >
-                  <span
-                    aria-hidden
-                    className="size-2.5 rounded-full"
-                    style={{ backgroundColor: palette.swatch }}
-                  />
-                </button>
-              );
-            })}
-          </div>
-          <Tooltip content={themeActionLabel}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-5 shrink-0"
-              aria-label={themeActionLabel}
-              onClick={preferences.toggleTheme}
-            >
-              {isDark ? (
-                <Sun aria-hidden className="size-3.5" />
-              ) : (
-                <Moon aria-hidden className="size-3.5" />
-              )}
-            </Button>
-          </Tooltip>
-          <EngineStatus />
-        </footer>
+        {activeRepository ? (
+          <footer className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-border bg-surface px-3 text-[0.6875rem]">
+            <FooterStatus repository={activeRepository} />
+            <Tooltip content={t('shortcuts.title')} side="top">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-5 shrink-0 text-muted-foreground hover:text-foreground"
+                aria-label={t('shortcuts.title')}
+                onClick={() => setShortcutsOpen(true)}
+              >
+                <CircleHelp aria-hidden className="size-3.5" />
+              </Button>
+            </Tooltip>
+          </footer>
+        ) : null}
       </div>
     </PreferencesProvider>
   );

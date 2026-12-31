@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import type { DiagnosticsSummaryDto, UpdateStatusDto } from '@/lib/bindings';
 
+import { EngineStatus } from '@/features/engine-status/EngineStatus';
 import { usePreferencesContext } from '../settings/preferences-context';
 import {
   clearDiagnosticsLog,
@@ -217,6 +218,10 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
         <div className="flex items-center gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-2 text-foreground">
           <ShieldCheck aria-hidden className="size-4 shrink-0 text-success" />
           <span>{t('diagnostics.zeroTelemetry')}</span>
+        </div>
+
+        <div className="rounded-md border border-border bg-background p-2.5">
+          <EngineStatus />
         </div>
 
         {loading ? (

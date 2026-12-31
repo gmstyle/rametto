@@ -46,14 +46,9 @@ describe('DiffViewer', () => {
     const contextRow = within(unified).getByText('unchanged').closest('tr');
     expect(contextRow).toHaveTextContent('4');
 
-    expect(screen.getByRole('button', { name: 'Unified' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Side by side' }));
 
-    await user.click(screen.getByRole('button', { name: 'Side by side' }));
-
-    expect(screen.getByRole('button', { name: 'Side by side' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
     const sideBySide = screen.getByRole('table', { name: 'Side-by-side diff' });
     expect(within(sideBySide).getByText('Old')).toBeInTheDocument();
     expect(within(sideBySide).getByText('New')).toBeInTheDocument();
@@ -158,7 +153,8 @@ describe('DiffViewer', () => {
     });
 
     render(<DiffViewer file={file} />);
-    await user.click(screen.getByRole('button', { name: 'Side by side' }));
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Side by side' }));
 
     const table = screen.getByRole('table', { name: 'Side-by-side diff' });
     expect(within(table).getByText('old a')).toBeInTheDocument();
@@ -204,20 +200,44 @@ describe('DiffViewer', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Side by side' }));
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Side by side' }));
     const table = screen.getByRole('table', { name: 'Side-by-side diff' });
     expect(table.querySelector('colgroup')).not.toBeNull();
     expect(table.className).toContain('w-max');
     expect(table.className).not.toContain('table-fixed');
 
-    const wrapButton = screen.getByRole('button', { name: 'Wrap' });
-    expect(wrapButton).toHaveAttribute('aria-pressed', 'false');
-    await user.click(wrapButton);
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Wrap' }));
 
-    expect(wrapButton).toHaveAttribute('aria-pressed', 'true');
     expect(table.className).toContain('table-fixed');
     expect(within(table).getAllByText('const veryLongLine = "abcdef".repeat(20);')[0]).toHaveClass(
       'whitespace-pre-wrap',
     );
+  });
+
+  it('exposes file history and blame actions in the diff menu when provided', async () => {
+    const user = userEvent.setup();
+    const onOpenFileHistory = vi.fn();
+    const onOpenFileBlame = vi.fn();
+    render(
+      <DiffViewer
+        file={makeFileDiff('app.ts', {
+          hunks: [
+            makeHunk([makeDiffLine('l1', 'context', 'const x = 1;', { oldLine: 1, newLine: 1 })]),
+          ],
+        })}
+        onOpenFileHistory={onOpenFileHistory}
+        onOpenFileBlame={onOpenFileBlame}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'File history…' }));
+    expect(onOpenFileHistory).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Diff layout' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Blame…' }));
+    expect(onOpenFileBlame).toHaveBeenCalledTimes(1);
   });
 });

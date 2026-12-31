@@ -53,8 +53,6 @@ const WorkingTreeChanges = lazy(() =>
 interface RepositoryWorkspaceProps {
   /** Opened repository identity. */
   repository: RepositoryDto;
-  /** Closes the current repository view. */
-  onClose: () => void;
   /** Opens the global repository picker from the command palette. */
   onOpenRepository?: () => void;
   /** Opens the clone repository dialog from the command palette. */
@@ -80,7 +78,6 @@ interface RepositoryWorkspaceProps {
 /** Fork-style viewport-locked repository workspace with resizable splits and Diff Peek. */
 export function RepositoryWorkspace({
   repository,
-  onClose,
   onOpenRepository,
   onCloneRepository,
   onInitRepository,
@@ -310,7 +307,6 @@ export function RepositoryWorkspace({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <RepositoryHeader
         repository={repository}
-        onClose={onClose}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenReflog={() => setReflogOpen(true)}
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}

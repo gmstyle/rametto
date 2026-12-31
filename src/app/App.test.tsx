@@ -113,6 +113,7 @@ vi.mock('@/lib/bindings', () => ({
     saveSession: vi.fn(),
     loadAppSettings: vi.fn(),
     saveAppSettings: vi.fn(),
+    diagnosticsSummary: vi.fn(),
   },
   events: {
     repoChanged: {
@@ -153,6 +154,7 @@ const loadSession = vi.mocked(commands.loadSession);
 const saveSession = vi.mocked(commands.saveSession);
 const loadAppSettings = vi.mocked(commands.loadAppSettings);
 const saveAppSettings = vi.mocked(commands.saveAppSettings);
+const diagnosticsSummary = vi.mocked(commands.diagnosticsSummary);
 
 const engineStatusData = {
   engines: [
@@ -342,6 +344,20 @@ describe('App shell', () => {
     eventMocks.listen.mockResolvedValue(() => undefined);
     dialogMocks.open.mockResolvedValue(null);
     engineStatus.mockResolvedValue({ status: 'ok', data: engineStatusData });
+    diagnosticsSummary.mockResolvedValue({
+      status: 'ok',
+      data: {
+        appVersion: '0.2.0',
+        os: 'linux',
+        arch: 'x86_64',
+        channel: 'development',
+        logDir: '/tmp/rametto/logs',
+        defaultExportPath: '/tmp/rametto-diagnostics.txt',
+        telemetryEnabled: false,
+        entries: [],
+        lastCrash: null,
+      },
+    });
     recentRepositories.mockResolvedValue({ status: 'ok', data: [] });
     loadSession.mockResolvedValue({
       status: 'ok',
@@ -426,7 +442,8 @@ describe('App shell', () => {
     expect(screen.queryByRole('status', { name: 'Starting Rametto' })).not.toBeInTheDocument();
   });
 
-  it('renders the header, empty workspace state and engine status', async () => {
+  it('renders the header and empty workspace state without footer clutter', async () => {
+    const user = userEvent.setup();
     render(<App />);
 
     expect(await screen.findByRole('banner')).toHaveTextContent('Rametto');
@@ -434,8 +451,13 @@ describe('App shell', () => {
     expect(
       screen.getByText('Open a local Git repository to inspect its history and working tree.'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Git engine status' })).not.toBeInTheDocument();
 
-    const status = screen.getByRole('status', { name: 'Git engine status' });
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Diagnostics/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Diagnostics & updates' });
+    const status = await within(dialog).findByRole('status', { name: 'Git engine status' });
     expect(await within(status).findByText('libgit2')).toBeInTheDocument();
     expect(within(status).getByText('1.9.2')).toBeInTheDocument();
     expect(within(status).getByText('Git CLI')).toBeInTheDocument();
@@ -443,7 +465,8 @@ describe('App shell', () => {
     expect(within(status).getAllByText('Available')).toHaveLength(2);
   });
 
-  it('reports unavailable engines without relying on color alone', async () => {
+  it('reports unavailable engines inside diagnostics without relying on color alone', async () => {
+    const user = userEvent.setup();
     engineStatus.mockResolvedValue({
       status: 'ok',
       data: {
@@ -455,13 +478,17 @@ describe('App shell', () => {
     });
 
     render(<App />);
-
-    const status = await screen.findByRole('status', { name: 'Git engine status' });
+    await screen.findByRole('heading', { name: 'No repository open' });
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Diagnostics/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Diagnostics & updates' });
+    const status = await within(dialog).findByRole('status', { name: 'Git engine status' });
     expect(await within(status).findByText('Unavailable')).toBeInTheDocument();
     expect(within(status).getByText('Available')).toBeInTheDocument();
   });
 
   it('localizes structured backend errors from their error code', async () => {
+    const user = userEvent.setup();
     engineStatus.mockResolvedValue({
       status: 'error',
       error: {
@@ -472,7 +499,9 @@ describe('App shell', () => {
     });
 
     render(<App />);
-
+    await screen.findByRole('heading', { name: 'No repository open' });
+    await user.click(screen.getByRole('button', { name: 'Application menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Diagnostics/ }));
     expect(await screen.findByText('An unexpected error occurred.')).toBeInTheDocument();
   });
 
@@ -598,7 +627,7 @@ describe('App shell', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Close repository' }));
+    await user.click(screen.getByRole('button', { name: 'Close other' }));
     expect(closeRepository).toHaveBeenCalledWith('repo-2');
     expect(await screen.findByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
     await waitFor(() =>
@@ -672,7 +701,6 @@ describe('App shell', () => {
     expect(document.documentElement).toHaveClass('dark');
     expect(document.documentElement.dataset.density).toBe('compact');
     expect(document.documentElement.lang).toBe('it');
-    expect(screen.getByRole('button', { name: 'Passa al tema chiaro' })).toBeInTheDocument();
     expect(saveAppSettings).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Menu applicazione' }));
@@ -707,7 +735,6 @@ describe('App shell', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'No repository open' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
   });
 
   it('shows a non-fatal notice when saving settings fails', async () => {
@@ -758,21 +785,20 @@ describe('App shell', () => {
     expect(focusRepository).toHaveBeenCalledTimes(1);
   });
 
-  it('toggles between light and dark themes with an accessible label', async () => {
+  it('toggles between light and dark themes from the settings dialog', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByText('1.9.2');
+    await screen.findByRole('heading', { name: 'No repository open' });
     await waitFor(() => expect(document.documentElement.dataset.density).toBe('comfortable'));
 
     expect(document.documentElement).not.toHaveClass('dark');
 
-    await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
-
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    await user.selectOptions(within(dialog).getByLabelText('Theme'), 'dark');
     expect(document.documentElement).toHaveClass('dark');
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Switch to light theme' }));
-
+    await user.selectOptions(within(dialog).getByLabelText('Theme'), 'light');
     expect(document.documentElement).not.toHaveClass('dark');
   });
 
@@ -837,7 +863,7 @@ describe('App shell', () => {
     );
     expect(await screen.findByRole('heading', { name: 'demo' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Close repository' }));
+    await user.click(screen.getByRole('button', { name: 'Close demo' }));
     await screen.findByRole('heading', { name: 'No repository open' });
 
     await user.click(screen.getByRole('button', { name: 'Clone repository' }));
@@ -878,16 +904,19 @@ describe('App shell', () => {
     expect(screen.getByRole('heading', { name: 'demo' })).toBeInTheDocument();
   });
 
-  it('shows the theme action in a tooltip on focus', async () => {
+  it('shows the shortcuts tooltip on focus in the minimal footer', async () => {
+    const user = userEvent.setup();
+    mockOpenedDemo();
     render(<App />);
-    await screen.findByText('1.9.2');
+    await user.click(await screen.findByRole('button', { name: /demo/ }));
+    const footer = await screen.findByRole('contentinfo');
+    expect(within(footer).getByText('/tmp/demo')).toBeInTheDocument();
 
-    const toggle = screen.getByRole('button', { name: 'Switch to dark theme' });
-    toggle.focus();
-    expect(toggle).toHaveFocus();
+    const shortcutsBtn = within(footer).getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.hover(shortcutsBtn);
     await waitFor(
       () => {
-        expect(screen.getByRole('tooltip')).toHaveTextContent('Switch to dark theme');
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Keyboard shortcuts');
       },
       { timeout: 1500 },
     );
