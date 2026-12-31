@@ -5,6 +5,61 @@ All notable changes to Rametto are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- **Clone & Init repositories**: Added _Clone repository_ (with live progress
+  phases, branch and shallow depth options, auto-derived destination folder,
+  and process-group cancellation with partial cleanup) and _Initialize
+  repository_ dialogs from the picker, header `+` menu, and Command Palette.
+- **File History (`--follow`) & Git Blame**: Added the _File Inspector_ dialog
+  accessible from Working Tree, Commit Detail, and Stash Detail with paginated
+  rename-following history, single-file commit diffs, grouped line-level blame,
+  revision navigation, and jump-to-commit.
+- **Visual Interactive Rebase**: Added a drag-and-drop and keyboard-accessible
+  interactive rebase planner (`pick`, `reword`, `edit`, `squash`, `fixup`,
+  `drop`) with inline message editors, shell-free editor handoff, `edit` pause
+  and conflict handoff to the operation banner, and one-click Undo.
+- **Commit Signing (GPG/SSH), Verification & Repository Settings**: Added the
+  _Repository settings_ dialog (local/global scope) for Git identity,
+  GPG/SSH/X.509 signing format, detected local key quick-picker,
+  `gpg.ssh.allowedSignersFile`, and automatic commit/tag signing; conditional
+  signing toggle in the Commit Composer; and on-demand signature verification
+  badges with a details popover and automatic cache invalidation.
+- **Git Worktrees & Submodules**: Added Fork-style sidebar sections for linked
+  worktrees (list, create with new/existing/detached branch and auto-suggested
+  path, lock/unlock, force remove, prune, double-click open in new tab,
+  external terminal/file manager, linked-worktree header badge) and submodules
+  (hidden when absent, status and dirty detection, initialize/update single or
+  all, double-click open in tab).
+- **Application menu & Settings dialog**: Added the top-left `Rametto` menu
+  consolidating workspace actions, preferences, repository settings,
+  diagnostics, shortcuts, and about.
+
+### Changed
+
+- **Split Local Changes panes**: Split the working-tree file column into
+  dedicated, independently scrollable _Unstaged & untracked_ and _Staged_ panes
+  (plus _Conflicted_ when present) with fixed headers and empty-state hints.
+- **Diff & Diff Peek ergonomics**: Eliminated double scrollbars in Diff Peek
+  and bounded diff panes, fixed side-by-side horizontal diff scrolling, added
+  a line-wrap toggle, and stacked right-inspector file lists.
+- **Inline Git error details**: Surfaced the primary `fatal:` / `error:` line
+  directly inline in error alerts while keeping full multi-line output behind
+  the **Details** toggle.
+
+### Fixed
+
+- **UI polish**: Removed dialog text blur, sharpened active-branch selection
+  styling in the refs sidebar, and made narrow-sidebar section headers wrap
+  cleanly without overlapping or overflowing.
+
+### Refactored
+
+- Modularized `git_cli_engine`, `src-tauri/src/commands`, and `AppHeader` into
+  focused submodules.
+
 ## [0.1.1] - 2026-12-30
 
 ### Added
