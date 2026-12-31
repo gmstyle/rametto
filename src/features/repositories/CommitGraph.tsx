@@ -12,13 +12,16 @@ import type {
   LogRowDto,
   LogScopeDto,
   RefKindDto,
+  RemoteWebInfoDto,
   RepositoryRefDto_Serialize,
 } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
+import { openExternalUrl } from './api';
 import { useRepositoryLog, useRepositoryRefs, useRepositoryState } from './queries';
 import type { Selection } from './selection';
+import { buildWebUrl } from './web-links';
 import { usePreferencesContext } from '../settings/preferences-context';
 
 interface CommitGraphProps {
@@ -43,6 +46,8 @@ interface CommitGraphProps {
   onRevert?: (oid: string) => void;
   onResetCommit?: (oid: string) => void;
   onInteractiveRebase?: (oid: string) => void;
+  /** Primary hosted remote web link metadata, when detected. */
+  webRemote?: RemoteWebInfoDto | null;
 }
 
 const GRAPH_LANE_WIDTH = 16;
@@ -212,6 +217,7 @@ export default function CommitGraph({
   onRevert,
   onResetCommit,
   onInteractiveRebase,
+  webRemote = null,
 }: CommitGraphProps) {
   const { t, i18n } = useTranslation();
   const { preferences } = usePreferencesContext();
@@ -593,6 +599,33 @@ export default function CommitGraph({
                     void navigator.clipboard?.writeText(row.commit.message);
                   },
                 },
+                ...(webRemote
+                  ? [
+                      { kind: 'separator' as const, key: 'sep-web' },
+                      {
+                        kind: 'item' as const,
+                        key: 'open-web',
+                        label: t('webLinks.openOnProvider', {
+                          provider: webRemote.providerLabel,
+                        }),
+                        onSelect: () => {
+                          void openExternalUrl(
+                            buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
+                          ).catch(() => undefined);
+                        },
+                      },
+                      {
+                        kind: 'item' as const,
+                        key: 'copy-web',
+                        label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+                        onSelect: () => {
+                          void navigator.clipboard?.writeText(
+                            buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
+                          );
+                        },
+                      },
+                    ]
+                  : []),
               ];
 
               return (

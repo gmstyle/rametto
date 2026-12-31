@@ -23,6 +23,7 @@ import type {
   DiffSideDto,
   FileDiffDto_Serialize,
   RawPathDto,
+  RemoteWebInfoDto,
   StatusEntryDto_Serialize,
 } from '@/lib/bindings';
 import {
@@ -38,6 +39,7 @@ import {
   discardChanges,
   discardPaths,
   loadFullFileDiff,
+  openExternalUrl,
   openInEditor,
   revealInFileManager,
   stageAll,
@@ -57,6 +59,7 @@ import {
 } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { StatusSummary } from './StatusSummary';
+import { buildWebUrl } from './web-links';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
 
@@ -69,6 +72,10 @@ interface WorkingTreeChangesProps {
   onInspectFile?: (target: FileInspectorTarget) => void;
   /** Optional callback to open repository settings (identity & commit signing). */
   onOpenRepoSettings?: () => void;
+  /** Primary hosted remote web link metadata, when detected. */
+  webRemote?: RemoteWebInfoDto | null;
+  /** Current HEAD commit OID used to link tracked working-tree files on the web. */
+  headOid?: string | null;
 }
 
 interface StashDialogState {
@@ -188,6 +195,8 @@ export function WorkingTreeChanges({
   repoRootDisplay,
   onInspectFile,
   onOpenRepoSettings,
+  webRemote = null,
+  headOid = null,
 }: WorkingTreeChangesProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -844,6 +853,48 @@ export function WorkingTreeChanges({
           setNoticeText(t('changes.pathCopied'));
         },
       },
+      ...(webRemote &&
+      headOid &&
+      !item.entry.untracked &&
+      item.entry.staged !== 'added' &&
+      item.entry.unstaged !== 'deleted' &&
+      item.entry.staged !== 'deleted'
+        ? [
+            { kind: 'separator' as const, key: 'sep-web' },
+            {
+              kind: 'item' as const,
+              key: 'open-file-web',
+              label: t('webLinks.openOnProvider', { provider: webRemote.providerLabel }),
+              onSelect: () => {
+                void openExternalUrl(
+                  buildWebUrl(webRemote, {
+                    kind: 'file',
+                    revision: headOid,
+                    path: item.entry.path.display,
+                  }),
+                ).catch((error) => {
+                  setNoticeText(null);
+                  setActionErrorText(t(commandErrorMessageKey(error) ?? 'external.openError'));
+                });
+              },
+            },
+            {
+              kind: 'item' as const,
+              key: 'copy-file-web',
+              label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+              onSelect: () => {
+                void navigator.clipboard?.writeText(
+                  buildWebUrl(webRemote, {
+                    kind: 'file',
+                    revision: headOid,
+                    path: item.entry.path.display,
+                  }),
+                );
+                setNoticeText(t('webLinks.linkCopied'));
+              },
+            },
+          ]
+        : []),
     );
 
     if (item.group === 'unstaged') {

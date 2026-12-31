@@ -15,6 +15,7 @@ import { commandErrorMessageKey } from '@/lib/errors';
 import {
   createBranch,
   createTag,
+  openExternalUrl,
   openInEditor,
   openInTerminal,
   revealInFileManager,
@@ -43,6 +44,7 @@ import { StashDetail } from './StashDetail';
 import { useHistoryOperations } from './use-history-operations';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { useSyncOperations } from './use-sync-operations';
+import { buildWebUrl, pickPrimaryWebRemote } from './web-links';
 import { ShortcutsDialog } from '../settings/ShortcutsDialog';
 import { usePreferencesContext } from '../settings/preferences-context';
 
@@ -159,6 +161,14 @@ export function RepositoryWorkspace({
   const remotesQuery = useRepositoryRemotes(repository.repoId);
   const remoteNames = (remotesQuery.data ?? []).map((remote) => remote.name);
   const defaultPushRemote = remoteNames.includes('origin') ? 'origin' : (remoteNames[0] ?? '');
+  const primaryWebRemote = pickPrimaryWebRemote(
+    remotesQuery.data ?? [],
+    stateQuery.data?.tracking?.remote,
+  );
+  const headBranch =
+    stateQuery.data && !stateQuery.data.head.detached && !stateQuery.data.head.unborn
+      ? stateQuery.data.head.branch
+      : null;
   const isLinkedWorktree = (worktreesQuery.data ?? []).some(
     (entry) => entry.isCurrent && !entry.isMain,
   );
@@ -341,6 +351,7 @@ export function RepositoryWorkspace({
         onOpenReflog={() => setReflogOpen(true)}
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}
         isLinkedWorktree={isLinkedWorktree}
+        webRemote={primaryWebRemote}
         sync={sync}
       />
       <OperationBanner
@@ -417,6 +428,8 @@ export function RepositoryWorkspace({
                   repoRootDisplay={repository.root.display}
                   onInspectFile={setFileInspector}
                   onOpenRepoSettings={() => setRepoSettingsOpen(true)}
+                  webRemote={primaryWebRemote}
+                  headOid={headOid}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -493,6 +506,7 @@ export function RepositoryWorkspace({
                           }
                         : undefined
                     }
+                    webRemote={primaryWebRemote}
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -538,6 +552,7 @@ export function RepositoryWorkspace({
                           }
                         : undefined
                     }
+                    webRemote={primaryWebRemote}
                   />
                 ) : (
                   <p className="p-[var(--panel-padding)] text-sm text-muted-foreground">
@@ -570,6 +585,36 @@ export function RepositoryWorkspace({
           void revealInFileManager(repository.repoId).catch(() => undefined)
         }
         onCopyRepoPath={() => void navigator.clipboard?.writeText(repository.root.display)}
+        webRemote={primaryWebRemote}
+        onOpenRepoOnWeb={
+          primaryWebRemote
+            ? () =>
+                void openExternalUrl(buildWebUrl(primaryWebRemote, { kind: 'repository' })).catch(
+                  () => undefined,
+                )
+            : undefined
+        }
+        onCopyRepoWebLink={
+          primaryWebRemote
+            ? () => void navigator.clipboard?.writeText(primaryWebRemote.baseUrl)
+            : undefined
+        }
+        onOpenCommitOnWeb={
+          primaryWebRemote && selectedCommitOid
+            ? () =>
+                void openExternalUrl(
+                  buildWebUrl(primaryWebRemote, { kind: 'commit', oid: selectedCommitOid }),
+                ).catch(() => undefined)
+            : undefined
+        }
+        onCreatePrOnWeb={
+          primaryWebRemote && headBranch
+            ? () =>
+                void openExternalUrl(
+                  buildWebUrl(primaryWebRemote, { kind: 'createPr', headBranch }),
+                ).catch(() => undefined)
+            : undefined
+        }
         onContinueOperation={
           operation && operation !== 'bisect' ? () => void history.runContinue() : undefined
         }

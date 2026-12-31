@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,11 +12,13 @@ vi.mock('@/lib/bindings', () => ({
   commands: {
     commitDiff: vi.fn(),
     commitSignature: vi.fn(),
+    openExternalUrl: vi.fn(),
   },
 }));
 
 const commitDiff = vi.mocked(commands.commitDiff);
 const commitSignature = vi.mocked(commands.commitSignature);
+const openExternalUrl = vi.mocked(commands.openExternalUrl);
 const parentOid = 'abcdef0123456789abcdef0123456789abcdef01';
 const commit = makeCommit('1234567890abcdef1234567890abcdef12345678', {
   shortOid: '1234567',
@@ -323,5 +325,71 @@ describe('CommitDetail', () => {
 
     await screen.findByRole('heading', { name: 'Add feature' });
     expect(screen.queryByRole('button', { name: 'Verified' })).not.toBeInTheDocument();
+  });
+
+  it('exposes web links on the commit menu and non-deleted files', async () => {
+    const user = userEvent.setup();
+    const deletedDiff = makeFileDiff('old.txt', {
+      status: 'deleted',
+      side: 'commit',
+      baseOid: parentOid,
+      stateToken: `commit:${parentOid}`,
+    });
+    commitDiff.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commit,
+        baseOid: parentOid,
+        files: [notesDiff, deletedDiff],
+      },
+    });
+    commitSignature.mockResolvedValue({
+      status: 'ok',
+      data: {
+        status: 'unsigned',
+        format: null,
+        signer: null,
+        key: null,
+        fingerprint: null,
+        trustLevel: null,
+        rawOutput: null,
+      },
+    });
+    openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
+
+    renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail
+          repoId="repo-1"
+          oid={commit.oid}
+          onSelectCommit={vi.fn()}
+          webRemote={{
+            provider: 'github',
+            providerLabel: 'GitHub',
+            host: 'github.com',
+            repoPath: 'gmstyle/rametto',
+            baseUrl: 'https://github.com/gmstyle/rametto',
+          }}
+        />
+      </aside>,
+    );
+
+    await screen.findByRole('heading', { name: 'Add feature' });
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitHub' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      `https://github.com/gmstyle/rametto/commit/${commit.oid}`,
+    );
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /notes\.txt/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitHub' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      `https://github.com/gmstyle/rametto/blob/${commit.oid}/notes.txt`,
+    );
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /old\.txt/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy relative path' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Open on GitHub' })).not.toBeInTheDocument();
   });
 });

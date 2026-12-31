@@ -143,10 +143,10 @@ export function WorktreesSection({
     removeMutation.isPending;
 
   return (
-    <section aria-label={t('worktrees.title')} className="mt-4 border-t border-border pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
+    <section aria-label={t('worktrees.title')} className="mt-3 border-t border-border pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h3 className="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <h3 className="truncate text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
             {t('worktrees.title')}
           </h3>
           {showList ? (
@@ -171,7 +171,7 @@ export function WorktreesSection({
           ) : null}
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             className="h-6 px-1.5 text-[0.6875rem]"
             disabled={anyBusy}

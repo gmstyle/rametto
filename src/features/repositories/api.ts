@@ -298,6 +298,11 @@ export async function revealInFileManager(repoId: string, path?: RawPathDto): Pr
   await unwrapCommand(commands.revealInFileManager(repoId, path ?? null));
 }
 
+/** Opens an external `https://` URL in the system default browser. */
+export async function openExternalUrl(url: string): Promise<void> {
+  await unwrapCommand(commands.openExternalUrl(url));
+}
+
 /** Pushes working-tree changes to the stash stack. */
 export async function stashPush(repoId: string, request: StashPushDto_Deserialize): Promise<void> {
   await unwrapCommand(commands.stashPush(repoId, request));

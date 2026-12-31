@@ -16,6 +16,7 @@ vi.mock('@/lib/bindings', () => ({
     repositoryRefs: vi.fn(),
     repositoryState: vi.fn(),
     repositoryStatus: vi.fn(),
+    openExternalUrl: vi.fn(),
   },
 }));
 
@@ -23,6 +24,7 @@ const repositoryLog = vi.mocked(commands.repositoryLog);
 const repositoryRefs = vi.mocked(commands.repositoryRefs);
 const repositoryState = vi.mocked(commands.repositoryState);
 const repositoryStatus = vi.mocked(commands.repositoryStatus);
+const openExternalUrl = vi.mocked(commands.openExternalUrl);
 
 const mergeCommit = makeCommit('oid-merge-1234567', {
   shortOid: 'oid-mer',
@@ -305,5 +307,32 @@ describe('CommitGraph', () => {
       expect(repositoryLog).toHaveBeenCalledWith('repo-1', 'cursor-1', 50, 'all'),
     );
     expect(await within(graph).findByText('Deep branch tip')).toBeInTheDocument();
+  });
+
+  it('opens commit on the detected hosting provider from the graph context menu', async () => {
+    const user = userEvent.setup();
+    openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
+
+    renderWithQueryClient(
+      <CommitGraph
+        repoId="repo-1"
+        selection={{ kind: 'commit', oid: mergeCommit.oid }}
+        onSelectCommit={vi.fn()}
+        webRemote={{
+          provider: 'gitlab',
+          providerLabel: 'GitLab',
+          host: 'gitlab.com',
+          repoPath: 'org/repo',
+          baseUrl: 'https://gitlab.com/org/repo',
+        }}
+      />,
+    );
+
+    const row = await screen.findByText('Merge feature');
+    fireEvent.contextMenu(row);
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitLab' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      `https://gitlab.com/org/repo/-/commit/${mergeCommit.oid}`,
+    );
   });
 });

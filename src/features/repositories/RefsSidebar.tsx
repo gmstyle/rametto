@@ -41,6 +41,7 @@ import {
   deleteBranch,
   deleteRemoteRef,
   deleteTag,
+  openExternalUrl,
   pushTags,
   renameBranch,
   stageAll,
@@ -66,6 +67,12 @@ import {
 import { RemotesSection } from './RemotesSection';
 import { SubmodulesSection } from './SubmodulesSection';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
+import {
+  buildWebUrl,
+  findRemoteWebInfo,
+  isMergeRequestProvider,
+  pickPrimaryWebRemote,
+} from './web-links';
 import { WorktreesSection } from './WorktreesSection';
 
 interface RefsSidebarProps {
@@ -516,6 +523,15 @@ export function RefsSidebar({
       statusSummary.conflicted
     : 0;
   const tracking = stateQuery.data?.tracking ?? null;
+  const primaryWebRemote = useMemo(
+    () => pickPrimaryWebRemote(remotesQuery.data ?? [], tracking?.remote),
+    [remotesQuery.data, tracking?.remote],
+  );
+
+  const copyWebLink = (url: string) => {
+    void navigator.clipboard?.writeText(url);
+    setNoticeText(t('webLinks.linkCopied'));
+  };
 
   const runAction = (action: RefAction) => {
     setNoticeText(null);
@@ -725,9 +741,40 @@ export function RefsSidebar({
           },
         });
       }
+      if (primaryWebRemote) {
+        const branchUrl = buildWebUrl(primaryWebRemote, { kind: 'branch', name: ref.name });
+        const prUrl = buildWebUrl(primaryWebRemote, { kind: 'createPr', headBranch: ref.name });
+        items.push(
+          { kind: 'separator', key: 'sep-local-web' },
+          {
+            kind: 'item',
+            key: 'open-branch-web',
+            label: t('webLinks.openOnProvider', { provider: primaryWebRemote.providerLabel }),
+            onSelect: () => void openExternalUrl(branchUrl).catch(() => undefined),
+          },
+          {
+            kind: 'item',
+            key: 'copy-branch-web',
+            label: t('webLinks.copyLink', { provider: primaryWebRemote.providerLabel }),
+            onSelect: () => copyWebLink(branchUrl),
+          },
+          {
+            kind: 'item',
+            key: 'create-pr-web',
+            label: t(
+              isMergeRequestProvider(primaryWebRemote.provider)
+                ? 'webLinks.createMr'
+                : 'webLinks.createPr',
+              { provider: primaryWebRemote.providerLabel },
+            ),
+            onSelect: () => void openExternalUrl(prUrl).catch(() => undefined),
+          },
+        );
+      }
     }
     if (ref.kind === 'remoteBranch') {
       const parsed = splitRemoteBranchName(ref.name, remoteNames);
+      const remoteWeb = parsed ? findRemoteWebInfo(remotesQuery.data ?? [], parsed.remote) : null;
       items.push({ kind: 'separator', key: 'sep-remote-edit' });
       items.push({
         kind: 'item',
@@ -751,6 +798,36 @@ export function RefsSidebar({
             });
           },
         });
+      }
+      if (parsed && remoteWeb) {
+        const branchUrl = buildWebUrl(remoteWeb, { kind: 'branch', name: parsed.branch });
+        const prUrl = buildWebUrl(remoteWeb, { kind: 'createPr', headBranch: parsed.branch });
+        items.push(
+          { kind: 'separator', key: 'sep-remote-web' },
+          {
+            kind: 'item',
+            key: 'open-remote-branch-web',
+            label: t('webLinks.openOnProvider', { provider: remoteWeb.providerLabel }),
+            onSelect: () => void openExternalUrl(branchUrl).catch(() => undefined),
+          },
+          {
+            kind: 'item',
+            key: 'copy-remote-branch-web',
+            label: t('webLinks.copyLink', { provider: remoteWeb.providerLabel }),
+            onSelect: () => copyWebLink(branchUrl),
+          },
+          {
+            kind: 'item',
+            key: 'create-remote-pr-web',
+            label: t(
+              isMergeRequestProvider(remoteWeb.provider)
+                ? 'webLinks.createMr'
+                : 'webLinks.createPr',
+              { provider: remoteWeb.providerLabel },
+            ),
+            onSelect: () => void openExternalUrl(prUrl).catch(() => undefined),
+          },
+        );
       }
     }
     if (ref.kind === 'tag') {
@@ -802,6 +879,24 @@ export function RefsSidebar({
         label: t('refs.copyTagName'),
         onSelect: () => copyName(ref.name),
       });
+      if (primaryWebRemote) {
+        const tagUrl = buildWebUrl(primaryWebRemote, { kind: 'tag', name: ref.name });
+        items.push(
+          { kind: 'separator', key: 'sep-tag-web' },
+          {
+            kind: 'item',
+            key: 'open-tag-web',
+            label: t('webLinks.openOnProvider', { provider: primaryWebRemote.providerLabel }),
+            onSelect: () => void openExternalUrl(tagUrl).catch(() => undefined),
+          },
+          {
+            kind: 'item',
+            key: 'copy-tag-web',
+            label: t('webLinks.copyLink', { provider: primaryWebRemote.providerLabel }),
+            onSelect: () => copyWebLink(tagUrl),
+          },
+        );
+      }
       items.push({ kind: 'separator', key: 'sep-tag-del' });
       items.push({
         kind: 'item',

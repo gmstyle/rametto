@@ -42,6 +42,7 @@ vi.mock('@/lib/bindings', () => ({
     repositorySubmodules: vi.fn(),
     updateSubmodules: vi.fn(),
     openLinkedDirectoryExternal: vi.fn(),
+    openExternalUrl: vi.fn(),
   },
 }));
 
@@ -62,6 +63,7 @@ const createTag = vi.mocked(commands.createTag);
 const deleteTag = vi.mocked(commands.deleteTag);
 const pushTags = vi.mocked(commands.pushTags);
 const deleteRemoteRef = vi.mocked(commands.deleteRemoteRef);
+const openExternalUrl = vi.mocked(commands.openExternalUrl);
 const stashPush = vi.mocked(commands.stashPush);
 const stashApply = vi.mocked(commands.stashApply);
 const stashPop = vi.mocked(commands.stashPop);
@@ -125,6 +127,7 @@ describe('RefsSidebar', () => {
       status: 'ok',
       data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
     });
+    openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     stashApply.mockResolvedValue({ status: 'ok', data: null });
     stashPop.mockResolvedValue({ status: 'ok', data: null });
@@ -296,6 +299,7 @@ describe('RefsSidebar local write flows', () => {
       status: 'ok',
       data: { remote: 'origin', updatedRefs: 1, message: 'ok' },
     });
+    openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
     stashPush.mockResolvedValue({ status: 'ok', data: null });
     stashApply.mockResolvedValue({ status: 'ok', data: null });
     stashPop.mockResolvedValue({ status: 'ok', data: null });
@@ -521,7 +525,9 @@ describe('RefsSidebar local write flows', () => {
     const onDeleteRemoteRef = vi.fn().mockResolvedValue(true);
     repositoryRemotes.mockResolvedValue({
       status: 'ok',
-      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+      data: [
+        { name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null, web: null },
+      ],
     });
     repositoryRefs.mockResolvedValue({
       status: 'ok',
@@ -667,7 +673,9 @@ describe('RefsSidebar local write flows', () => {
     const onPushTags = vi.fn().mockResolvedValue(false);
     repositoryRemotes.mockResolvedValue({
       status: 'ok',
-      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+      data: [
+        { name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null, web: null },
+      ],
     });
 
     renderWithQueryClient(
@@ -700,7 +708,9 @@ describe('RefsSidebar local write flows', () => {
     const onDeleteRemoteRef = vi.fn().mockResolvedValue(false);
     repositoryRemotes.mockResolvedValue({
       status: 'ok',
-      data: [{ name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null }],
+      data: [
+        { name: 'origin', fetchUrl: 'https://example.test/repo.git', pushUrl: null, web: null },
+      ],
     });
 
     renderWithQueryClient(
@@ -734,5 +744,86 @@ describe('RefsSidebar local write flows', () => {
       ).not.toBeInTheDocument(),
     );
     expect(screen.queryByText('Deleted origin/feature from remote.')).not.toBeInTheDocument();
+  });
+
+  it('opens web links for local branches, remote branches, and tags', async () => {
+    const user = userEvent.setup();
+    repositoryRemotes.mockResolvedValue({
+      status: 'ok',
+      data: [
+        {
+          name: 'origin',
+          fetchUrl: 'git@github.com:gmstyle/rametto.git',
+          pushUrl: null,
+          web: {
+            provider: 'github',
+            providerLabel: 'GitHub',
+            host: 'github.com',
+            repoPath: 'gmstyle/rametto',
+            baseUrl: 'https://github.com/gmstyle/rametto',
+          },
+        },
+        {
+          name: 'upstream',
+          fetchUrl: 'git@gitlab.com:org/team/rametto.git',
+          pushUrl: null,
+          web: {
+            provider: 'gitlab',
+            providerLabel: 'GitLab',
+            host: 'gitlab.com',
+            repoPath: 'org/team/rametto',
+            baseUrl: 'https://gitlab.com/org/team/rametto',
+          },
+        },
+      ],
+    });
+    repositoryRefs.mockResolvedValue({
+      status: 'ok',
+      data: [
+        makeRef('main', { isHead: true, commitOid: 'oid-main' }),
+        makeRef('upstream/feat', { kind: 'remoteBranch', commitOid: 'oid-up' }),
+        makeRef('v0.2.1', { kind: 'tag', commitOid: 'oid-tag' }),
+      ],
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    await within(sidebar).findByRole('button', { name: 'Actions for main' });
+
+    // Local branch uses origin (GitHub).
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitHub' }));
+    expect(openExternalUrl).toHaveBeenCalledWith('https://github.com/gmstyle/rametto/tree/main');
+
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for main' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Create Pull Request on GitHub…' }),
+    );
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://github.com/gmstyle/rametto/compare/main?expand=1',
+    );
+
+    // Remote branch uses its own remote (upstream -> GitLab).
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for upstream/feat' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitLab' }));
+    expect(openExternalUrl).toHaveBeenCalledWith('https://gitlab.com/org/team/rametto/-/tree/feat');
+
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for upstream/feat' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Create Merge Request on GitLab…' }),
+    );
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://gitlab.com/org/team/rametto/-/merge_requests/new?merge_request%5Bsource_branch%5D=feat',
+    );
+
+    // Tag uses origin (GitHub).
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for v0.2.1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open on GitHub' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://github.com/gmstyle/rametto/releases/tag/v0.2.1',
+    );
   });
 });

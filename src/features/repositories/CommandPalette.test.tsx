@@ -209,4 +209,38 @@ describe('CommandPalette', () => {
     await user.click(screen.getByRole('option', { name: 'Abort in-progress operation' }));
     expect(onAbortOperation).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes zero-auth web link commands when a web remote is detected', async () => {
+    const user = userEvent.setup();
+    const onOpenRepoOnWeb = vi.fn();
+    const onCopyRepoWebLink = vi.fn();
+    const onOpenCommitOnWeb = vi.fn();
+    const onCreatePrOnWeb = vi.fn();
+
+    renderPalette({
+      webRemote: {
+        provider: 'github',
+        providerLabel: 'GitHub',
+        host: 'github.com',
+        repoPath: 'gmstyle/rametto',
+        baseUrl: 'https://github.com/gmstyle/rametto',
+      },
+      onOpenRepoOnWeb,
+      onCopyRepoWebLink,
+      onOpenCommitOnWeb,
+      onCreatePrOnWeb,
+    });
+
+    await user.click(screen.getByRole('option', { name: 'Open repository on GitHub' }));
+    expect(onOpenRepoOnWeb).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Copy repository link (GitHub)' }));
+    expect(onCopyRepoWebLink).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Open commit on GitHub' }));
+    expect(onOpenCommitOnWeb).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Create Pull Request on GitHub…' }));
+    expect(onCreatePrOnWeb).toHaveBeenCalledTimes(1);
+  });
 });

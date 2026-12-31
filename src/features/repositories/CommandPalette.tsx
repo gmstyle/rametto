@@ -6,10 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { SearchResultDto } from '@/lib/bindings';
+import type { RemoteWebInfoDto, SearchResultDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
 import { useRepositorySearch } from './queries';
+import { isMergeRequestProvider } from './web-links';
 import { usePreferencesContext } from '../settings/preferences-context';
 
 interface CommandPaletteProps {
@@ -59,6 +60,16 @@ interface CommandPaletteProps {
   onAddWorktree?: () => void;
   /** Optional update all submodules handler. */
   onUpdateSubmodules?: () => void;
+  /** Primary hosted remote web link metadata, when detected. */
+  webRemote?: RemoteWebInfoDto | null;
+  /** Opens the repository root on the detected hosting provider. */
+  onOpenRepoOnWeb?: () => void;
+  /** Copies the repository web URL to the clipboard. */
+  onCopyRepoWebLink?: () => void;
+  /** Opens the active commit on the detected hosting provider. */
+  onOpenCommitOnWeb?: () => void;
+  /** Opens the create PR/MR browser page for the current branch. */
+  onCreatePrOnWeb?: () => void;
 }
 
 interface PaletteCommand {
@@ -129,6 +140,11 @@ function CommandPaletteContent({
   onOpenInEditor,
   onRevealInFileManager,
   onCopyRepoPath,
+  webRemote = null,
+  onOpenRepoOnWeb,
+  onCopyRepoWebLink,
+  onOpenCommitOnWeb,
+  onCreatePrOnWeb,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const preferences = usePreferencesContext();
@@ -244,6 +260,47 @@ function CommandPaletteContent({
             },
           ]
         : []),
+      ...(webRemote && onOpenRepoOnWeb
+        ? [
+            {
+              id: 'open-repo-web',
+              label: t('webLinks.openRepoOnProvider', { provider: webRemote.providerLabel }),
+              run: onOpenRepoOnWeb,
+            },
+          ]
+        : []),
+      ...(webRemote && onCopyRepoWebLink
+        ? [
+            {
+              id: 'copy-repo-web',
+              label: t('webLinks.copyRepoLink', { provider: webRemote.providerLabel }),
+              run: onCopyRepoWebLink,
+            },
+          ]
+        : []),
+      ...(webRemote && onOpenCommitOnWeb
+        ? [
+            {
+              id: 'open-commit-web',
+              label: t('webLinks.openCommitOnProvider', { provider: webRemote.providerLabel }),
+              run: onOpenCommitOnWeb,
+            },
+          ]
+        : []),
+      ...(webRemote && onCreatePrOnWeb
+        ? [
+            {
+              id: 'create-pr-web',
+              label: t(
+                isMergeRequestProvider(webRemote.provider)
+                  ? 'webLinks.createMr'
+                  : 'webLinks.createPr',
+                { provider: webRemote.providerLabel },
+              ),
+              run: onCreatePrOnWeb,
+            },
+          ]
+        : []),
       ...(onCloneRepository
         ? [
             {
@@ -302,6 +359,10 @@ function CommandPaletteContent({
       onAddWorktree,
       onUpdateSubmodules,
       onOpenRepository,
+      onOpenCommitOnWeb,
+      onOpenRepoOnWeb,
+      onCopyRepoWebLink,
+      onCreatePrOnWeb,
       onPull,
       onPush,
       onRevealInFileManager,
@@ -310,6 +371,7 @@ function CommandPaletteContent({
       onSkipOperation,
       preferences,
       t,
+      webRemote,
     ],
   );
 

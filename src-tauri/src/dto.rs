@@ -1013,6 +1013,63 @@ impl From<SearchPage> for SearchPageDto {
     }
 }
 
+/// Supported Git hosting provider families for zero-auth web links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum ForgeProviderDto {
+    /// GitHub and GitHub Enterprise.
+    #[serde(rename = "github")]
+    GitHub,
+    /// GitLab and self-managed GitLab.
+    #[serde(rename = "gitlab")]
+    GitLab,
+    /// Bitbucket Cloud.
+    #[serde(rename = "bitbucket")]
+    Bitbucket,
+    /// Gitea, Forgejo, and Codeberg.
+    #[serde(rename = "giteaForgejo")]
+    GiteaForgejo,
+}
+
+impl From<rametto_core::ForgeProvider> for ForgeProviderDto {
+    fn from(provider: rametto_core::ForgeProvider) -> Self {
+        match provider {
+            rametto_core::ForgeProvider::GitHub => Self::GitHub,
+            rametto_core::ForgeProvider::GitLab => Self::GitLab,
+            rametto_core::ForgeProvider::Bitbucket => Self::Bitbucket,
+            rametto_core::ForgeProvider::GiteaForgejo => Self::GiteaForgejo,
+        }
+    }
+}
+
+/// Normalized web link metadata parsed from a Git remote URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWebInfoDto {
+    /// Hosting provider family.
+    pub provider: ForgeProviderDto,
+    /// Display label (e.g. `"GitHub"`, `"GitLab"`, `"Bitbucket"`, `"Codeberg"`).
+    pub provider_label: String,
+    /// Lowercase hostname without credentials or port.
+    pub host: String,
+    /// Normalized repository path (e.g. `owner/repo` or `group/subgroup/repo`).
+    pub repo_path: String,
+    /// Canonical `https://` repository base URL with no trailing slash.
+    pub base_url: String,
+}
+
+impl From<rametto_core::ParsedRemoteUrl> for RemoteWebInfoDto {
+    fn from(parsed: rametto_core::ParsedRemoteUrl) -> Self {
+        let provider_label = parsed.provider_label().to_owned();
+        Self {
+            provider: parsed.provider.into(),
+            provider_label,
+            host: parsed.host,
+            repo_path: parsed.repo_path,
+            base_url: parsed.web_base_url,
+        }
+    }
+}
+
 /// Configured Git remote metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1023,14 +1080,25 @@ pub struct RemoteDto {
     pub fetch_url: String,
     /// Distinct push URL, when configured.
     pub push_url: Option<String>,
+    /// Parsed web hosting metadata when the URL matches a supported provider.
+    #[serde(default)]
+    pub web: Option<RemoteWebInfoDto>,
 }
 
 impl From<RemoteInfo> for RemoteDto {
     fn from(info: RemoteInfo) -> Self {
+        let web = rametto_core::parse_remote_url(&info.fetch_url)
+            .or_else(|| {
+                info.push_url
+                    .as_deref()
+                    .and_then(rametto_core::parse_remote_url)
+            })
+            .map(RemoteWebInfoDto::from);
         Self {
             name: info.name,
             fetch_url: info.fetch_url,
             push_url: info.push_url,
+            web,
         }
     }
 }
@@ -3195,6 +3263,20 @@ mod tests {
         let remote_json = serde_json::to_value(&remote).expect("serialize remote");
         assert_eq!(remote_json["fetchUrl"], "https://example.com/r.git");
         assert!(remote_json["pushUrl"].is_null());
+        assert!(remote_json["web"].is_null());
+
+        let github_remote = RemoteDto::from(RemoteInfo {
+            name: "origin".to_owned(),
+            fetch_url: "git@github.com:gmstyle/rametto.git".to_owned(),
+            push_url: None,
+        });
+        let github_json = serde_json::to_value(&github_remote).expect("serialize github remote");
+        assert_eq!(github_json["web"]["provider"], "github");
+        assert_eq!(github_json["web"]["providerLabel"], "GitHub");
+        assert_eq!(
+            github_json["web"]["baseUrl"],
+            "https://github.com/gmstyle/rametto"
+        );
 
         let progress = SyncProgressDto::from_core(
             "job-1",

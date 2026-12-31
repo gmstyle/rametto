@@ -11,9 +11,10 @@ import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu
 import type { RemoteDto_Serialize } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
-import { addRemote, removeRemote, renameRemote, setRemoteUrl } from './api';
+import { addRemote, openExternalUrl, removeRemote, renameRemote, setRemoteUrl } from './api';
 import { useRepositoryRemotes } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
+import { redactRemoteUrlForDisplay } from './web-links';
 
 interface RemotesSectionProps {
   /** Repository identifier. */
@@ -82,16 +83,16 @@ export function RemotesSection({ repoId, onFetchRemote, onRemotesChanged }: Remo
   const remotes = remotesQuery.data ?? [];
 
   return (
-    <section aria-label={t('remotes.title')} className="mt-4 border-t border-border pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+    <section aria-label={t('remotes.title')} className="mt-3 border-t border-border pt-2.5">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h3 className="text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
           {t('remotes.title')}
         </h3>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="h-7 px-2 text-[0.6875rem]"
+          className="h-6 px-1.5 text-[0.6875rem]"
           disabled={mutation.isPending}
           aria-label={t('remotes.add')}
           onClick={() => {
@@ -105,19 +106,19 @@ export function RemotesSection({ repoId, onFetchRemote, onRemotesChanged }: Remo
       </div>
 
       {remotesQuery.isPending ? (
-        <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+        <p role="status" className="mt-1 px-1 text-xs text-muted-foreground">
           {t('remotes.loading')}
         </p>
       ) : null}
 
       {remotesQuery.isError ? (
-        <p role="alert" className="mt-1.5 text-xs text-danger">
+        <p role="alert" className="mt-1 px-1 text-xs text-danger">
           {t(listErrorKey ?? 'remotes.error')}
         </p>
       ) : null}
 
       {remotesQuery.isSuccess && remotes.length === 0 ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">{t('remotes.empty')}</p>
+        <p className="mt-1 px-1 text-xs text-muted-foreground">{t('remotes.empty')}</p>
       ) : null}
 
       {remotesQuery.isSuccess && remotes.length > 0 ? (
@@ -131,6 +132,32 @@ export function RemotesSection({ repoId, onFetchRemote, onRemotesChanged }: Remo
                       key: 'fetch',
                       label: t('remotes.fetchRemote', { name: remote.name }),
                       onSelect: () => onFetchRemote(remote.name),
+                    },
+                  ]
+                : []),
+              ...(remote.web
+                ? [
+                    {
+                      kind: 'item' as const,
+                      key: 'open-web',
+                      label: t('webLinks.openOnProvider', {
+                        provider: remote.web.providerLabel,
+                      }),
+                      onSelect: () => {
+                        if (remote.web) {
+                          void openExternalUrl(remote.web.baseUrl).catch(() => undefined);
+                        }
+                      },
+                    },
+                    {
+                      kind: 'item' as const,
+                      key: 'copy-web',
+                      label: t('webLinks.copyLink', { provider: remote.web.providerLabel }),
+                      onSelect: () => {
+                        if (remote.web) {
+                          void navigator.clipboard?.writeText(remote.web.baseUrl);
+                        }
+                      },
                     },
                   ]
                 : []),
@@ -177,16 +204,16 @@ export function RemotesSection({ repoId, onFetchRemote, onRemotesChanged }: Remo
                       <p className="truncate font-medium">{remote.name}</p>
                       <p
                         className="truncate font-mono text-[0.6875rem] text-muted-foreground"
-                        title={remote.fetchUrl}
+                        title={redactRemoteUrlForDisplay(remote.fetchUrl)}
                       >
-                        {remote.fetchUrl}
+                        {redactRemoteUrlForDisplay(remote.fetchUrl)}
                       </p>
                       {remote.pushUrl ? (
                         <p
                           className="truncate font-mono text-[0.6875rem] text-muted-foreground"
-                          title={remote.pushUrl}
+                          title={redactRemoteUrlForDisplay(remote.pushUrl)}
                         >
-                          {t('remotes.pushUrlPrefix')} {remote.pushUrl}
+                          {t('remotes.pushUrlPrefix')} {redactRemoteUrlForDisplay(remote.pushUrl)}
                         </p>
                       ) : null}
                     </div>

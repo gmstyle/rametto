@@ -937,5 +937,15 @@
     "initialize": "Inicializar",
     "update": "Actualizar",
     "copyPath": "Copiar ruta"
+  },
+  "webLinks": {
+    "openOnProvider": "Abrir en {{provider}}",
+    "copyLink": "Copiar enlace de {{provider}}",
+    "createPr": "Crear Pull Request en {{provider}}…",
+    "createMr": "Crear Merge Request en {{provider}}…",
+    "linkCopied": "Enlace web copiado.",
+    "openRepoOnProvider": "Abrir repositorio en {{provider}}",
+    "copyRepoLink": "Copiar enlace del repositorio ({{provider}})",
+    "openCommitOnProvider": "Abrir commit en {{provider}}"
   }
 }

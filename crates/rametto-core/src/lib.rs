@@ -16,6 +16,7 @@ mod mutations;
 mod patch;
 mod path;
 mod refs;
+mod remote_url;
 mod repository;
 mod service;
 mod signing;
@@ -62,6 +63,7 @@ pub use mutations::{
 pub use patch::build_patch;
 pub use path::{RawPath, os_string_from_bytes, path_bytes};
 pub use refs::{RefInfo, RefKind};
+pub use remote_url::{ForgeProvider, ParsedRemoteUrl, WebLinkTarget, parse_remote_url};
 pub use repository::{
     LOG_CURSOR_VERSION, LogCursor, RepositoryInfo, RepositoryOperation, RepositoryState,
 };

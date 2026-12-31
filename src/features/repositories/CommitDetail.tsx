@@ -23,15 +23,17 @@ import type {
   FileChangeKindDto,
   FileDiffDto_Serialize,
   InspectorLayoutDto,
+  RemoteWebInfoDto,
   ResetModeDto,
 } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import { loadFullFileDiff, openInEditor, revealInFileManager } from './api';
+import { loadFullFileDiff, openExternalUrl, openInEditor, revealInFileManager } from './api';
 import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useCommitDiff, useCommitSignature } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
+import { buildWebUrl } from './web-links';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
 
@@ -54,6 +56,8 @@ interface CommitDetailProps {
   onInteractiveRebase?: (oid: string) => void;
   /** Whether the inspected commit is currently HEAD. */
   isHeadCommit?: boolean;
+  /** Primary hosted remote web link metadata, when detected. */
+  webRemote?: RemoteWebInfoDto | null;
 }
 
 function statusLetter(status: FileChangeKindDto): string {
@@ -128,6 +132,7 @@ export function CommitDetail({
   onInspectFile,
   onInteractiveRebase,
   isHeadCommit = false,
+  webRemote = null,
 }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
   const query = useCommitDiff(repoId, oid);
@@ -220,52 +225,79 @@ export function CommitDetail({
   const hasBody = messageLines.slice(1).join('\n').trim().length > 0;
   const shaCopied = copiedOid === commit.oid;
 
-  const moreMenuItems: MenuEntry[] = history
-    ? [
-        {
-          kind: 'item',
-          key: 'revert',
-          label: t('history.revert'),
-          onSelect: () => {
-            setNoCommit(false);
-            setMainline(1);
-            history.clearError();
-            setActionDialog('revert');
+  const moreMenuItems: MenuEntry[] = [
+    ...(history
+      ? [
+          {
+            kind: 'item' as const,
+            key: 'revert',
+            label: t('history.revert'),
+            onSelect: () => {
+              setNoCommit(false);
+              setMainline(1);
+              history.clearError();
+              setActionDialog('revert');
+            },
           },
-        },
-        ...(onInteractiveRebase && !isHeadCommit
-          ? [
-              {
-                kind: 'item' as const,
-                key: 'interactive-rebase',
-                label: t('history.interactiveRebase'),
-                onSelect: () => onInteractiveRebase(commit.oid),
-              },
-            ]
-          : []),
-        {
-          kind: 'item',
-          key: 'reset',
-          label: t('history.resetHere'),
-          onSelect: () => {
-            setResetMode('mixed');
-            history.clearError();
-            setActionDialog('reset');
+          ...(onInteractiveRebase && !isHeadCommit
+            ? [
+                {
+                  kind: 'item' as const,
+                  key: 'interactive-rebase',
+                  label: t('history.interactiveRebase'),
+                  onSelect: () => onInteractiveRebase(commit.oid),
+                },
+              ]
+            : []),
+          {
+            kind: 'item' as const,
+            key: 'reset',
+            label: t('history.resetHere'),
+            onSelect: () => {
+              setResetMode('mixed');
+              history.clearError();
+              setActionDialog('reset');
+            },
           },
-        },
-        { kind: 'separator', key: 'sep' },
-        {
-          kind: 'item',
-          key: 'copy',
-          label: t('workspace.copySha'),
-          onSelect: () => {
-            void navigator.clipboard?.writeText(commit.oid);
-            setCopiedOid(commit.oid);
-            window.setTimeout(() => setCopiedOid(null), 1500);
+          { kind: 'separator' as const, key: 'sep' },
+          {
+            kind: 'item' as const,
+            key: 'copy',
+            label: t('workspace.copySha'),
+            onSelect: () => {
+              void navigator.clipboard?.writeText(commit.oid);
+              setCopiedOid(commit.oid);
+              window.setTimeout(() => setCopiedOid(null), 1500);
+            },
           },
-        },
-      ]
-    : [];
+        ]
+      : []),
+    ...(webRemote
+      ? [
+          ...(history ? [{ kind: 'separator' as const, key: 'sep-web' }] : []),
+          {
+            kind: 'item' as const,
+            key: 'open-web',
+            label: t('webLinks.openOnProvider', { provider: webRemote.providerLabel }),
+            onSelect: () => {
+              void openExternalUrl(
+                buildWebUrl(webRemote, { kind: 'commit', oid: commit.oid }),
+              ).catch(() => undefined);
+            },
+          },
+          {
+            kind: 'item' as const,
+            key: 'copy-web',
+            label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+            onSelect: () => {
+              void navigator.clipboard?.writeText(
+                buildWebUrl(webRemote, { kind: 'commit', oid: commit.oid }),
+              );
+            },
+          },
+        ]
+      : []),
+  ];
 
   const renderFileButton = (file: FileDiffDto_Serialize, label: string, indented: boolean) => {
     const selected = selectedFile?.path.bytesBase64 === file.path.bytesBase64;
@@ -326,6 +358,39 @@ export function CommitDetail({
           void navigator.clipboard?.writeText(fullPath);
         },
       },
+      ...(webRemote && file.status !== 'deleted'
+        ? [
+            { kind: 'separator' as const, key: 'sep-web' },
+            {
+              kind: 'item' as const,
+              key: 'open-file-web',
+              label: t('webLinks.openOnProvider', { provider: webRemote.providerLabel }),
+              onSelect: () => {
+                void openExternalUrl(
+                  buildWebUrl(webRemote, {
+                    kind: 'file',
+                    revision: oid,
+                    path: file.path.display,
+                  }),
+                ).catch(() => undefined);
+              },
+            },
+            {
+              kind: 'item' as const,
+              key: 'copy-file-web',
+              label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+              onSelect: () => {
+                void navigator.clipboard?.writeText(
+                  buildWebUrl(webRemote, {
+                    kind: 'file',
+                    revision: oid,
+                    path: file.path.display,
+                  }),
+                );
+              },
+            },
+          ]
+        : []),
     ];
     return (
       <RowContextMenu key={file.path.bytesBase64} items={fileMenu}>
@@ -527,55 +592,61 @@ export function CommitDetail({
             </div>
           </div>
 
-          {history ? (
+          {history || moreMenuItems.length > 0 ? (
             <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                disabled={history.busy}
-                onClick={() => {
-                  setNoCommit(false);
-                  setMainline(1);
-                  history.clearError();
-                  setActionDialog('cherryPick');
-                }}
-              >
-                <GitCommitHorizontal aria-hidden className="size-3.5" />
-                {t('history.cherryPick')}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="hidden h-7 px-2 text-xs sm:inline-flex"
-                disabled={history.busy}
-                onClick={() => {
-                  setNoCommit(false);
-                  setMainline(1);
-                  history.clearError();
-                  setActionDialog('revert');
-                }}
-              >
-                <Undo2 aria-hidden className="size-3.5" />
-                {t('history.revert')}
-              </Button>
-              <ActionMenu
-                trigger={
+              {history ? (
+                <>
                   <Button
                     type="button"
                     variant="outline"
-                    size="icon"
-                    className="size-7"
-                    aria-label={t('workspace.moreActions')}
-                    title={t('workspace.moreActions')}
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={history.busy}
+                    onClick={() => {
+                      setNoCommit(false);
+                      setMainline(1);
+                      history.clearError();
+                      setActionDialog('cherryPick');
+                    }}
                   >
-                    <MoreHorizontal aria-hidden className="size-3.5" />
+                    <GitCommitHorizontal aria-hidden className="size-3.5" />
+                    {t('history.cherryPick')}
                   </Button>
-                }
-                items={moreMenuItems}
-              />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="hidden h-7 px-2 text-xs sm:inline-flex"
+                    disabled={history.busy}
+                    onClick={() => {
+                      setNoCommit(false);
+                      setMainline(1);
+                      history.clearError();
+                      setActionDialog('revert');
+                    }}
+                  >
+                    <Undo2 aria-hidden className="size-3.5" />
+                    {t('history.revert')}
+                  </Button>
+                </>
+              ) : null}
+              {moreMenuItems.length > 0 ? (
+                <ActionMenu
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-7"
+                      aria-label={t('workspace.moreActions')}
+                      title={t('workspace.moreActions')}
+                    >
+                      <MoreHorizontal aria-hidden className="size-3.5" />
+                    </Button>
+                  }
+                  items={moreMenuItems}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>

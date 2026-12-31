@@ -28,7 +28,9 @@ describe('RemotesSection', () => {
     vi.clearAllMocks();
     repositoryRemotes.mockResolvedValue({
       status: 'ok',
-      data: [{ name: 'origin', fetchUrl: 'https://example.com/repo.git', pushUrl: null }],
+      data: [
+        { name: 'origin', fetchUrl: 'https://example.com/repo.git', pushUrl: null, web: null },
+      ],
     });
     addRemote.mockResolvedValue({ status: 'ok', data: null });
     renameRemote.mockResolvedValue({ status: 'ok', data: null });
@@ -103,5 +105,26 @@ describe('RemotesSection', () => {
     await user.click(within(confirmDialog).getByRole('button', { name: 'Remove remote' }));
     await waitFor(() => expect(removeRemote).toHaveBeenCalledWith('repo-1', 'origin'));
     expect(onRemotesChanged).toHaveBeenCalledTimes(4);
+  });
+
+  it('masks embedded credentials in displayed remote URLs', async () => {
+    repositoryRemotes.mockResolvedValue({
+      status: 'ok',
+      data: [
+        {
+          name: 'bitbucket',
+          fetchUrl: 'https://alice:secret_token@bitbucket.org/ws/repo.git',
+          pushUrl: 'https://bob:push_secret@bitbucket.org/ws/repo.git',
+          web: null,
+        },
+      ],
+    });
+
+    renderWithQueryClient(<RemotesSection repoId="repo-1" />);
+
+    const fetchEl = await screen.findByText('https://***@bitbucket.org/ws/repo.git');
+    expect(fetchEl).toHaveAttribute('title', 'https://***@bitbucket.org/ws/repo.git');
+    expect(screen.queryByText(/secret_token/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/push_secret/)).not.toBeInTheDocument();
   });
 });

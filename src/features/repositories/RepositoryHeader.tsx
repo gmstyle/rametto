@@ -5,13 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
-import type { RepositoryDto } from '@/lib/bindings';
+import type { RemoteWebInfoDto, RepositoryDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
-import { openInEditor, openInTerminal, revealInFileManager } from './api';
+import { openExternalUrl, openInEditor, openInTerminal, revealInFileManager } from './api';
 import { useRepositoryState } from './queries';
 import { SyncToolbar } from './SyncToolbar';
 import type { SyncOperationsController } from './use-sync-operations';
+import { buildWebUrl, isMergeRequestProvider } from './web-links';
 
 interface RepositoryHeaderProps {
   /** Opened repository identity. */
@@ -26,6 +27,8 @@ interface RepositoryHeaderProps {
   onOpenRepoSettings?: () => void;
   /** Whether the currently active tab is a linked worktree rather than the main worktree. */
   isLinkedWorktree?: boolean;
+  /** Primary hosted remote web link metadata, when detected. */
+  webRemote?: RemoteWebInfoDto | null;
 }
 
 /** Single-row Fork-style repository action bar. */
@@ -36,6 +39,7 @@ export function RepositoryHeader({
   onOpenReflog,
   onOpenRepoSettings,
   isLinkedWorktree = false,
+  webRemote = null,
 }: RepositoryHeaderProps) {
   const { t } = useTranslation();
   const { data, error, isPending } = useRepositoryState(repository.repoId);
@@ -85,6 +89,56 @@ export function RepositoryHeader({
         void navigator.clipboard?.writeText(repository.root.display);
       },
     },
+    ...(webRemote
+      ? [
+          { kind: 'separator' as const, key: 'sep-web' },
+          {
+            kind: 'item' as const,
+            key: 'open-web',
+            label: t('webLinks.openOnProvider', { provider: webRemote.providerLabel }),
+            onSelect: () => {
+              setExternalError(null);
+              void openExternalUrl(buildWebUrl(webRemote, { kind: 'repository' })).catch((err) => {
+                setExternalError(t(commandErrorMessageKey(err) ?? 'external.openError'));
+              });
+            },
+          },
+          {
+            kind: 'item' as const,
+            key: 'copy-web',
+            label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+            onSelect: () => {
+              void navigator.clipboard?.writeText(webRemote.baseUrl);
+            },
+          },
+          ...(data && !data.head.detached && !data.head.unborn && data.head.branch
+            ? [
+                {
+                  kind: 'item' as const,
+                  key: 'create-pr',
+                  label: t(
+                    isMergeRequestProvider(webRemote.provider)
+                      ? 'webLinks.createMr'
+                      : 'webLinks.createPr',
+                    { provider: webRemote.providerLabel },
+                  ),
+                  onSelect: () => {
+                    const headBranch = data.head.branch;
+                    if (!headBranch) {
+                      return;
+                    }
+                    setExternalError(null);
+                    void openExternalUrl(
+                      buildWebUrl(webRemote, { kind: 'createPr', headBranch }),
+                    ).catch((err) => {
+                      setExternalError(t(commandErrorMessageKey(err) ?? 'external.openError'));
+                    });
+                  },
+                },
+              ]
+            : []),
+        ]
+      : []),
   ];
 
   return (
