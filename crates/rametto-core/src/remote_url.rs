@@ -1,7 +1,8 @@
-//! Pure parser for Git remote URLs and zero-auth web link builder.
+//! Pure parser for Git remote URLs and hosting provider detection.
 //!
 //! Supports GitHub (including GitHub Enterprise), GitLab (including nested
 //! subgroups and self-managed instances), Bitbucket, and Gitea/Forgejo/Codeberg.
+//! Zero-auth web link construction lives in `src/features/repositories/web-links.ts`.
 
 /// Supported Git hosting provider families for zero-auth web links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,42 +15,6 @@ pub enum ForgeProvider {
     Bitbucket,
     /// Gitea, Forgejo, and Codeberg hosts.
     GiteaForgejo,
-}
-
-/// Target page inside a hosted repository.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WebLinkTarget<'a> {
-    /// Repository root page.
-    Repository,
-    /// Single commit page.
-    Commit {
-        /// Commit SHA/OID.
-        oid: &'a str,
-    },
-    /// Branch tree page.
-    Branch {
-        /// Branch name (without `refs/heads/` or remote prefix).
-        name: &'a str,
-    },
-    /// Tag or release page.
-    Tag {
-        /// Tag name (without `refs/tags/`).
-        name: &'a str,
-    },
-    /// File blob/source view at a given revision.
-    File {
-        /// Commit SHA, branch, or tag name.
-        revision: &'a str,
-        /// Repository-relative POSIX file path.
-        path: &'a str,
-    },
-    /// New pull/merge request comparison page.
-    CreatePullRequest {
-        /// Source branch name.
-        head_branch: &'a str,
-        /// Optional target base branch name.
-        base_branch: Option<&'a str>,
-    },
 }
 
 /// Normalized metadata extracted from a supported Git remote URL.
@@ -82,112 +47,6 @@ impl ParsedRemoteUrl {
                     "Gitea"
                 }
             }
-        }
-    }
-
-    /// Builds a normalized `https://` web URL for the requested target.
-    #[must_use]
-    pub fn build_url(&self, target: &WebLinkTarget<'_>) -> String {
-        let base = &self.web_base_url;
-        match *target {
-            WebLinkTarget::Repository => base.clone(),
-            WebLinkTarget::Commit { oid } => match self.provider {
-                ForgeProvider::GitHub | ForgeProvider::GiteaForgejo => {
-                    format!("{base}/commit/{}", encode_query_component(oid))
-                }
-                ForgeProvider::GitLab => {
-                    format!("{base}/-/commit/{}", encode_query_component(oid))
-                }
-                ForgeProvider::Bitbucket => {
-                    format!("{base}/commits/{}", encode_query_component(oid))
-                }
-            },
-            WebLinkTarget::Branch { name } => match self.provider {
-                ForgeProvider::GitHub => format!("{base}/tree/{}", encode_path_segments(name)),
-                ForgeProvider::GitLab => format!("{base}/-/tree/{}", encode_path_segments(name)),
-                ForgeProvider::Bitbucket => format!("{base}/src/{}", encode_path_segments(name)),
-                ForgeProvider::GiteaForgejo => {
-                    format!("{base}/src/branch/{}", encode_path_segments(name))
-                }
-            },
-            WebLinkTarget::Tag { name } => match self.provider {
-                ForgeProvider::GitHub => {
-                    format!("{base}/releases/tag/{}", encode_path_segments(name))
-                }
-                ForgeProvider::GitLab => format!("{base}/-/tags/{}", encode_path_segments(name)),
-                ForgeProvider::Bitbucket => format!("{base}/src/{}", encode_path_segments(name)),
-                ForgeProvider::GiteaForgejo => {
-                    format!("{base}/src/tag/{}", encode_path_segments(name))
-                }
-            },
-            WebLinkTarget::File { revision, path } => match self.provider {
-                ForgeProvider::GitHub => format!(
-                    "{base}/blob/{}/{}",
-                    encode_path_segments(revision),
-                    encode_path_segments(path)
-                ),
-                ForgeProvider::GitLab => format!(
-                    "{base}/-/blob/{}/{}",
-                    encode_path_segments(revision),
-                    encode_path_segments(path)
-                ),
-                ForgeProvider::Bitbucket => format!(
-                    "{base}/src/{}/{}",
-                    encode_path_segments(revision),
-                    encode_path_segments(path)
-                ),
-                ForgeProvider::GiteaForgejo => format!(
-                    "{base}/src/commit/{}/{}",
-                    encode_path_segments(revision),
-                    encode_path_segments(path)
-                ),
-            },
-            WebLinkTarget::CreatePullRequest {
-                head_branch,
-                base_branch,
-            } => match self.provider {
-                ForgeProvider::GitHub => match base_branch {
-                    Some(target_branch) => format!(
-                        "{base}/compare/{}...{}?expand=1",
-                        encode_path_segments(target_branch),
-                        encode_path_segments(head_branch)
-                    ),
-                    None => format!(
-                        "{base}/compare/{}?expand=1",
-                        encode_path_segments(head_branch)
-                    ),
-                },
-                ForgeProvider::GitLab => match base_branch {
-                    Some(target_branch) => format!(
-                        "{base}/-/merge_requests/new?merge_request%5Bsource_branch%5D={}&merge_request%5Btarget_branch%5D={}",
-                        encode_query_component(head_branch),
-                        encode_query_component(target_branch)
-                    ),
-                    None => format!(
-                        "{base}/-/merge_requests/new?merge_request%5Bsource_branch%5D={}",
-                        encode_query_component(head_branch)
-                    ),
-                },
-                ForgeProvider::Bitbucket => match base_branch {
-                    Some(target_branch) => format!(
-                        "{base}/pull-requests/new?source={}&dest={}",
-                        encode_query_component(head_branch),
-                        encode_query_component(target_branch)
-                    ),
-                    None => format!(
-                        "{base}/pull-requests/new?source={}",
-                        encode_query_component(head_branch)
-                    ),
-                },
-                ForgeProvider::GiteaForgejo => match base_branch {
-                    Some(target_branch) => format!(
-                        "{base}/compare/{}...{}",
-                        encode_path_segments(target_branch),
-                        encode_path_segments(head_branch)
-                    ),
-                    None => format!("{base}/compare/{}", encode_path_segments(head_branch)),
-                },
-            },
         }
     }
 }
@@ -356,13 +215,6 @@ fn strip_query_and_fragment(path: &str) -> &str {
         .map_or(before_query, |(head, _)| head)
 }
 
-fn encode_path_segments(path: &str) -> String {
-    path.split('/')
-        .map(encode_query_component)
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 fn encode_query_component(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -471,105 +323,5 @@ mod tests {
                 assert!(parse_remote_url(bad).is_none(), "expected None for {bad:?}");
             }
         }
-    }
-
-    #[test]
-    fn builds_provider_urls_with_encoding() {
-        let gh = parse_remote_url("git@github.com:gmstyle/rametto.git").unwrap();
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::Repository),
-            "https://github.com/gmstyle/rametto"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::Commit { oid: "abc123" }),
-            "https://github.com/gmstyle/rametto/commit/abc123"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::Branch { name: "feat/a b" }),
-            "https://github.com/gmstyle/rametto/tree/feat/a%20b"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::Tag { name: "v0.2.1" }),
-            "https://github.com/gmstyle/rametto/releases/tag/v0.2.1"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::File {
-                revision: "feat/x",
-                path: "src/my file.ts",
-            }),
-            "https://github.com/gmstyle/rametto/blob/feat/x/src/my%20file.ts"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::CreatePullRequest {
-                head_branch: "feat/new",
-                base_branch: None,
-            }),
-            "https://github.com/gmstyle/rametto/compare/feat/new?expand=1"
-        );
-        assert_eq!(
-            gh.build_url(&WebLinkTarget::CreatePullRequest {
-                head_branch: "feat/new",
-                base_branch: Some("main"),
-            }),
-            "https://github.com/gmstyle/rametto/compare/main...feat/new?expand=1"
-        );
-
-        let gl = parse_remote_url("git@gitlab.com:org/team/app.git").unwrap();
-        assert_eq!(
-            gl.build_url(&WebLinkTarget::Commit { oid: "abc123" }),
-            "https://gitlab.com/org/team/app/-/commit/abc123"
-        );
-        assert_eq!(
-            gl.build_url(&WebLinkTarget::Branch { name: "feat/x" }),
-            "https://gitlab.com/org/team/app/-/tree/feat/x"
-        );
-        assert_eq!(
-            gl.build_url(&WebLinkTarget::Tag { name: "v1.0.0" }),
-            "https://gitlab.com/org/team/app/-/tags/v1.0.0"
-        );
-        assert_eq!(
-            gl.build_url(&WebLinkTarget::File {
-                revision: "main",
-                path: "dir/file.rs",
-            }),
-            "https://gitlab.com/org/team/app/-/blob/main/dir/file.rs"
-        );
-        assert_eq!(
-            gl.build_url(&WebLinkTarget::CreatePullRequest {
-                head_branch: "feat/mr",
-                base_branch: Some("main"),
-            }),
-            "https://gitlab.com/org/team/app/-/merge_requests/new?merge_request%5Bsource_branch%5D=feat%2Fmr&merge_request%5Btarget_branch%5D=main"
-        );
-
-        let bb = parse_remote_url("git@bitbucket.org:ws/repo.git").unwrap();
-        assert_eq!(
-            bb.build_url(&WebLinkTarget::Commit { oid: "abc123" }),
-            "https://bitbucket.org/ws/repo/commits/abc123"
-        );
-        assert_eq!(
-            bb.build_url(&WebLinkTarget::CreatePullRequest {
-                head_branch: "feat/pr",
-                base_branch: None,
-            }),
-            "https://bitbucket.org/ws/repo/pull-requests/new?source=feat%2Fpr"
-        );
-
-        let cb = parse_remote_url("git@codeberg.org:owner/repo.git").unwrap();
-        assert_eq!(
-            cb.build_url(&WebLinkTarget::Branch { name: "dev" }),
-            "https://codeberg.org/owner/repo/src/branch/dev"
-        );
-        assert_eq!(
-            cb.build_url(&WebLinkTarget::Tag { name: "v0.1" }),
-            "https://codeberg.org/owner/repo/src/tag/v0.1"
-        );
-        assert_eq!(
-            cb.build_url(&WebLinkTarget::File {
-                revision: "abc123",
-                path: "README.md",
-            }),
-            "https://codeberg.org/owner/repo/src/commit/abc123/README.md"
-        );
     }
 }

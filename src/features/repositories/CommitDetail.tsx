@@ -107,10 +107,10 @@ export function CommitDetail({
   const stacked = inspectorLayout === 'right';
 
   const fullDiffMutation = useMutation({
-    mutationFn: (target: FileDiffDto_Serialize) =>
-      loadFullFileDiff(repoId, 'commit', oid, target.path),
-    onSuccess: (loaded) => {
-      const cacheKey = `${oid}:${loaded.path.bytesBase64}`;
+    mutationFn: (args: { commitOid: string; target: FileDiffDto_Serialize }) =>
+      loadFullFileDiff(repoId, 'commit', args.commitOid, args.target.path),
+    onSuccess: (loaded, variables) => {
+      const cacheKey = `${variables.commitOid}:${loaded.path.bytesBase64}`;
       setFullDiffs((current) => {
         const next = new Map(current);
         next.set(cacheKey, loaded);
@@ -682,7 +682,9 @@ export function CommitDetail({
               >
                 <DiffViewer
                   file={selectedFile}
-                  onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
+                  onLoadFullDiff={() =>
+                    fullDiffMutation.mutate({ commitOid: oid, target: selectedFile })
+                  }
                   loadingFullDiff={fullDiffMutation.isPending}
                   fullDiffError={fullDiffError}
                   onOpenFileHistory={

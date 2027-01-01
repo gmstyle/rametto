@@ -5,6 +5,8 @@ import { makeCommit, makeLogRow } from '@/test/fixtures';
 
 import {
   analyzeQuickSquashSelection,
+  analyzeQuickSquashWithIndex,
+  buildFirstParentIndex,
   buildQuickSquashRequest,
   defaultQuickSquashMessage,
 } from './quick-squash';
@@ -109,6 +111,23 @@ describe('analyzeQuickSquashSelection', () => {
     expect(belowMerge?.hasMergeInRange).toBe(true);
     expect(belowMerge?.canSquashIntoParent).toBe(true);
     expect(belowMerge?.canFixupIntoParent).toBe(false);
+  });
+
+  it('matches analyzeQuickSquashSelection when reusing a precomputed FirstParentIndex', () => {
+    const rowsWithMerge = [merge, c3, c2, c1, c0, side].map((commit) => makeLogRow(commit));
+    const index = buildFirstParentIndex(rowsWithMerge, merge.oid);
+    for (const selection of [
+      [c3.oid],
+      [c2.oid, c3.oid],
+      [c1.oid],
+      [c0.oid],
+      [side.oid],
+      [merge.oid],
+    ]) {
+      expect(analyzeQuickSquashWithIndex(index, selection)).toEqual(
+        analyzeQuickSquashSelection(rowsWithMerge, merge.oid, selection),
+      );
+    }
   });
 });
 

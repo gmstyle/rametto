@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { SplitHandle } from '@/components/ui/split-handle';
-import type { FileChangeKindDto, FileDiffDto_Serialize, InspectorLayoutDto } from '@/lib/bindings';
+import type { FileDiffDto_Serialize, InspectorLayoutDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +20,12 @@ import {
   stashDrop,
   stashPop,
 } from './api';
+import {
+  fileStats,
+  groupFilesByDirectory,
+  statusLetter,
+  statusLetterClass,
+} from './diff-file-utils';
 import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useStashDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
@@ -41,55 +47,6 @@ interface StashDetailProps {
   onStashMutated?: () => void;
   /** Optional callback to open file history or blame for a file. */
   onInspectFile?: (target: FileInspectorTarget) => void;
-}
-
-function statusLetter(status: FileChangeKindDto): string {
-  switch (status) {
-    case 'added':
-      return 'A';
-    case 'deleted':
-      return 'D';
-    case 'renamed':
-      return 'R';
-    case 'copied':
-      return 'C';
-    case 'typeChange':
-      return 'T';
-    case 'modified':
-      return 'M';
-    default:
-      return '?';
-  }
-}
-
-function statusLetterClass(status: FileChangeKindDto): string {
-  switch (status) {
-    case 'added':
-      return 'text-diff-addition-foreground';
-    case 'deleted':
-      return 'text-diff-deletion-foreground';
-    case 'modified':
-    case 'renamed':
-    case 'copied':
-      return 'text-warning';
-    default:
-      return 'text-muted-foreground';
-  }
-}
-
-function fileStats(file: FileDiffDto_Serialize): { added: number; deleted: number } {
-  let added = 0;
-  let deleted = 0;
-  for (const hunk of file.hunks) {
-    for (const line of hunk.lines) {
-      if (line.kind === 'addition') {
-        added += 1;
-      } else if (line.kind === 'deletion') {
-        deleted += 1;
-      }
-    }
-  }
-  return { added, deleted };
 }
 
 type StashActionKind = 'apply' | 'pop' | 'drop';
@@ -182,21 +139,7 @@ export function StashDetail({
         rawSelectedFile)
       : undefined;
 
-  const treeGroups = useMemo(() => {
-    const groups = new Map<string, { file: FileDiffDto_Serialize; label: string }[]>();
-    for (const file of files) {
-      const slash = file.path.display.lastIndexOf('/');
-      const dir = slash > 0 ? file.path.display.slice(0, slash) : '.';
-      const label = slash > 0 ? file.path.display.slice(slash + 1) : file.path.display;
-      const list = groups.get(dir);
-      if (list) {
-        list.push({ file, label });
-      } else {
-        groups.set(dir, [{ file, label }]);
-      }
-    }
-    return [...groups.entries()];
-  }, [files]);
+  const treeGroups = useMemo(() => groupFilesByDirectory(files), [files]);
 
   const errorKey = commandErrorMessageKey(query.error);
   const actionErrorKey = commandErrorMessageKey(actionMutation.error);

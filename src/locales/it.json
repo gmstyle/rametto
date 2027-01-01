@@ -300,7 +300,8 @@
     "selectedCount": "{{count}} selezionati",
     "clearSelection": "Annulla selezione",
     "copySelectedRelativePaths": "Copia {{count}} percorsi relativi",
-    "copySelectedFullPaths": "Copia {{count}} percorsi completi"
+    "copySelectedFullPaths": "Copia {{count}} percorsi completi",
+    "resizeChangesPane": "Ridimensiona pannello modifiche del working tree"
   },
   "diff": {
     "loading": "Caricamento del visualizzatore di diff…",
@@ -404,7 +405,10 @@
     "stagedSelected": "{{count}} file messi in stage.",
     "unstagedSelected": "{{count}} file rimossi dallo stage.",
     "discardSelectedTitle": "Scartare le modifiche a {{count}} file?",
-    "discardSelectedDescription": "Tutte le modifiche fuori stage dei {{count}} file selezionati andranno perse definitivamente."
+    "discardSelectedDescription": "Tutte le modifiche fuori stage dei {{count}} file selezionati andranno perse definitivamente.",
+    "stageFolder": "Stage cartella {{path}}",
+    "unstageFolder": "Unstage cartella {{path}}",
+    "discardFolder": "Scarta cartella {{path}}"
   },
   "commit": {
     "title": "Commit",
@@ -452,6 +456,8 @@
     "stashFile": "Metti file in stash…",
     "quickStashSelected": "Stash rapido di {{count}} file",
     "stashSelected": "Metti {{count}} file in stash…",
+    "quickStashFolder": "Stash rapido della cartella",
+    "stashFolder": "Metti cartella in stash…",
     "stashAllWithOptions": "Metti tutto in stash…",
     "pushSelectedDescription": "Salva i {{count}} file selezionati nello stack degli stash.",
     "pushedSelected": "{{count}} file salvati in stash.",

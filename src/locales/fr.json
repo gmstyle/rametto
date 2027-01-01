@@ -300,7 +300,8 @@
     "selectedCount": "{{count}} sélectionnés",
     "clearSelection": "Effacer la sélection",
     "copySelectedRelativePaths": "Copier {{count}} chemins relatifs",
-    "copySelectedFullPaths": "Copier {{count}} chemins complets"
+    "copySelectedFullPaths": "Copier {{count}} chemins complets",
+    "resizeChangesPane": "Redimensionner le panneau des modifications locales"
   },
   "diff": {
     "loading": "Chargement de la visionneuse de diff…",
@@ -404,7 +405,10 @@
     "stagedSelected": "{{count}} fichiers indexés.",
     "unstagedSelected": "{{count}} fichiers désindexés.",
     "discardSelectedTitle": "Annuler les modifications de {{count}} fichiers ?",
-    "discardSelectedDescription": "Toutes les modifications non indexées des {{count}} fichiers sélectionnés seront définitivement perdues."
+    "discardSelectedDescription": "Toutes les modifications non indexées des {{count}} fichiers sélectionnés seront définitivement perdues.",
+    "stageFolder": "Indexer le dossier {{path}}",
+    "unstageFolder": "Désindexer le dossier {{path}}",
+    "discardFolder": "Annuler le dossier {{path}}"
   },
   "commit": {
     "title": "Commit",
@@ -452,6 +456,8 @@
     "stashFile": "Remiser le fichier…",
     "quickStashSelected": "Stash rapide de {{count}} fichiers",
     "stashSelected": "Remiser {{count}} fichiers…",
+    "quickStashFolder": "Stash rapide du dossier",
+    "stashFolder": "Remiser le dossier…",
     "stashAllWithOptions": "Tout remiser…",
     "pushSelectedDescription": "Enregistre les {{count}} fichiers sélectionnés dans la pile de remises.",
     "pushedSelected": "{{count}} fichiers remisés.",

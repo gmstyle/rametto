@@ -5,10 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
-import { Textarea } from '@/components/ui/textarea';
 import type { RawPathDto, RepositoryDto, ResetModeDto } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
 
@@ -25,6 +23,8 @@ import {
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
 import { CompareDialog, type CompareTarget } from './CompareDialog';
+import { CreateBranchDialog } from './CreateBranchDialog';
+import { CreateTagDialog } from './CreateTagDialog';
 import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
 import { InteractiveRebaseDialog } from './InteractiveRebaseDialog';
 import { OperationBanner } from './OperationBanner';
@@ -139,18 +139,8 @@ export function RepositoryWorkspace({
   } | null>(null);
   const [addWorktreeOpen, setAddWorktreeOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
-  const [branchAtOid, setBranchAtOid] = useState<{
-    oid: string;
-    name: string;
-    checkout: boolean;
-  } | null>(null);
-  const [tagAtOid, setTagAtOid] = useState<{
-    oid: string;
-    name: string;
-    message: string;
-    pushAfterCreate: boolean;
-    pushRemote: string;
-  } | null>(null);
+  const [branchAtOid, setBranchAtOid] = useState<string | null>(null);
+  const [tagAtOid, setTagAtOid] = useState<string | null>(null);
   const [resetAtOid, setResetAtOid] = useState<{ oid: string; mode: ResetModeDto } | null>(null);
   const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
   const [dragGraphPct, setDragGraphPct] = useState<number | null>(null);
@@ -252,7 +242,11 @@ export function RepositoryWorkspace({
           target.isContentEditable);
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setPaletteOpen((open) => !open);
+        if (onPaletteOpenChange) {
+          onPaletteOpenChange(!paletteOpen);
+        } else {
+          setLocalPaletteOpen((open) => !open);
+        }
       } else if (
         !onOpenShortcuts &&
         event.key === '?' &&
@@ -262,49 +256,30 @@ export function RepositoryWorkspace({
         !event.altKey
       ) {
         event.preventDefault();
-        setShortcutsOpen(true);
-      } else if (
-        event.code === 'Space' &&
-        !typing &&
-        !globalDialogOpen &&
-        !fileInspector &&
-        !rebaseBaseOid &&
-        !compareTarget &&
-        !quickSquashDialog &&
-        !addWorktreeOpen &&
-        !repoSettingsOpen &&
-        !paletteOpen &&
-        !reflogOpen &&
-        !shortcutsOpen &&
-        !branchAtOid &&
-        !tagAtOid &&
-        !resetAtOid &&
-        !isChangesMode &&
-        selectedCommitOid
-      ) {
-        event.preventDefault();
-        setPeekOid((current) => (current ? null : selectedCommitOid));
+        setLocalShortcutsOpen(true);
+      } else if (event.code === 'Space' && !typing && !isChangesMode && selectedCommitOid) {
+        if (peekOid !== null) {
+          event.preventDefault();
+          setPeekOid(null);
+        } else if (
+          !globalDialogOpen &&
+          document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+        ) {
+          event.preventDefault();
+          setPeekOid(selectedCommitOid);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    addWorktreeOpen,
-    branchAtOid,
-    compareTarget,
-    fileInspector,
     globalDialogOpen,
     isChangesMode,
     onOpenShortcuts,
+    onPaletteOpenChange,
     paletteOpen,
-    quickSquashDialog,
-    rebaseBaseOid,
-    reflogOpen,
-    repoSettingsOpen,
-    resetAtOid,
+    peekOid,
     selectedCommitOid,
-    shortcutsOpen,
-    tagAtOid,
   ]);
 
   const focusCommit = (oid: string) => {
@@ -533,17 +508,11 @@ export function RepositoryWorkspace({
                     onPeekCommit={(oid) => setPeekOid(oid)}
                     onCreateBranch={(oid) => {
                       createBranchMutation.reset();
-                      setBranchAtOid({ oid, name: '', checkout: true });
+                      setBranchAtOid(oid);
                     }}
                     onCreateTag={(oid) => {
                       createTagMutation.reset();
-                      setTagAtOid({
-                        oid,
-                        name: '',
-                        message: '',
-                        pushAfterCreate: false,
-                        pushRemote: defaultPushRemote,
-                      });
+                      setTagAtOid(oid);
                     }}
                     onCherryPick={(oid) =>
                       void history.runCherryPick({
@@ -745,181 +714,46 @@ export function RepositoryWorkspace({
         ) : null}
       </Dialog>
 
-      <Dialog
+      <CreateBranchDialog
         open={branchAtOid !== null}
-        onOpenChange={(open) => {
-          if (!open && !createBranchMutation.isPending) {
+        targetOid={branchAtOid}
+        sourceLabel={null}
+        trackUpstream={null}
+        pending={createBranchMutation.isPending}
+        errorText={createBranchMutation.isError ? t(branchErrorKey ?? 'refs.actionError') : null}
+        onClose={() => {
+          if (!createBranchMutation.isPending) {
             setBranchAtOid(null);
             createBranchMutation.reset();
           }
         }}
-        title={t('refs.createBranchTitle')}
-        description={
-          branchAtOid ? t('refs.targetSelected', { oid: branchAtOid.oid.slice(0, 7) }) : ''
-        }
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={createBranchMutation.isPending}
-              onClick={() => setBranchAtOid(null)}
-            >
-              {t('dialog.cancel')}
-            </Button>
-            <Button
-              type="button"
-              disabled={createBranchMutation.isPending || !branchAtOid?.name.trim()}
-              onClick={() => {
-                if (branchAtOid) {
-                  createBranchMutation.mutate({
-                    name: branchAtOid.name.trim(),
-                    targetOid: branchAtOid.oid,
-                    checkout: branchAtOid.checkout,
-                  });
-                }
-              }}
-            >
-              {createBranchMutation.isPending ? t('dialog.working') : t('refs.createBranchAction')}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{t('refs.branchNameLabel')}</span>
-            <Input
-              autoFocus
-              value={branchAtOid?.name ?? ''}
-              placeholder={t('refs.branchNamePlaceholder')}
-              onChange={(event) => {
-                if (branchAtOid) {
-                  setBranchAtOid({ ...branchAtOid, name: event.target.value });
-                }
-              }}
-            />
-          </label>
-          {branchAtOid ? (
-            <label className="inline-flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={branchAtOid.checkout}
-                onChange={(event) =>
-                  setBranchAtOid({ ...branchAtOid, checkout: event.target.checked })
-                }
-              />
-              {t('refs.checkoutAfterCreate')}
-            </label>
-          ) : null}
-        </div>
-        {createBranchMutation.isError ? (
-          <p role="alert" className="mt-2 text-sm text-danger">
-            {t(branchErrorKey ?? 'refs.actionError')}
-          </p>
-        ) : null}
-      </Dialog>
+        onSubmit={({ name, checkout }) => {
+          if (branchAtOid) {
+            createBranchMutation.mutate({ name, targetOid: branchAtOid, checkout });
+          }
+        }}
+      />
 
-      <Dialog
+      <CreateTagDialog
         open={tagAtOid !== null}
-        onOpenChange={(open) => {
-          if (!open && !createTagMutation.isPending) {
+        targetOid={tagAtOid}
+        sourceLabel={null}
+        remoteNames={remoteNames}
+        defaultPushRemote={defaultPushRemote}
+        pending={createTagMutation.isPending}
+        errorText={createTagMutation.isError ? t(tagErrorKey ?? 'refs.actionError') : null}
+        onClose={() => {
+          if (!createTagMutation.isPending) {
             setTagAtOid(null);
             createTagMutation.reset();
           }
         }}
-        title={t('refs.createTagTitle')}
-        description={tagAtOid ? t('refs.targetSelected', { oid: tagAtOid.oid.slice(0, 7) }) : ''}
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={createTagMutation.isPending}
-              onClick={() => setTagAtOid(null)}
-            >
-              {t('dialog.cancel')}
-            </Button>
-            <Button
-              type="button"
-              disabled={createTagMutation.isPending || !tagAtOid?.name.trim()}
-              onClick={() => {
-                if (tagAtOid) {
-                  createTagMutation.mutate({
-                    name: tagAtOid.name.trim(),
-                    targetOid: tagAtOid.oid,
-                    message: tagAtOid.message.trim() ? tagAtOid.message.trim() : null,
-                    pushRemote:
-                      tagAtOid.pushAfterCreate && tagAtOid.pushRemote ? tagAtOid.pushRemote : null,
-                  });
-                }
-              }}
-            >
-              {createTagMutation.isPending ? t('dialog.working') : t('refs.createTagAction')}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{t('refs.tagNameLabel')}</span>
-            <Input
-              autoFocus
-              value={tagAtOid?.name ?? ''}
-              placeholder={t('refs.tagNamePlaceholder')}
-              onChange={(event) => {
-                if (tagAtOid) {
-                  setTagAtOid({ ...tagAtOid, name: event.target.value });
-                }
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{t('refs.tagMessageLabel')}</span>
-            <Textarea
-              value={tagAtOid?.message ?? ''}
-              placeholder={t('refs.tagMessagePlaceholder')}
-              onChange={(event) => {
-                if (tagAtOid) {
-                  setTagAtOid({ ...tagAtOid, message: event.target.value });
-                }
-              }}
-            />
-          </label>
-          {remoteNames.length > 0 && tagAtOid ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={tagAtOid.pushAfterCreate}
-                  onChange={(event) =>
-                    setTagAtOid({ ...tagAtOid, pushAfterCreate: event.target.checked })
-                  }
-                />
-                {t('refs.pushAfterCreate', { remote: tagAtOid.pushRemote || defaultPushRemote })}
-              </label>
-              {remoteNames.length > 1 && tagAtOid.pushAfterCreate ? (
-                <Select
-                  aria-label={t('refs.pushRemoteLabel')}
-                  value={tagAtOid.pushRemote || defaultPushRemote}
-                  onChange={(event) => setTagAtOid({ ...tagAtOid, pushRemote: event.target.value })}
-                  className="h-7 w-auto text-xs"
-                >
-                  {remoteNames.map((remote) => (
-                    <option key={remote} value={remote}>
-                      {remote}
-                    </option>
-                  ))}
-                </Select>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {createTagMutation.isError ? (
-          <p role="alert" className="mt-2 text-sm text-danger">
-            {t(tagErrorKey ?? 'refs.actionError')}
-          </p>
-        ) : null}
-      </Dialog>
+        onSubmit={({ name, message, pushRemote }) => {
+          if (tagAtOid) {
+            createTagMutation.mutate({ name, targetOid: tagAtOid, message, pushRemote });
+          }
+        }}
+      />
 
       <Dialog
         open={resetAtOid !== null}

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commands } from '@/lib/bindings';
+import { makeRef } from '@/test/fixtures';
 import { renderWithQueryClient } from '@/test/utils';
 
 import { RemotesSection } from './RemotesSection';
@@ -26,6 +27,7 @@ const setRemoteUrl = vi.mocked(commands.setRemoteUrl);
 describe('RemotesSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('rametto:sidebar-collapsed-sections');
     repositoryRemotes.mockResolvedValue({
       status: 'ok',
       data: [
@@ -126,5 +128,37 @@ describe('RemotesSection', () => {
     expect(fetchEl).toHaveAttribute('title', 'https://***@bitbucket.org/ws/repo.git');
     expect(screen.queryByText(/secret_token/)).not.toBeInTheDocument();
     expect(screen.queryByText(/push_secret/)).not.toBeInTheDocument();
+  });
+
+  it('renders nested remote branches under each remote and toggles per-remote collapse', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <RemotesSection
+        repoId="repo-1"
+        remoteBranches={[
+          makeRef('origin/dev', { kind: 'remoteBranch', commitOid: 'oid-dev' }),
+          makeRef('origin/main', { kind: 'remoteBranch', commitOid: 'oid-main' }),
+        ]}
+        renderRemoteBranch={(ref, label) => (
+          <li key={ref.fullName}>
+            <span>{label}</span>
+          </li>
+        )}
+      />,
+    );
+
+    expect(await screen.findByText('https://example.com/repo.git')).toBeInTheDocument();
+    expect(screen.getByText('dev')).toBeInTheDocument();
+    expect(screen.getByText('main')).toBeInTheDocument();
+
+    const originToggle = screen.getByRole('button', { name: 'origin' });
+    expect(originToggle).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(originToggle);
+    expect(originToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('dev')).not.toBeInTheDocument();
+
+    await user.click(originToggle);
+    expect(screen.getByText('dev')).toBeInTheDocument();
   });
 });

@@ -21,7 +21,6 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { Select } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import type {
   DeleteRemoteRefRequestDto,
   MergeStrategyDto,
@@ -32,6 +31,7 @@ import type {
   StashEntryDto,
 } from '@/lib/bindings';
 import { commandErrorMessageKey } from '@/lib/errors';
+import { readStorageItem, writeStorageItem } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
 import {
@@ -54,10 +54,11 @@ import {
 import {
   useRepositoryRefs,
   useRepositoryRemotes,
-  useRepositoryStashes,
   useRepositoryState,
   useRepositoryStatus,
 } from './queries';
+import { CreateBranchDialog } from './CreateBranchDialog';
+import { CreateTagDialog } from './CreateTagDialog';
 import {
   findMatchingRemoteBranch,
   sortTags,
@@ -65,8 +66,10 @@ import {
   type TagSortMode,
 } from './ref-utils';
 import { RemotesSection } from './RemotesSection';
+import { StashesSection } from './StashesSection';
 import { SubmodulesSection } from './SubmodulesSection';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
+import { useSidebarSectionCollapsed } from './use-sidebar-sections';
 import {
   buildWebUrl,
   findRemoteWebInfo,
@@ -120,43 +123,25 @@ interface RefsSidebarProps {
   onAddWorktreeOpenChange?: (open: boolean) => void;
 }
 
-const groupOrder: readonly RefKindDto[] = ['localBranch', 'remoteBranch', 'other'];
-
 const TAG_SORT_STORAGE_KEY = 'rametto:tag-sort-mode';
 
 function readStoredTagSortMode(): TagSortMode {
-  try {
-    return window.localStorage.getItem(TAG_SORT_STORAGE_KEY) === 'name' ? 'name' : 'version';
-  } catch {
-    return 'version';
-  }
+  return readStorageItem(TAG_SORT_STORAGE_KEY) === 'name' ? 'name' : 'version';
 }
-
-const groupLabelKeys = {
-  localBranch: 'refs.groups.local',
-  remoteBranch: 'refs.groups.remote',
-  tag: 'refs.groups.tags',
-  other: 'refs.groups.other',
-} as const satisfies Record<RefKindDto, string>;
 
 type BranchDialogState =
   | {
       mode: 'create';
-      name: string;
+      initialName: string;
       targetOid: string | null;
       sourceLabel: string | null;
-      checkout: boolean;
       trackUpstream: string | null;
     }
   | { mode: 'rename'; oldName: string; name: string };
 
 interface TagDialogState {
-  name: string;
-  message: string;
   targetOid: string | null;
   sourceLabel: string | null;
-  pushAfterCreate: boolean;
-  pushRemote: string;
 }
 
 interface StashDialogState {
@@ -357,7 +342,6 @@ export function RefsSidebar({
   const [filter, setFilter] = useState('');
   const query = useRepositoryRefs(repoId);
   const remotesQuery = useRepositoryRemotes(repoId);
-  const stashesQuery = useRepositoryStashes(repoId);
   const stateQuery = useRepositoryState(repoId);
   const statusQuery = useRepositoryStatus(repoId);
   const [pinnedNames, setPinnedNames] = useState<string[]>([]);
@@ -398,11 +382,7 @@ export function RefsSidebar({
 
   const changeTagSortMode = (mode: TagSortMode) => {
     setTagSortMode(mode);
-    try {
-      window.localStorage.setItem(TAG_SORT_STORAGE_KEY, mode);
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
+    writeStorageItem(TAG_SORT_STORAGE_KEY, mode);
   };
 
   useEffect(() => {
@@ -455,14 +435,32 @@ export function RefsSidebar({
   });
 
   const errorKey = commandErrorMessageKey(query.error);
-  const stashErrorKey = commandErrorMessageKey(stashesQuery.error);
   const actionErrorKey = commandErrorMessageKey(actionMutation.error);
   const actionErrorText = actionMutation.isError ? t(actionErrorKey ?? 'refs.actionError') : null;
   const actionErrorIsConflict = actionErrorKey === 'errors.unresolvedConflicts';
   const hasOpenDialog =
     branchDialog !== null || tagDialog !== null || stashDialog !== null || confirm !== null;
 
-  const refs = useMemo(() => query.data ?? [], [query.data]);
+  const refs = useMemo(
+    () =>
+      (query.data ?? []).filter((ref) => {
+        if (ref.kind === 'remoteBranch' && ref.name.endsWith('/HEAD')) {
+          return false;
+        }
+        if (ref.kind === 'other' && ref.fullName === 'refs/stash') {
+          return false;
+        }
+        return true;
+      }),
+    [query.data],
+  );
+  const [localCollapsed, toggleLocal] = useSidebarSectionCollapsed('localBranch', false);
+  const [otherCollapsed, toggleOther] = useSidebarSectionCollapsed('other', true);
+  const [tagsCollapsed, toggleTags] = useSidebarSectionCollapsed('tag', false);
+  const hasFilter = filter.trim().length > 0;
+  const localEffectiveCollapsed = hasFilter ? false : localCollapsed;
+  const tagsEffectiveCollapsed = hasFilter ? false : tagsCollapsed;
+  const otherEffectiveCollapsed = hasFilter ? false : otherCollapsed;
 
   const grouped = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -473,10 +471,9 @@ export function RefsSidebar({
         )
       : refs;
     const groups = new Map<RefKindDto, RepositoryRefDto_Serialize[]>();
-    for (const kind of groupOrder) {
+    for (const kind of ['localBranch', 'remoteBranch', 'tag', 'other'] as const) {
       groups.set(kind, []);
     }
-    groups.set('tag', []);
     for (const ref of filtered) {
       const list = groups.get(ref.kind);
       if (list) {
@@ -597,10 +594,9 @@ export function RefsSidebar({
     actionMutation.reset();
     setBranchDialog({
       mode: 'create',
-      name: options.name ?? '',
+      initialName: options.name ?? '',
       targetOid: options.targetOid !== undefined ? options.targetOid : targetOid,
       sourceLabel: options.sourceLabel ?? null,
-      checkout: true,
       trackUpstream: options.trackUpstream ?? null,
     });
   };
@@ -611,12 +607,8 @@ export function RefsSidebar({
   }) => {
     actionMutation.reset();
     setTagDialog({
-      name: '',
-      message: '',
       targetOid: options.targetOid !== undefined ? options.targetOid : targetOid,
       sourceLabel: options.sourceLabel ?? null,
-      pushAfterCreate: false,
-      pushRemote: defaultPushRemote,
     });
   };
 
@@ -1282,90 +1274,98 @@ export function RefsSidebar({
         ) : null}
 
         {query.isSuccess && hasMatches
-          ? groupOrder.map((kind) => {
-              const entries = grouped.get(kind) ?? [];
+          ? (() => {
+              const entries = grouped.get('localBranch') ?? [];
               if (entries.length === 0) {
                 return null;
               }
-              const headingId = `refs-group-${kind}`;
-              if (kind === 'localBranch') {
-                const rootEntries: RepositoryRefDto_Serialize[] = [];
-                const folders = new Map<string, RepositoryRefDto_Serialize[]>();
-                for (const ref of entries) {
-                  const slash = ref.name.indexOf('/');
-                  if (slash > 0) {
-                    const prefix = ref.name.slice(0, slash + 1);
-                    const list = folders.get(prefix);
-                    if (list) {
-                      list.push(ref);
-                    } else {
-                      folders.set(prefix, [ref]);
-                    }
+              const rootEntries: RepositoryRefDto_Serialize[] = [];
+              const folders = new Map<string, RepositoryRefDto_Serialize[]>();
+              for (const ref of entries) {
+                const slash = ref.name.indexOf('/');
+                if (slash > 0) {
+                  const prefix = ref.name.slice(0, slash + 1);
+                  const list = folders.get(prefix);
+                  if (list) {
+                    list.push(ref);
                   } else {
-                    rootEntries.push(ref);
+                    folders.set(prefix, [ref]);
                   }
+                } else {
+                  rootEntries.push(ref);
                 }
-                return (
-                  <section key={kind} aria-labelledby={headingId} className="mb-3 last:mb-0">
-                    <h3
-                      id={headingId}
-                      className="flex items-center justify-between px-1 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase"
-                    >
-                      <span>{t(groupLabelKeys[kind])}</span>
-                      <span className="font-mono tabular-nums">{entries.length}</span>
-                    </h3>
-                    <ul className="mt-1 space-y-0.5">
-                      {rootEntries.map((ref) => renderRefRow(ref, ref.name, false))}
-                    </ul>
-                    {[...folders.entries()].map(([prefix, folderRefs]) => {
-                      const collapsed = Boolean(collapsedFolders[prefix]);
-                      return (
-                        <div key={prefix} className="mt-0.5">
-                          <button
-                            type="button"
-                            aria-expanded={!collapsed}
-                            onClick={() => toggleFolder(prefix)}
-                            className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                          >
-                            {collapsed ? (
-                              <ChevronRight aria-hidden className="size-3" />
-                            ) : (
-                              <ChevronDown aria-hidden className="size-3" />
-                            )}
-                            <span className="truncate font-medium">{prefix}</span>
-                            <span className="ml-auto font-mono text-[0.6875rem] tabular-nums">
-                              {folderRefs.length}
-                            </span>
-                          </button>
-                          {!collapsed ? (
-                            <ul className="space-y-0.5">
-                              {folderRefs.map((ref) =>
-                                renderRefRow(ref, ref.name.slice(prefix.length), true),
-                              )}
-                            </ul>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </section>
-                );
               }
               return (
-                <section key={kind} aria-labelledby={headingId} className="mb-3 last:mb-0">
+                <section aria-labelledby="refs-group-localBranch" className="mb-3 last:mb-0">
                   <h3
-                    id={headingId}
-                    className="flex items-center justify-between px-1 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase"
+                    id="refs-group-localBranch"
+                    className="text-[0.6875rem] font-semibold tracking-wide"
                   >
-                    <span>{t(groupLabelKeys[kind])}</span>
-                    <span className="font-mono tabular-nums">{entries.length}</span>
+                    <button
+                      type="button"
+                      aria-expanded={!localEffectiveCollapsed}
+                      onClick={toggleLocal}
+                      className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-muted-foreground uppercase transition-colors hover:bg-surface-muted hover:text-foreground"
+                    >
+                      {localEffectiveCollapsed ? (
+                        <ChevronRight aria-hidden className="size-3 shrink-0" />
+                      ) : (
+                        <ChevronDown aria-hidden className="size-3 shrink-0" />
+                      )}
+                      <span>{t('refs.groups.local')}</span>
+                      <span className="ml-auto font-mono tabular-nums">{entries.length}</span>
+                    </button>
                   </h3>
-                  <ul className="mt-1 space-y-0.5">
-                    {entries.map((ref) => renderRefRow(ref, ref.name, false))}
-                  </ul>
+                  {!localEffectiveCollapsed ? (
+                    <>
+                      <ul className="mt-1 space-y-0.5">
+                        {rootEntries.map((ref) => renderRefRow(ref, ref.name, false))}
+                      </ul>
+                      {[...folders.entries()].map(([prefix, folderRefs]) => {
+                        const collapsed = Boolean(collapsedFolders[prefix]);
+                        return (
+                          <div key={prefix} className="mt-0.5">
+                            <button
+                              type="button"
+                              aria-expanded={!collapsed}
+                              onClick={() => toggleFolder(prefix)}
+                              className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+                            >
+                              {collapsed ? (
+                                <ChevronRight aria-hidden className="size-3" />
+                              ) : (
+                                <ChevronDown aria-hidden className="size-3" />
+                              )}
+                              <span className="truncate font-medium">{prefix}</span>
+                              <span className="ml-auto font-mono text-[0.6875rem] tabular-nums">
+                                {folderRefs.length}
+                              </span>
+                            </button>
+                            {!collapsed ? (
+                              <ul className="space-y-0.5">
+                                {folderRefs.map((ref) =>
+                                  renderRefRow(ref, ref.name.slice(prefix.length), true),
+                                )}
+                              </ul>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : null}
                 </section>
               );
-            })
+            })()
           : null}
+
+        <RemotesSection
+          repoId={repoId}
+          onFetchRemote={onFetchRemote}
+          onRemotesChanged={onRemotesChanged}
+          remoteBranches={grouped.get('remoteBranch') ?? []}
+          renderRemoteBranch={renderRefRow}
+          filter={filter}
+        />
 
         {query.isSuccess && (!filter.trim() || sortedTagEntries.length > 0) ? (
           <section aria-labelledby="refs-group-tag" className="mt-3 border-t border-border pt-2.5">
@@ -1373,10 +1373,22 @@ export function RefsSidebar({
               <div className="flex flex-wrap items-center justify-between gap-1 px-1">
                 <h3
                   id="refs-group-tag"
-                  className="flex min-w-0 items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase"
+                  className="flex min-w-0 flex-1 items-center text-[0.6875rem] font-semibold tracking-wide"
                 >
-                  <span>{t('refs.groups.tags')}</span>
-                  <span className="font-mono tabular-nums">{sortedTagEntries.length}</span>
+                  <button
+                    type="button"
+                    aria-expanded={!tagsEffectiveCollapsed}
+                    onClick={toggleTags}
+                    className="flex min-w-0 items-center gap-1 rounded px-0.5 py-0.5 text-left text-muted-foreground uppercase transition-colors hover:bg-surface-muted hover:text-foreground"
+                  >
+                    {tagsEffectiveCollapsed ? (
+                      <ChevronRight aria-hidden className="size-3 shrink-0" />
+                    ) : (
+                      <ChevronDown aria-hidden className="size-3 shrink-0" />
+                    )}
+                    <span>{t('refs.groups.tags')}</span>
+                    <span className="font-mono tabular-nums">{sortedTagEntries.length}</span>
+                  </button>
                 </h3>
                 <Button
                   type="button"
@@ -1393,129 +1405,33 @@ export function RefsSidebar({
                 </Button>
               </div>
             </RowContextMenu>
-            {sortedTagEntries.length === 0 ? (
-              <p className="mt-1 px-1 text-xs text-muted-foreground">{t('refs.emptyTags')}</p>
-            ) : (
-              <ul className="mt-1 space-y-0.5">
-                {sortedTagEntries.map((ref) => renderRefRow(ref, ref.name, false))}
-              </ul>
-            )}
+            {!tagsEffectiveCollapsed ? (
+              sortedTagEntries.length === 0 ? (
+                <p className="mt-1 px-1 text-xs text-muted-foreground">{t('refs.emptyTags')}</p>
+              ) : (
+                <ul className="mt-1 space-y-0.5">
+                  {sortedTagEntries.map((ref) => renderRefRow(ref, ref.name, false))}
+                </ul>
+              )
+            ) : null}
           </section>
         ) : null}
 
-        <section aria-label={t('stashes.title')} className="mt-3 border-t border-border pt-2.5">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h3 className="text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
-              {t('stashes.title')}
-            </h3>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[0.6875rem]"
-              disabled={actionMutation.isPending}
-              aria-label={t('stashes.push')}
-              onClick={() => {
-                actionMutation.reset();
-                setStashDialog({ message: '', includeUntracked: false });
-              }}
-            >
-              <Plus aria-hidden className="size-3" />
-              {t('stashes.pushShort')}
-            </Button>
-          </div>
-          {stashesQuery.isPending ? (
-            <p role="status" className="mt-1 px-1 text-xs text-muted-foreground">
-              {t('stashes.loading')}
-            </p>
-          ) : null}
-          {stashesQuery.isError ? (
-            <p role="alert" className="mt-1 px-1 text-xs text-danger">
-              {t(stashErrorKey ?? 'stashes.error')}
-            </p>
-          ) : null}
-          {stashesQuery.isSuccess && stashesQuery.data.length === 0 ? (
-            <p className="mt-1 px-1 text-xs text-muted-foreground">{t('stashes.empty')}</p>
-          ) : null}
-          {stashesQuery.isSuccess && stashesQuery.data.length > 0 ? (
-            <ul className="mt-1 space-y-0.5">
-              {stashesQuery.data.map((entry) => {
-                const label = entry.message || t('stashes.unnamed', { index: entry.index });
-                const stashMenu: MenuEntry[] = [
-                  {
-                    kind: 'item',
-                    key: 'apply',
-                    label: t('stashes.applyAria', { index: entry.index }),
-                    onSelect: () => runAction({ kind: 'stashApply', index: entry.index }),
-                  },
-                  {
-                    kind: 'item',
-                    key: 'pop',
-                    label: t('stashes.popAria', { index: entry.index }),
-                    onSelect: () => runAction({ kind: 'stashPop', index: entry.index }),
-                  },
-                  { kind: 'separator', key: 'sep' },
-                  {
-                    kind: 'item',
-                    key: 'drop',
-                    label: t('stashes.dropAria', { index: entry.index }),
-                    destructive: true,
-                    onSelect: () => {
-                      actionMutation.reset();
-                      setConfirm({
-                        kind: 'dropStash',
-                        index: entry.index,
-                        message: entry.message,
-                      });
-                    },
-                  },
-                ];
-                const stashSelected = selectedStashIndex === entry.index;
-                return (
-                  <li key={`${String(entry.index)}:${entry.oid}`}>
-                    <RowContextMenu items={stashMenu}>
-                      <div
-                        className={cn(
-                          'group flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-muted',
-                          stashSelected && 'bg-accent text-accent-foreground',
-                        )}
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={stashSelected}
-                          onClick={() => onSelectStash?.(entry)}
-                          className="min-w-0 flex-1 truncate px-1.5 py-1 text-left text-xs"
-                          title={label}
-                        >
-                          {label}
-                        </button>
-                        <ActionMenu
-                          trigger={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="mr-0.5 size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                              aria-label={t('refs.actionsFor', { name: label })}
-                            >
-                              <MoreHorizontal aria-hidden className="size-3.5" />
-                            </Button>
-                          }
-                          items={stashMenu}
-                        />
-                      </div>
-                    </RowContextMenu>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-        </section>
-
-        <RemotesSection
+        <StashesSection
           repoId={repoId}
-          onFetchRemote={onFetchRemote}
-          onRemotesChanged={onRemotesChanged}
+          selectedStashIndex={selectedStashIndex}
+          disabled={actionMutation.isPending}
+          onSelectStash={onSelectStash}
+          onOpenPushDialog={() => {
+            actionMutation.reset();
+            setStashDialog({ message: '', includeUntracked: false });
+          }}
+          onApplyStash={(index) => runAction({ kind: 'stashApply', index })}
+          onPopStash={(index) => runAction({ kind: 'stashPop', index })}
+          onDropStash={(entry) => {
+            actionMutation.reset();
+            setConfirm({ kind: 'dropStash', index: entry.index, message: entry.message });
+          }}
         />
 
         <WorktreesSection
@@ -1527,6 +1443,37 @@ export function RefsSidebar({
         />
 
         <SubmodulesSection repoId={repoId} onOpenPathInTab={onOpenPathInTab} />
+
+        {query.isSuccess && (grouped.get('other') ?? []).length > 0 ? (
+          <section
+            aria-labelledby="refs-group-other"
+            className="mt-3 border-t border-border pt-2.5"
+          >
+            <h3 id="refs-group-other" className="text-[0.6875rem] font-semibold tracking-wide">
+              <button
+                type="button"
+                aria-expanded={!otherEffectiveCollapsed}
+                onClick={toggleOther}
+                className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-muted-foreground uppercase transition-colors hover:bg-surface-muted hover:text-foreground"
+              >
+                {otherEffectiveCollapsed ? (
+                  <ChevronRight aria-hidden className="size-3 shrink-0" />
+                ) : (
+                  <ChevronDown aria-hidden className="size-3 shrink-0" />
+                )}
+                <span>{t('refs.groups.other')}</span>
+                <span className="ml-auto font-mono tabular-nums">
+                  {(grouped.get('other') ?? []).length}
+                </span>
+              </button>
+            </h3>
+            {!otherEffectiveCollapsed ? (
+              <ul className="mt-1 space-y-0.5">
+                {(grouped.get('other') ?? []).map((ref) => renderRefRow(ref, ref.name, false))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
       </div>
 
       {actionErrorText && !hasOpenDialog ? (
@@ -1579,27 +1526,37 @@ export function RefsSidebar({
         </div>
       ) : null}
 
+      <CreateBranchDialog
+        open={branchDialog?.mode === 'create'}
+        initialName={branchDialog?.mode === 'create' ? branchDialog.initialName : ''}
+        targetOid={branchDialog?.mode === 'create' ? branchDialog.targetOid : null}
+        sourceLabel={branchDialog?.mode === 'create' ? branchDialog.sourceLabel : null}
+        trackUpstream={branchDialog?.mode === 'create' ? branchDialog.trackUpstream : null}
+        pending={actionMutation.isPending}
+        errorText={actionErrorText}
+        onClose={closeDialogs}
+        onSubmit={({ name, checkout }) => {
+          if (branchDialog?.mode === 'create') {
+            runAction({
+              kind: 'createBranch',
+              name,
+              targetOid: branchDialog.targetOid,
+              checkout,
+              trackUpstream: branchDialog.trackUpstream,
+            });
+          }
+        }}
+      />
+
       <Dialog
-        open={branchDialog !== null}
+        open={branchDialog?.mode === 'rename'}
         onOpenChange={(open) => {
           if (!open) {
             closeDialogs();
           }
         }}
-        title={
-          branchDialog?.mode === 'rename'
-            ? t('refs.renameBranchTitle')
-            : t('refs.createBranchTitle')
-        }
-        description={
-          branchDialog?.mode === 'rename'
-            ? branchDialog.oldName
-            : branchDialog?.sourceLabel
-              ? t('refs.fromSource', { source: branchDialog.sourceLabel })
-              : branchDialog?.targetOid
-                ? t('refs.targetSelected', { oid: branchDialog.targetOid.slice(0, 7) })
-                : t('refs.targetHead')
-        }
+        title={t('refs.renameBranchTitle')}
+        description={branchDialog?.mode === 'rename' ? branchDialog.oldName : undefined}
         footer={
           <>
             <Button
@@ -1612,33 +1569,22 @@ export function RefsSidebar({
             </Button>
             <Button
               type="button"
-              disabled={actionMutation.isPending || !branchDialog?.name.trim()}
+              disabled={
+                actionMutation.isPending ||
+                branchDialog?.mode !== 'rename' ||
+                !branchDialog.name.trim()
+              }
               onClick={() => {
-                if (!branchDialog) {
-                  return;
-                }
-                if (branchDialog.mode === 'rename') {
+                if (branchDialog?.mode === 'rename') {
                   runAction({
                     kind: 'renameBranch',
                     oldName: branchDialog.oldName,
                     newName: branchDialog.name.trim(),
                   });
-                } else {
-                  runAction({
-                    kind: 'createBranch',
-                    name: branchDialog.name.trim(),
-                    targetOid: branchDialog.targetOid,
-                    checkout: branchDialog.checkout,
-                    trackUpstream: branchDialog.trackUpstream,
-                  });
                 }
               }}
             >
-              {actionMutation.isPending
-                ? t('dialog.working')
-                : branchDialog?.mode === 'rename'
-                  ? t('refs.renameAction')
-                  : t('refs.createBranchAction')}
+              {actionMutation.isPending ? t('dialog.working') : t('refs.renameAction')}
             </Button>
           </>
         }
@@ -1648,57 +1594,29 @@ export function RefsSidebar({
             <span>{t('refs.branchNameLabel')}</span>
             <Input
               autoFocus
-              value={branchDialog?.name ?? ''}
+              value={branchDialog?.mode === 'rename' ? branchDialog.name : ''}
               placeholder={t('refs.branchNamePlaceholder')}
               onChange={(event) => {
-                if (branchDialog) {
+                if (branchDialog?.mode === 'rename') {
                   setBranchDialog({ ...branchDialog, name: event.target.value });
                 }
               }}
               onKeyDown={(event) => {
                 if (
                   event.key === 'Enter' &&
-                  branchDialog?.name.trim() &&
+                  branchDialog?.mode === 'rename' &&
+                  branchDialog.name.trim() &&
                   !actionMutation.isPending
                 ) {
-                  if (branchDialog.mode === 'rename') {
-                    runAction({
-                      kind: 'renameBranch',
-                      oldName: branchDialog.oldName,
-                      newName: branchDialog.name.trim(),
-                    });
-                  } else {
-                    runAction({
-                      kind: 'createBranch',
-                      name: branchDialog.name.trim(),
-                      targetOid: branchDialog.targetOid,
-                      checkout: branchDialog.checkout,
-                      trackUpstream: branchDialog.trackUpstream,
-                    });
-                  }
+                  runAction({
+                    kind: 'renameBranch',
+                    oldName: branchDialog.oldName,
+                    newName: branchDialog.name.trim(),
+                  });
                 }
               }}
             />
           </label>
-          {branchDialog?.mode === 'create' ? (
-            <div className="flex flex-col gap-1.5">
-              <label className="inline-flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={branchDialog.checkout}
-                  onChange={(event) =>
-                    setBranchDialog({ ...branchDialog, checkout: event.target.checked })
-                  }
-                />
-                {t('refs.checkoutAfterCreate')}
-              </label>
-              {branchDialog.trackUpstream ? (
-                <p className="text-xs text-muted-foreground">
-                  {t('refs.tracksUpstream', { upstream: branchDialog.trackUpstream })}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
         </div>
         {actionErrorText ? (
           <p role="alert" className="mt-2 text-sm text-danger">
@@ -1707,116 +1625,27 @@ export function RefsSidebar({
         ) : null}
       </Dialog>
 
-      <Dialog
+      <CreateTagDialog
         open={tagDialog !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            closeDialogs();
+        targetOid={tagDialog?.targetOid ?? null}
+        sourceLabel={tagDialog?.sourceLabel ?? null}
+        remoteNames={remoteNames}
+        defaultPushRemote={defaultPushRemote}
+        pending={actionMutation.isPending}
+        errorText={actionErrorText}
+        onClose={closeDialogs}
+        onSubmit={({ name, message, pushRemote }) => {
+          if (tagDialog) {
+            runAction({
+              kind: 'createTag',
+              name,
+              targetOid: tagDialog.targetOid,
+              message,
+              pushRemote,
+            });
           }
         }}
-        title={t('refs.createTagTitle')}
-        description={
-          tagDialog?.sourceLabel
-            ? t('refs.fromSource', { source: tagDialog.sourceLabel })
-            : tagDialog?.targetOid
-              ? t('refs.targetSelected', { oid: tagDialog.targetOid.slice(0, 7) })
-              : t('refs.targetHead')
-        }
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeDialogs}
-              disabled={actionMutation.isPending}
-            >
-              {t('dialog.cancel')}
-            </Button>
-            <Button
-              type="button"
-              disabled={actionMutation.isPending || !tagDialog?.name.trim()}
-              onClick={() => {
-                if (!tagDialog) {
-                  return;
-                }
-                runAction({
-                  kind: 'createTag',
-                  name: tagDialog.name.trim(),
-                  targetOid: tagDialog.targetOid,
-                  message: tagDialog.message.trim() ? tagDialog.message.trim() : null,
-                  pushRemote:
-                    tagDialog.pushAfterCreate && tagDialog.pushRemote ? tagDialog.pushRemote : null,
-                });
-              }}
-            >
-              {actionMutation.isPending ? t('dialog.working') : t('refs.createTagAction')}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{t('refs.tagNameLabel')}</span>
-            <Input
-              autoFocus
-              value={tagDialog?.name ?? ''}
-              placeholder={t('refs.tagNamePlaceholder')}
-              onChange={(event) => {
-                if (tagDialog) {
-                  setTagDialog({ ...tagDialog, name: event.target.value });
-                }
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{t('refs.tagMessageLabel')}</span>
-            <Textarea
-              value={tagDialog?.message ?? ''}
-              placeholder={t('refs.tagMessagePlaceholder')}
-              onChange={(event) => {
-                if (tagDialog) {
-                  setTagDialog({ ...tagDialog, message: event.target.value });
-                }
-              }}
-            />
-          </label>
-          {remoteNames.length > 0 && tagDialog ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={tagDialog.pushAfterCreate}
-                  onChange={(event) =>
-                    setTagDialog({ ...tagDialog, pushAfterCreate: event.target.checked })
-                  }
-                />
-                {t('refs.pushAfterCreate', { remote: tagDialog.pushRemote || defaultPushRemote })}
-              </label>
-              {remoteNames.length > 1 && tagDialog.pushAfterCreate ? (
-                <Select
-                  aria-label={t('refs.pushRemoteLabel')}
-                  value={tagDialog.pushRemote || defaultPushRemote}
-                  onChange={(event) =>
-                    setTagDialog({ ...tagDialog, pushRemote: event.target.value })
-                  }
-                  className="h-7 w-auto text-xs"
-                >
-                  {remoteNames.map((remote) => (
-                    <option key={remote} value={remote}>
-                      {remote}
-                    </option>
-                  ))}
-                </Select>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {actionErrorText ? (
-          <p role="alert" className="mt-2 text-sm text-danger">
-            {actionErrorText}
-          </p>
-        ) : null}
-      </Dialog>
+      />
 
       <Dialog
         open={stashDialog !== null}

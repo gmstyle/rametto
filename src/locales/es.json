@@ -300,7 +300,8 @@
     "selectedCount": "{{count}} seleccionados",
     "clearSelection": "Limpiar selección",
     "copySelectedRelativePaths": "Copiar {{count}} rutas relativas",
-    "copySelectedFullPaths": "Copiar {{count}} rutas completas"
+    "copySelectedFullPaths": "Copiar {{count}} rutas completas",
+    "resizeChangesPane": "Redimensionar panel de cambios del árbol de trabajo"
   },
   "diff": {
     "loading": "Cargando visor de diff…",
@@ -404,7 +405,10 @@
     "stagedSelected": "{{count}} archivos preparados.",
     "unstagedSelected": "{{count}} archivos despreparados.",
     "discardSelectedTitle": "¿Descartar cambios de {{count}} archivos?",
-    "discardSelectedDescription": "Todos los cambios sin preparar de los {{count}} archivos seleccionados se perderán permanentemente."
+    "discardSelectedDescription": "Todos los cambios sin preparar de los {{count}} archivos seleccionados se perderán permanentemente.",
+    "stageFolder": "Preparar carpeta {{path}}",
+    "unstageFolder": "Despreparar carpeta {{path}}",
+    "discardFolder": "Descartar carpeta {{path}}"
   },
   "commit": {
     "title": "Confirmar",
@@ -452,6 +456,8 @@
     "stashFile": "Guardar archivo en stash…",
     "quickStashSelected": "Stash rápido de {{count}} archivos",
     "stashSelected": "Guardar {{count}} archivos en stash…",
+    "quickStashFolder": "Stash rápido de la carpeta",
+    "stashFolder": "Guardar carpeta en stash…",
     "stashAllWithOptions": "Guardar todo en stash…",
     "pushSelectedDescription": "Guarda los {{count}} archivos seleccionados en la pila de stashes.",
     "pushedSelected": "{{count}} archivos guardados en stash.",

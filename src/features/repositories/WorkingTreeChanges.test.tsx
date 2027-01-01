@@ -87,6 +87,8 @@ const entries = [
 describe('WorkingTreeChanges', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('rametto:changes-column-width');
+    window.localStorage.removeItem('rametto:changes-files-mode');
     repositoryLog.mockResolvedValue({
       status: 'ok',
       data: { commits: [], nextCursor: null },
@@ -325,6 +327,8 @@ describe('WorkingTreeChanges', () => {
 describe('WorkingTreeChanges local write flows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('rametto:changes-column-width');
+    window.localStorage.removeItem('rametto:changes-files-mode');
     repositoryLog.mockResolvedValue({
       status: 'ok',
       data: { commits: [], nextCursor: null },
@@ -718,8 +722,8 @@ describe('WorkingTreeChanges local write flows', () => {
     await user.click(within(toolbar).getByRole('button', { name: 'Unstage (2)' }));
     await waitFor(() =>
       expect(unstagePaths).toHaveBeenCalledWith('repo-1', [
-        rawPath('staged.txt'),
         rawPath('both.txt'),
+        rawPath('staged.txt'),
       ]),
     );
 
@@ -729,5 +733,75 @@ describe('WorkingTreeChanges local write flows', () => {
     toolbar = screen.getByRole('toolbar', { name: '2 selected' });
     await user.click(within(toolbar).getByRole('button', { name: 'Clear selection' }));
     expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+  });
+
+  it('renders a resizable separator, toggles Tree/Flat view, and supports folder-level staging actions', async () => {
+    const user = userEvent.setup();
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        summary: makeStatusSummary({ staged: 1, unstaged: 2 }),
+        entries: [
+          makeStatusEntry('src/features/a.ts', { unstaged: 'modified' }),
+          makeStatusEntry('src/features/b.ts', { unstaged: 'modified' }),
+          makeStatusEntry('docs/guide.md', { staged: 'modified' }),
+        ],
+      },
+    });
+    worktreeDiff.mockImplementation((_repoId, side) =>
+      Promise.resolve({
+        status: 'ok',
+        data: {
+          side,
+          baseOid: 'head-oid',
+          files:
+            side === 'staged'
+              ? [diffFile('docs/guide.md', 'staged', 'doc update')]
+              : [
+                  diffFile('src/features/a.ts', 'unstaged', 'a update'),
+                  diffFile('src/features/b.ts', 'unstaged', 'b update'),
+                ],
+        },
+      }),
+    );
+
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+
+    expect(
+      screen.getByRole('separator', { name: 'Resize working tree changes pane' }),
+    ).toBeInTheDocument();
+
+    // Default Tree mode compacts `src/features` and shows short basenames.
+    const unstaged = await screen.findByRole('region', { name: /Unstaged and untracked/ });
+    const folderToggle = within(unstaged).getByRole('button', { name: /^src\/features/ });
+    expect(folderToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(unstaged).getByText('a.ts')).toBeInTheDocument();
+    expect(within(unstaged).getByText('b.ts')).toBeInTheDocument();
+
+    // Folder-level Stage stages both files in `src/features`.
+    await user.click(within(unstaged).getByRole('button', { name: 'Stage folder src/features' }));
+    await waitFor(() =>
+      expect(stagePaths).toHaveBeenCalledWith('repo-1', [
+        rawPath('src/features/a.ts'),
+        rawPath('src/features/b.ts'),
+      ]),
+    );
+
+    // Folder-level Unstage on staged `docs`.
+    const staged = screen.getByRole('region', { name: /Staged/ });
+    await user.click(within(staged).getByRole('button', { name: 'Unstage folder docs' }));
+    await waitFor(() =>
+      expect(unstagePaths).toHaveBeenCalledWith('repo-1', [rawPath('docs/guide.md')]),
+    );
+
+    // Collapsing folder hides its files.
+    await user.click(folderToggle);
+    expect(folderToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(unstaged).queryByText('a.ts')).not.toBeInTheDocument();
+
+    // Switching to Flat renders full paths.
+    await user.click(screen.getByRole('button', { name: 'Flat' }));
+    expect(within(unstaged).getByText('src/features/a.ts')).toBeInTheDocument();
+    expect(within(unstaged).getByText('src/features/b.ts')).toBeInTheDocument();
   });
 });

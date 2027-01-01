@@ -101,10 +101,10 @@ function CompareDialogBody({ repoId, target }: { repoId: string; target: Compare
     : undefined;
 
   const fullDiffMutation = useMutation({
-    mutationFn: (file: FileDiffDto_Serialize) =>
-      loadFullCompareFileDiff(repoId, activeBaseRef, activeHeadRef, file.path),
-    onSuccess: (loaded) => {
-      const cacheKey = `${cachePrefix}:${loaded.path.bytesBase64}`;
+    mutationFn: (args: { baseRef: string; headRef: string; file: FileDiffDto_Serialize }) =>
+      loadFullCompareFileDiff(repoId, args.baseRef, args.headRef, args.file.path),
+    onSuccess: (loaded, variables) => {
+      const cacheKey = `${variables.baseRef}..${variables.headRef}:${loaded.path.bytesBase64}`;
       setFullDiffs((current) => {
         const next = new Map(current);
         next.set(cacheKey, loaded);
@@ -294,7 +294,13 @@ function CompareDialogBody({ repoId, target }: { repoId: string; target: Compare
               >
                 <DiffViewer
                   file={selectedFile}
-                  onLoadFullDiff={() => fullDiffMutation.mutate(selectedFile)}
+                  onLoadFullDiff={() =>
+                    fullDiffMutation.mutate({
+                      baseRef: activeBaseRef,
+                      headRef: activeHeadRef,
+                      file: selectedFile,
+                    })
+                  }
                   loadingFullDiff={fullDiffMutation.isPending}
                   fullDiffError={fullDiffError}
                 />

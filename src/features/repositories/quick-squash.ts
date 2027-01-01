@@ -32,45 +32,68 @@ export interface QuickSquashCapabilities {
   hasMergeInRange: boolean;
 }
 
+/** Precomputed first-parent index for O(1) per-row quick-squash eligibility checks. */
+export interface FirstParentIndex {
+  byOid: ReadonlyMap<string, CommitSummaryDto>;
+  chainIndexByOid: ReadonlyMap<string, number>;
+  /** Smallest chain index from HEAD that is a merge commit, or `null` if linear. */
+  firstMergeIndex: number | null;
+}
+
 /**
- * Analyzes whether the selected commits lie on `HEAD`'s first-parent line and
- * can be squashed or fixup'd via the existing interactive rebase runner.
+ * Builds a lookup table of loaded commits and walks `HEAD`'s first-parent
+ * chain once with a cycle guard.
  */
-export function analyzeQuickSquashSelection(
+export function buildFirstParentIndex(
   allCommits: readonly LogRowDto[],
   headOid: string | null,
-  selectedOids: readonly string[],
-): QuickSquashCapabilities | null {
-  if (!headOid || selectedOids.length === 0) {
-    return null;
-  }
-
-  const uniqueSelected = [...new Set(selectedOids)];
+): FirstParentIndex {
   const byOid = new Map<string, CommitSummaryDto>();
   for (const row of allCommits) {
     byOid.set(row.commit.oid, row.commit);
   }
 
-  // Walk HEAD's first-parent chain with cycle guard.
-  const chain: CommitSummaryDto[] = [];
   const chainIndexByOid = new Map<string, number>();
-  const visited = new Set<string>();
-  let cursor: string | undefined = headOid;
-  while (cursor && !visited.has(cursor)) {
-    visited.add(cursor);
-    const commit = byOid.get(cursor);
-    if (!commit) {
-      break;
+  let firstMergeIndex: number | null = null;
+  if (headOid) {
+    const visited = new Set<string>();
+    let cursor: string | undefined = headOid;
+    let index = 0;
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      const commit = byOid.get(cursor);
+      if (!commit) {
+        break;
+      }
+      chainIndexByOid.set(commit.oid, index);
+      if (firstMergeIndex === null && commit.parentOids.length > 1) {
+        firstMergeIndex = index;
+      }
+      index += 1;
+      cursor = commit.parentOids[0];
     }
-    chainIndexByOid.set(commit.oid, chain.length);
-    chain.push(commit);
-    cursor = commit.parentOids[0];
   }
 
+  return { byOid, chainIndexByOid, firstMergeIndex };
+}
+
+/**
+ * Analyzes whether the selected commits lie on `HEAD`'s first-parent line and
+ * can be squashed or fixup'd using a precomputed `FirstParentIndex`.
+ */
+export function analyzeQuickSquashWithIndex(
+  index: FirstParentIndex,
+  selectedOids: readonly string[],
+): QuickSquashCapabilities | null {
+  if (selectedOids.length === 0 || index.chainIndexByOid.size === 0) {
+    return null;
+  }
+
+  const uniqueSelected = [...new Set(selectedOids)];
   const selectedEntries: { oid: string; chainIndex: number }[] = [];
   for (const oid of uniqueSelected) {
-    const chainIndex = chainIndexByOid.get(oid);
-    const commit = byOid.get(oid);
+    const chainIndex = index.chainIndexByOid.get(oid);
+    const commit = index.byOid.get(oid);
     if (chainIndex === undefined || !commit) {
       return null;
     }
@@ -89,7 +112,7 @@ export function analyzeQuickSquashSelection(
     return null;
   }
 
-  const oldestCommit = byOid.get(oldestEntry.oid);
+  const oldestCommit = index.byOid.get(oldestEntry.oid);
   if (!oldestCommit || oldestCommit.parentOids.length === 0) {
     return null;
   }
@@ -97,17 +120,11 @@ export function analyzeQuickSquashSelection(
   const reordersIntermediate =
     oldestEntry.chainIndex - newestEntry.chainIndex + 1 !== selectedEntries.length;
 
-  let hasMergeInRange = false;
-  for (let i = 0; i <= oldestEntry.chainIndex; i += 1) {
-    const entry = chain[i];
-    if (entry && entry.parentOids.length > 1) {
-      hasMergeInRange = true;
-      break;
-    }
-  }
+  const hasMergeInRange =
+    index.firstMergeIndex !== null && index.firstMergeIndex <= oldestEntry.chainIndex;
 
   const oldestParentOid = oldestCommit.parentOids.length === 1 ? oldestCommit.parentOids[0] : null;
-  const oldestParent = oldestParentOid ? byOid.get(oldestParentOid) : undefined;
+  const oldestParent = oldestParentOid ? index.byOid.get(oldestParentOid) : undefined;
 
   const canSquashSelected = orderedSelectedOids.length >= 2 && oldestParentOid !== null;
   const squashSelectedTarget: QuickSquashTarget | null =
@@ -148,6 +165,21 @@ export function analyzeQuickSquashSelection(
     reordersIntermediate,
     hasMergeInRange,
   };
+}
+
+/**
+ * Analyzes whether the selected commits lie on `HEAD`'s first-parent line and
+ * can be squashed or fixup'd via the existing interactive rebase runner.
+ */
+export function analyzeQuickSquashSelection(
+  allCommits: readonly LogRowDto[],
+  headOid: string | null,
+  selectedOids: readonly string[],
+): QuickSquashCapabilities | null {
+  if (!headOid || selectedOids.length === 0) {
+    return null;
+  }
+  return analyzeQuickSquashWithIndex(buildFirstParentIndex(allCommits, headOid), selectedOids);
 }
 
 /** Joins trimmed full commit messages of target and squashed commits oldest-first. */

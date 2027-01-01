@@ -300,7 +300,8 @@
     "selectedCount": "{{count}} selected",
     "clearSelection": "Clear selection",
     "copySelectedRelativePaths": "Copy {{count}} relative paths",
-    "copySelectedFullPaths": "Copy {{count}} full paths"
+    "copySelectedFullPaths": "Copy {{count}} full paths",
+    "resizeChangesPane": "Resize working tree changes pane"
   },
   "diff": {
     "loading": "Loading diff viewer…",
@@ -404,7 +405,10 @@
     "stagedSelected": "{{count}} files staged.",
     "unstagedSelected": "{{count}} files unstaged.",
     "discardSelectedTitle": "Discard changes to {{count}} files?",
-    "discardSelectedDescription": "All unstaged changes to the {{count}} selected files will be permanently lost."
+    "discardSelectedDescription": "All unstaged changes to the {{count}} selected files will be permanently lost.",
+    "stageFolder": "Stage folder {{path}}",
+    "unstageFolder": "Unstage folder {{path}}",
+    "discardFolder": "Discard folder {{path}}"
   },
   "commit": {
     "title": "Commit",
@@ -452,6 +456,8 @@
     "stashFile": "Stash file…",
     "quickStashSelected": "Quick stash {{count}} files",
     "stashSelected": "Stash {{count}} files…",
+    "quickStashFolder": "Quick stash folder",
+    "stashFolder": "Stash folder…",
     "stashAllWithOptions": "Stash all changes…",
     "pushSelectedDescription": "Save the {{count}} selected files on the stash stack.",
     "pushedSelected": "{{count}} files stashed.",

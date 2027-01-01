@@ -1,6 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { open as openDirectoryDialog } from '@tauri-apps/plugin-dialog';
-import { FolderGit2, FolderOpen, Lock, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
+  FolderOpen,
+  Lock,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +35,7 @@ import {
 import { rawPathFromString } from './paths';
 import { useRepositoryRefs, useRepositoryWorktrees } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
+import { useSidebarSectionCollapsed } from './use-sidebar-sections';
 
 interface WorktreesSectionProps {
   /** Repository identifier. */
@@ -90,6 +100,8 @@ export function WorktreesSection({
   const worktrees = worktreesQuery.data ?? [];
   const hasPrunable = worktrees.some((entry) => entry.isPrunable);
   const showList = worktrees.length > 1;
+  const [collapsed, toggleCollapsed] = useSidebarSectionCollapsed('worktrees', false);
+  const isCollapsible = showList || worktreesQuery.isError;
 
   const pruneMutation = useMutation({
     mutationFn: () => pruneWorktrees(repoId),
@@ -146,14 +158,32 @@ export function WorktreesSection({
     <section aria-label={t('worktrees.title')} className="mt-3 border-t border-border pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h3 className="truncate text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
-            {t('worktrees.title')}
-          </h3>
-          {showList ? (
-            <Badge variant="muted" className="shrink-0 px-1.5 py-0 text-[0.625rem]">
-              {worktrees.length}
-            </Badge>
-          ) : null}
+          {isCollapsible ? (
+            <h3 className="flex min-w-0 items-center text-[0.6875rem] font-semibold tracking-wide">
+              <button
+                type="button"
+                aria-expanded={!collapsed}
+                onClick={toggleCollapsed}
+                className="flex min-w-0 items-center gap-1 rounded px-0.5 py-0.5 text-left text-muted-foreground uppercase transition-colors hover:bg-surface-muted hover:text-foreground"
+              >
+                {collapsed ? (
+                  <ChevronRight aria-hidden className="size-3 shrink-0" />
+                ) : (
+                  <ChevronDown aria-hidden className="size-3 shrink-0" />
+                )}
+                <span className="truncate">{t('worktrees.title')}</span>
+                {showList ? (
+                  <Badge variant="muted" className="shrink-0 px-1.5 py-0 text-[0.625rem]">
+                    {worktrees.length}
+                  </Badge>
+                ) : null}
+              </button>
+            </h3>
+          ) : (
+            <h3 className="truncate text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+              {t('worktrees.title')}
+            </h3>
+          )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {hasPrunable ? (
@@ -187,13 +217,13 @@ export function WorktreesSection({
         </div>
       </div>
 
-      {worktreesQuery.isError ? (
+      {!collapsed && worktreesQuery.isError ? (
         <p role="alert" className="mt-1.5 text-xs text-danger">
           {t(commandErrorMessageKey(worktreesQuery.error) ?? 'worktrees.error')}
         </p>
       ) : null}
 
-      {showList ? (
+      {!collapsed && showList ? (
         <ul className="mt-1.5 flex flex-col gap-0.5">
           {worktrees.map((entry) => {
             const canOpen =

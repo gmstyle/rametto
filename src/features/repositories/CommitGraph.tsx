@@ -21,7 +21,11 @@ import { cn } from '@/lib/utils';
 
 import { openExternalUrl } from './api';
 import { useRepositoryLog, useRepositoryRefs, useRepositoryState } from './queries';
-import { analyzeQuickSquashSelection, type QuickSquashTarget } from './quick-squash';
+import {
+  analyzeQuickSquashWithIndex,
+  buildFirstParentIndex,
+  type QuickSquashTarget,
+} from './quick-squash';
 import type { Selection } from './selection';
 import { buildWebUrl } from './web-links';
 import { usePreferencesContext } from '../settings/preferences-context';
@@ -308,9 +312,13 @@ export default function CommitGraph({
     return filtered;
   }, [activeCommitOid, allCommits, multiSelection.oids]);
   const selectedOidSet = useMemo(() => new Set(effectiveSelectedOids), [effectiveSelectedOids]);
+  const firstParentIndex = useMemo(
+    () => buildFirstParentIndex(allCommits, headOid),
+    [allCommits, headOid],
+  );
   const quickSquash = useMemo(
-    () => analyzeQuickSquashSelection(allCommits, headOid, effectiveSelectedOids),
-    [allCommits, effectiveSelectedOids, headOid],
+    () => analyzeQuickSquashWithIndex(firstParentIndex, effectiveSelectedOids),
+    [effectiveSelectedOids, firstParentIndex],
   );
   const orderedSelectedCommits = useMemo(() => {
     if (effectiveSelectedOids.length < 2) {
@@ -320,14 +328,14 @@ export default function CommitGraph({
     return effectiveSelectedOids
       .map((oid) => ({
         index: indexByOid.get(oid) ?? Number.MAX_SAFE_INTEGER,
-        commit: allCommits.find((row) => row.commit.oid === oid)?.commit,
+        commit: firstParentIndex.byOid.get(oid),
       }))
       .filter(
         (entry): entry is { index: number; commit: CommitSummaryDto } => entry.commit !== undefined,
       )
       .sort((a, b) => b.index - a.index)
       .map((entry) => entry.commit);
-  }, [allCommits, effectiveSelectedOids]);
+  }, [allCommits, effectiveSelectedOids, firstParentIndex]);
 
   const clearMultiSelection = () => {
     if (activeCommitOid) {
@@ -686,7 +694,7 @@ export default function CommitGraph({
               const useMultiMenu = effectiveSelectedOids.length >= 2 && isSelected;
               const singleSquash =
                 !useMultiMenu && (onQuickSquash || onFixupIntoParent)
-                  ? analyzeQuickSquashSelection(allCommits, headOid, [row.commit.oid])
+                  ? analyzeQuickSquashWithIndex(firstParentIndex, [row.commit.oid])
                   : null;
               const contextItems: MenuEntry[] = useMultiMenu
                 ? [

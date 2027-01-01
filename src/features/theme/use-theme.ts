@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { readStorageItem, removeStorageItem, writeStorageItem } from '@/lib/storage';
+
 /** Supported resolved color themes. */
 export type Theme = 'light' | 'dark';
 
@@ -32,46 +34,32 @@ export interface CachedAppearance {
 
 /** Reads the last persisted appearance preferences from localStorage. */
 export function readCachedAppearance(): CachedAppearance {
-  if (typeof window === 'undefined') {
-    return { theme: null, palette: null, density: null };
-  }
-  try {
-    const rawTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-    const rawPalette = window.localStorage.getItem(PALETTE_STORAGE_KEY);
-    const rawDensity = window.localStorage.getItem(DENSITY_STORAGE_KEY);
-    return {
-      theme: rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : null,
-      palette: rawPalette && VALID_PALETTES.has(rawPalette) ? (rawPalette as ColorPalette) : null,
-      density: rawDensity === 'compact' || rawDensity === 'comfortable' ? rawDensity : null,
-    };
-  } catch {
-    return { theme: null, palette: null, density: null };
-  }
+  const rawTheme = readStorageItem(THEME_STORAGE_KEY);
+  const rawPalette = readStorageItem(PALETTE_STORAGE_KEY);
+  const rawDensity = readStorageItem(DENSITY_STORAGE_KEY);
+  return {
+    theme: rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : null,
+    palette: rawPalette && VALID_PALETTES.has(rawPalette) ? (rawPalette as ColorPalette) : null,
+    density: rawDensity === 'compact' || rawDensity === 'comfortable' ? rawDensity : null,
+  };
 }
 
 /** Mirrors appearance preferences to localStorage for instant pre-paint restoration. */
 export function writeCachedAppearance(appearance: CachedAppearance): void {
-  if (typeof window === 'undefined') {
-    return;
+  if (appearance.theme) {
+    writeStorageItem(THEME_STORAGE_KEY, appearance.theme);
+  } else {
+    removeStorageItem(THEME_STORAGE_KEY);
   }
-  try {
-    if (appearance.theme) {
-      window.localStorage.setItem(THEME_STORAGE_KEY, appearance.theme);
-    } else {
-      window.localStorage.removeItem(THEME_STORAGE_KEY);
-    }
-    if (appearance.palette) {
-      window.localStorage.setItem(PALETTE_STORAGE_KEY, appearance.palette);
-    } else {
-      window.localStorage.removeItem(PALETTE_STORAGE_KEY);
-    }
-    if (appearance.density) {
-      window.localStorage.setItem(DENSITY_STORAGE_KEY, appearance.density);
-    } else {
-      window.localStorage.removeItem(DENSITY_STORAGE_KEY);
-    }
-  } catch {
-    // Storage may be unavailable in restricted environments.
+  if (appearance.palette) {
+    writeStorageItem(PALETTE_STORAGE_KEY, appearance.palette);
+  } else {
+    removeStorageItem(PALETTE_STORAGE_KEY);
+  }
+  if (appearance.density) {
+    writeStorageItem(DENSITY_STORAGE_KEY, appearance.density);
+  } else {
+    removeStorageItem(DENSITY_STORAGE_KEY);
   }
 }
 

@@ -73,6 +73,7 @@ const refs = [
   makeRef('main', { isHead: true, commitOid: 'oid-main' }),
   makeRef('feature', { commitOid: 'oid-feature' }),
   makeRef('dangling', { commitOid: null, targetOid: null }),
+  makeRef('origin/HEAD', { kind: 'remoteBranch', commitOid: 'oid-main' }),
   makeRef('origin/feature', { kind: 'remoteBranch', commitOid: 'oid-feature' }),
   makeRef('v1.0', { kind: 'tag', commitOid: 'oid-tag' }),
   makeRef('refs/stash', {
@@ -80,11 +81,17 @@ const refs = [
     fullName: 'refs/stash',
     commitOid: 'oid-stash',
   }),
+  makeRef('refs/notes/commits', {
+    kind: 'other',
+    fullName: 'refs/notes/commits',
+    commitOid: 'oid-notes',
+  }),
 ];
 
 describe('RefsSidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('rametto:sidebar-collapsed-sections');
     repositoryRefs.mockResolvedValue({ status: 'ok', data: refs });
     repositoryStatus.mockResolvedValue({
       status: 'ok',
@@ -143,9 +150,22 @@ describe('RefsSidebar', () => {
     await within(sidebar).findByRole('button', { name: 'Select main' });
 
     expect(within(sidebar).getByText('Local').parentElement).toHaveTextContent('Local3');
-    expect(within(sidebar).getByText('Remote').parentElement).toHaveTextContent('Remote1');
+    expect(within(sidebar).getByText('Remotes').parentElement).toHaveTextContent('Remotes1');
     expect(within(sidebar).getByText('Tags').parentElement).toHaveTextContent('Tags1');
     expect(within(sidebar).getByText('Other').parentElement).toHaveTextContent('Other1');
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Select origin/HEAD' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Select refs/stash' }),
+    ).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: /Other/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Select refs/notes/commits' }),
+    ).not.toBeInTheDocument();
 
     const mainButton = within(sidebar).getByRole('button', { name: 'Select main' });
     expect(mainButton).toHaveAttribute('aria-pressed', 'false');
@@ -207,8 +227,10 @@ describe('RefsSidebar', () => {
     expect(within(sidebar).queryByRole('button', { name: 'Select main' })).not.toBeInTheDocument();
 
     await user.clear(search);
-    await user.type(search, 'refs/stash');
-    expect(within(sidebar).getByRole('button', { name: 'Select refs/stash' })).toBeInTheDocument();
+    await user.type(search, 'refs/notes/commits');
+    expect(
+      within(sidebar).getByRole('button', { name: 'Select refs/notes/commits' }),
+    ).toBeInTheDocument();
 
     await user.clear(search);
     await user.type(search, 'does-not-exist');
@@ -216,6 +238,52 @@ describe('RefsSidebar', () => {
 
     await user.clear(search);
     expect(within(sidebar).getByRole('button', { name: 'Select main' })).toBeInTheDocument();
+  });
+
+  it('toggles sidebar sections and persists collapsed state in localStorage', async () => {
+    const user = userEvent.setup();
+    const view = renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    await within(sidebar).findByRole('button', { name: 'Select main' });
+
+    // Other starts collapsed; clicking expands it.
+    const otherToggle = within(sidebar).getByRole('button', { name: /Other/ });
+    expect(otherToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(otherToggle);
+    expect(otherToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      within(sidebar).getByRole('button', { name: 'Select refs/notes/commits' }),
+    ).toBeInTheDocument();
+
+    // Collapse Local and Tags.
+    const localToggle = within(sidebar).getByRole('button', { name: /Local\s*3/ });
+    await user.click(localToggle);
+    expect(localToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(sidebar).queryByRole('button', { name: 'Select main' })).not.toBeInTheDocument();
+
+    const tagsToggle = within(sidebar).getByRole('button', { name: /Tags/ });
+    await user.click(tagsToggle);
+    expect(tagsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(sidebar).queryByRole('button', { name: 'Select v1.0' })).not.toBeInTheDocument();
+
+    // Remount preserves collapsed/expanded state.
+    view.unmount();
+    renderWithQueryClient(
+      <RefsSidebar repoId="repo-1" selectedCommitOid={null} onSelectCommit={vi.fn()} />,
+    );
+    const remounted = screen.getByRole('complementary', { name: 'References' });
+    await within(remounted).findByRole('button', { name: /Local\s*3/ });
+    expect(within(remounted).getByRole('button', { name: /Local\s*3/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(within(remounted).getByRole('button', { name: /Other/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
   it('calls onSelectCommit with the reference target commit', async () => {
