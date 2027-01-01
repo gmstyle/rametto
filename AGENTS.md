@@ -7,6 +7,7 @@ Guidance for AI coding agents working in the **Rametto** repository.
 Rametto is a fast, local-first, open-source Git desktop client for Linux built with **Tauri v2**, **Rust**, **React 19**, **TypeScript**, and **Tailwind CSS v4** (GPL-3.0-or-later).
 
 Core principles:
+
 - **Local-first & zero telemetry**: Works offline against local Git repositories; never collect or send usage data.
 - **Safety by default**: Never interpolate user input into shell strings, avoid destructive silent fallbacks, and redact credentials/tokens in logs and errors.
 - **English-only project artifacts**: Keep source code, identifiers, comments, docs, ADRs, specs, changelog entries, and commit messages in English.
@@ -24,6 +25,7 @@ Git2Engine (primary, vendored libgit2) + GitCliEngine (fallback)
 ```
 
 Key directories and files:
+
 - `crates/rametto-core/`: Pure Rust Git domain logic, `GitEngine` trait/router, `Git2Engine`, `GitCliEngine`, diff/patch generation, history, sync, and worktrees.
   - **Must remain independent of Tauri, WebView, and app config stores.**
   - Contract tests live in `crates/rametto-core/tests/`.
@@ -48,6 +50,7 @@ Key directories and files:
 ## Common Commands
 
 ### Development
+
 ```bash
 pnpm install
 pnpm tauri dev
@@ -55,6 +58,7 @@ pnpm tauri dev
 ```
 
 ### Rust Checks
+
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -62,6 +66,7 @@ cargo test --workspace
 ```
 
 ### Frontend Checks
+
 Note: `dev`, `build`, `typecheck`, `lint`, and `test` automatically run `pnpm bindings:generate` first so `src/lib/bindings.ts` stays in sync with Rust commands/DTOs.
 
 ```bash
@@ -73,7 +78,9 @@ pnpm build
 ```
 
 ### Linux Bundle Smoke Test
+
 Run when modifying packaging, Tauri config, or native dependencies:
+
 ```bash
 pnpm tauri build --bundles deb,rpm,appimage
 ./scripts/smoke-linux-bundles.sh
@@ -82,6 +89,7 @@ pnpm tauri build --bundles deb,rpm,appimage
 ## Coding & Testing Conventions
 
 ### Rust (`crates/rametto-core` & `src-tauri`)
+
 - Workspace lints enforce `unsafe_code = "forbid"`, `clippy::unwrap_used = "deny"`, `clippy::expect_used = "deny"`, and `missing_docs = "warn"`.
 - Avoid `unwrap`/`expect` outside tests; propagate errors with `thiserror` in `rametto-core` and structured error codes across IPC.
 - Keep Tauri commands thin: put domain logic, parsers, and validation in `rametto-core`.
@@ -89,6 +97,7 @@ pnpm tauri build --bundles deb,rpm,appimage
 - Never silently retry a mutating operation with `GitCliEngine` after a generic `Git2Engine` failure if the repository may already have been modified.
 
 ### Frontend & Localization (`src/`)
+
 - TypeScript strict mode: avoid unjustified `any`.
 - Never hardcode user-facing strings in components.
 - Always update all four locale files together (`src/locales/en.json`, `it.json`, `es.json`, `fr.json`) and maintain 100% key and `{{placeholder}}` parity (enforced by `src/locales/locales.test.ts`).
@@ -97,6 +106,7 @@ pnpm tauri build --bundles deb,rpm,appimage
 ## Architecture Patterns
 
 Refer to [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and `docs/adr/` for full rationale. Key patterns to preserve:
+
 - **Concurrency & `git2` lifecycle**: Reads never take the mutation gate; each blocking task opens, uses, and drops its own `git2::Repository` handle inside `spawn_blocking`. Mutations acquire a per-repo FIFO permit from `RepositoryCoordinator` and never hold permits or lock guards across `.await`.
 - **Capability-based engine routing**: `Git2Engine` is primary; `GitCliEngine` handles declared unsupported cases (e.g., hooks, external filters) using fixed argument arrays and a controlled environment (`LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, no pager/color).
 - **IPC & path safety**: Repositories are addressed by opaque `repoId` owned by `src-tauri`; paths crossing IPC are re-validated and canonicalized before use.
@@ -105,6 +115,7 @@ Refer to [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and `docs/adr/` for full
 ## Code Review Checklist
 
 Before finalizing changes or opening a PR, verify:
+
 - [ ] **Boundaries**: No Tauri/WebView dependencies in `rametto-core`; no business logic in `src-tauri` commands or React components; `src/lib/bindings.ts` is not manually edited or committed.
 - [ ] **Safety**: No shell string interpolation, no `unwrap`/`expect` outside tests, credentials/tokens redacted in logs and errors, and no silent CLI fallback after a mutating `Git2Engine` failure.
 - [ ] **Concurrency & events**: Blocking work runs in `spawn_blocking`; mutations serialize via `RepositoryCoordinator` and emit scoped `repo://changed` events.
