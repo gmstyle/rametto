@@ -245,7 +245,10 @@ describe('WorkingTreeChanges', () => {
     const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
     const conflicted = screen.getByRole('region', { name: /Conflicted/ });
 
-    expect(within(staged).getAllByRole('button')).toHaveLength(7);
+    expect(within(staged).getAllByRole('button')).toHaveLength(4);
+    expect(
+      within(staged).queryByRole('button', { name: 'Unstage staged.txt' }),
+    ).not.toBeInTheDocument();
     expect(
       within(staged)
         .getAllByRole('button')
@@ -254,7 +257,13 @@ describe('WorkingTreeChanges', () => {
             button.hasAttribute('aria-pressed') && button.textContent?.includes('renamed.txt'),
         ),
     ).toHaveTextContent('← old.txt');
-    expect(within(unstaged).getAllByRole('button')).toHaveLength(7);
+    expect(within(unstaged).getAllByRole('button')).toHaveLength(3);
+    expect(
+      within(unstaged).queryByRole('button', { name: 'Stage new.txt' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(unstaged).queryByRole('button', { name: 'Discard changes to new.txt' }),
+    ).not.toBeInTheDocument();
     expect(
       within(unstaged)
         .getAllByRole('button')
@@ -483,7 +492,29 @@ describe('WorkingTreeChanges local write flows', () => {
     const user = userEvent.setup();
     renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
 
-    await user.click(await screen.findByRole('button', { name: 'Unstage staged.txt' }));
+    const staged = await screen.findByRole('region', { name: /Staged/ });
+    const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
+    await waitFor(() => expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'staged'));
+    expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'unstaged');
+
+    const stagedButton = within(staged)
+      .getAllByRole('button')
+      .find(
+        (button) =>
+          button.hasAttribute('aria-pressed') && button.textContent?.includes('staged.txt'),
+      )!;
+    const newButton = within(unstaged)
+      .getAllByRole('button')
+      .find(
+        (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes('new.txt'),
+      )!;
+
+    // Ctrl+double-click must not trigger staging.
+    fireEvent.doubleClick(newButton, { ctrlKey: true });
+    expect(stagePatch).not.toHaveBeenCalled();
+
+    // Double-click unstages and stages whole files.
+    await user.dblClick(stagedButton);
     await waitFor(() =>
       expect(stagePatch).toHaveBeenCalledWith('repo-1', {
         side: 'staged',
@@ -494,7 +525,7 @@ describe('WorkingTreeChanges local write flows', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Stage new.txt' }));
+    await user.dblClick(newButton);
     await waitFor(() =>
       expect(stagePatch).toHaveBeenCalledWith('repo-1', {
         side: 'unstaged',
@@ -505,7 +536,6 @@ describe('WorkingTreeChanges local write flows', () => {
       }),
     );
 
-    const unstaged = screen.getByRole('region', { name: /Unstaged and untracked/ });
     const bothSelect = within(unstaged)
       .getAllByRole('button')
       .find(
@@ -541,14 +571,23 @@ describe('WorkingTreeChanges local write flows', () => {
     const user = userEvent.setup();
     renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
 
-    await user.click(await screen.findByRole('button', { name: 'Discard changes to new.txt' }));
+    const unstaged = await screen.findByRole('region', { name: /Unstaged and untracked/ });
+    const newButton = within(unstaged)
+      .getAllByRole('button')
+      .find(
+        (button) => button.hasAttribute('aria-pressed') && button.textContent?.includes('new.txt'),
+      )!;
+
+    fireEvent.contextMenu(newButton);
+    await user.click(await screen.findByRole('menuitem', { name: 'Discard' }));
     const dialog = screen.getByRole('dialog', { name: 'Discard changes?' });
     expect(dialog).toHaveTextContent('new.txt');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).not.toBeInTheDocument();
     expect(discardChanges).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Discard changes to new.txt' }));
+    fireEvent.contextMenu(newButton);
+    await user.click(await screen.findByRole('menuitem', { name: 'Discard' }));
     const confirmDialog = screen.getByRole('dialog', { name: 'Discard changes?' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Discard changes' }));
     await waitFor(() => expect(discardChanges).toHaveBeenCalledWith('repo-1', rawPath('new.txt')));
@@ -612,7 +651,15 @@ describe('WorkingTreeChanges local write flows', () => {
     });
     renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
 
-    await user.click(await screen.findByRole('button', { name: 'Unstage staged.txt' }));
+    const staged = await screen.findByRole('region', { name: /Staged/ });
+    await waitFor(() => expect(worktreeDiff).toHaveBeenCalledWith('repo-1', 'staged'));
+    const stagedButton = within(staged)
+      .getAllByRole('button')
+      .find(
+        (button) =>
+          button.hasAttribute('aria-pressed') && button.textContent?.includes('staged.txt'),
+      )!;
+    await user.dblClick(stagedButton);
     expect(
       await screen.findByText('The diff changed on disk. Refresh and try again.'),
     ).toBeInTheDocument();
@@ -809,8 +856,9 @@ describe('WorkingTreeChanges local write flows', () => {
     expect(within(unstaged).getByText('a.ts')).toBeInTheDocument();
     expect(within(unstaged).getByText('b.ts')).toBeInTheDocument();
 
-    // Folder-level Stage stages both files in `src/features`.
-    await user.click(within(unstaged).getByRole('button', { name: 'Stage folder src/features' }));
+    // Folder-level Stage via context menu stages both files in `src/features`.
+    fireEvent.contextMenu(folderToggle);
+    await user.click(await screen.findByRole('menuitem', { name: 'Stage folder src/features' }));
     await waitFor(() =>
       expect(stagePaths).toHaveBeenCalledWith('repo-1', [
         rawPath('src/features/a.ts'),
@@ -818,9 +866,11 @@ describe('WorkingTreeChanges local write flows', () => {
       ]),
     );
 
-    // Folder-level Unstage on staged `docs`.
+    // Folder-level Unstage via context menu on staged `docs`.
     const staged = screen.getByRole('region', { name: /Staged/ });
-    await user.click(within(staged).getByRole('button', { name: 'Unstage folder docs' }));
+    const docsFolderToggle = within(staged).getByRole('button', { name: /^docs/ });
+    fireEvent.contextMenu(docsFolderToggle);
+    await user.click(await screen.findByRole('menuitem', { name: 'Unstage folder docs' }));
     await waitFor(() =>
       expect(unstagePaths).toHaveBeenCalledWith('repo-1', [rawPath('docs/guide.md')]),
     );

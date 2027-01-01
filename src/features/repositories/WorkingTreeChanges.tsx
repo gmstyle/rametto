@@ -639,6 +639,24 @@ export function WorkingTreeChanges({
     setAnchorKey(item.key);
   };
 
+  const handleItemDoubleClick = (item: WorktreeItem, event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (batchBusy || item.group === 'conflicted') {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    if (tokenFor(item.group, item) !== null) {
+      runWholeFile(item.group, item);
+      return;
+    }
+    if (item.group === 'unstaged') {
+      stagePathsMutation.mutate([item.entry.path]);
+    } else {
+      unstagePathsMutation.mutate([item.entry.path]);
+    }
+  };
+
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
     if (
@@ -1117,7 +1135,7 @@ export function WorkingTreeChanges({
       <li
         key={item.key}
         className={cn(
-          'group relative flex items-center rounded-md transition-colors hover:bg-surface-muted',
+          'flex items-center rounded-md transition-colors hover:bg-surface-muted',
           (isChecked || (selectedItems.length === 0 && isFocused)) &&
             'bg-accent text-accent-foreground',
         )}
@@ -1135,6 +1153,7 @@ export function WorkingTreeChanges({
             aria-pressed={isChecked || (selectedItems.length === 0 && isFocused)}
             title={item.pathDisplay}
             onClick={(event) => handleItemClick(item, event)}
+            onDoubleClick={(event) => handleItemDoubleClick(item, event)}
             style={depth > 0 ? { paddingLeft: `${String(6 + depth * 14)}px` } : undefined}
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-primary"
           >
@@ -1147,50 +1166,6 @@ export function WorkingTreeChanges({
             ) : null}
           </button>
         </RowContextMenu>
-        {item.group === 'staged' ? (
-          <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-6 px-1.5 text-[0.6875rem]"
-              disabled={batchBusy || tokenFor('staged', item) === null}
-              aria-label={t('staging.unstageFile', { path: item.pathDisplay })}
-              onClick={() => runWholeFile('staged', item)}
-            >
-              {t('staging.unstage')}
-            </Button>
-          </div>
-        ) : null}
-        {item.group === 'unstaged' ? (
-          <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-6 px-1.5 text-[0.6875rem]"
-              disabled={batchBusy || tokenFor('unstaged', item) === null}
-              aria-label={t('staging.stageFile', { path: item.pathDisplay })}
-              onClick={() => runWholeFile('unstaged', item)}
-            >
-              {t('staging.stage')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[0.6875rem] text-danger"
-              disabled={batchBusy}
-              aria-label={t('staging.discardFile', { path: item.pathDisplay })}
-              onClick={() => {
-                discardMutation.reset();
-                setDiscardTargets([item]);
-              }}
-            >
-              {t('staging.discard')}
-            </Button>
-          </div>
-        ) : null}
       </li>
     );
   };
@@ -1325,7 +1300,7 @@ export function WorkingTreeChanges({
 
       const row = (
         <div
-          className="group relative flex items-center rounded-md transition-colors hover:bg-surface-muted"
+          className="flex items-center rounded-md transition-colors hover:bg-surface-muted"
           style={depth > 0 ? { paddingLeft: `${String(depth * 14)}px` } : undefined}
         >
           <button
@@ -1346,50 +1321,6 @@ export function WorkingTreeChanges({
               {node.items.length}
             </span>
           </button>
-          {group === 'staged' ? (
-            <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-6 px-1.5 text-[0.6875rem]"
-                disabled={batchBusy}
-                aria-label={t('staging.unstageFolder', { path: node.path })}
-                onClick={() => unstagePathsMutation.mutate(folderPaths)}
-              >
-                {t('staging.unstage')}
-              </Button>
-            </div>
-          ) : null}
-          {group === 'unstaged' ? (
-            <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded bg-surface/95 pl-1 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-6 px-1.5 text-[0.6875rem]"
-                disabled={batchBusy}
-                aria-label={t('staging.stageFolder', { path: node.path })}
-                onClick={() => stagePathsMutation.mutate(folderPaths)}
-              >
-                {t('staging.stage')}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-6 px-1.5 text-[0.6875rem] text-danger"
-                disabled={batchBusy}
-                aria-label={t('staging.discardFolder', { path: node.path })}
-                onClick={() => {
-                  discardMutation.reset();
-                  setDiscardTargets(node.items);
-                }}
-              >
-                {t('staging.discard')}
-              </Button>
-            </div>
-          ) : null}
         </div>
       );
 
