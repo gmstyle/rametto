@@ -33,7 +33,7 @@ use crate::{
         DiffSideDto, EngineAvailabilityDto, EngineStatusDto, FetchRequestDto, FileBlameDto,
         FileDiffDto, FileHistoryPageDto, HistoryOperationResultDto, InitRepositoryDto,
         InspectorLayoutDto, InteractiveRebasePlanDto, InteractiveRebaseRequestDto, LogScopeDto,
-        MergeRequestDto, PatchRequestDto, PullRequestDto, PushRequestDto, RawPathDto,
+        MergeRequestDto, PatchRequestDto, PullRequestDto, PushRequestDto, RangeDiffDto, RawPathDto,
         RebaseRequestDto, RecentRepositoryDto, ReflogEntryDto, RemoteDto, RenameBranchDto,
         RenameRemoteDto, RepoChangeOrigin, RepoChangeScope, RepoChangedEvent, RepositoryDto,
         RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto, ResetRequestDto,

@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Columns2, Rows2, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import type {
+  CommitSummaryDto,
   GraphGeometryDto,
   LogRowDto,
   LogScopeDto,
@@ -20,6 +21,7 @@ import { cn } from '@/lib/utils';
 
 import { openExternalUrl } from './api';
 import { useRepositoryLog, useRepositoryRefs, useRepositoryState } from './queries';
+import { analyzeQuickSquashSelection, type QuickSquashTarget } from './quick-squash';
 import type { Selection } from './selection';
 import { buildWebUrl } from './web-links';
 import { usePreferencesContext } from '../settings/preferences-context';
@@ -46,6 +48,12 @@ interface CommitGraphProps {
   onRevert?: (oid: string) => void;
   onResetCommit?: (oid: string) => void;
   onInteractiveRebase?: (oid: string) => void;
+  /** Optional callback comparing two selected commits (`base` older -> `head` newer). */
+  onCompareCommits?: (base: CommitSummaryDto, head: CommitSummaryDto) => void;
+  /** Optional callback opening the Quick Squash dialog for 1 or N commits. */
+  onQuickSquash?: (target: QuickSquashTarget, reordersIntermediate: boolean) => void;
+  /** Optional callback immediately fixup-ing a single commit into its parent. */
+  onFixupIntoParent?: (target: QuickSquashTarget) => void;
   /** Primary hosted remote web link metadata, when detected. */
   webRemote?: RemoteWebInfoDto | null;
 }
@@ -217,6 +225,9 @@ export default function CommitGraph({
   onRevert,
   onResetCommit,
   onInteractiveRebase,
+  onCompareCommits,
+  onQuickSquash,
+  onFixupIntoParent,
   webRemote = null,
 }: CommitGraphProps) {
   const { t, i18n } = useTranslation();
@@ -224,6 +235,10 @@ export default function CommitGraph({
   const [filter, setFilter] = useState('');
   const [logScope, setLogScope] = useState<LogScopeDto>('all');
   const [handledScrollSeq, setHandledScrollSeq] = useState(0);
+  const [multiSelection, setMultiSelection] = useState<{
+    anchor: string | null;
+    oids: string[];
+  }>({ anchor: null, oids: [] });
   const lastScrolledSeqRef = useRef(0);
   const autoFetchCountRef = useRef<{ seq: number; pages: number }>({ seq: 0, pages: 0 });
   const rowHeight = preferences.density === 'compact' ? 30 : 36;
@@ -280,6 +295,86 @@ export default function CommitGraph({
     return map;
   }, [refsQuery.data]);
   const headOid = stateQuery.data?.head.oid ?? null;
+  const activeCommitOid = selection?.kind === 'commit' ? selection.oid : null;
+  const effectiveSelectedOids = useMemo(() => {
+    if (!activeCommitOid) {
+      return [] as string[];
+    }
+    const available = new Set(allCommits.map((row) => row.commit.oid));
+    const filtered = multiSelection.oids.filter((oid) => available.has(oid));
+    if (filtered.length === 0 || !filtered.includes(activeCommitOid)) {
+      return [activeCommitOid];
+    }
+    return filtered;
+  }, [activeCommitOid, allCommits, multiSelection.oids]);
+  const selectedOidSet = useMemo(() => new Set(effectiveSelectedOids), [effectiveSelectedOids]);
+  const quickSquash = useMemo(
+    () => analyzeQuickSquashSelection(allCommits, headOid, effectiveSelectedOids),
+    [allCommits, effectiveSelectedOids, headOid],
+  );
+  const orderedSelectedCommits = useMemo(() => {
+    if (effectiveSelectedOids.length < 2) {
+      return [] as CommitSummaryDto[];
+    }
+    const indexByOid = new Map(allCommits.map((row, idx) => [row.commit.oid, idx]));
+    return effectiveSelectedOids
+      .map((oid) => ({
+        index: indexByOid.get(oid) ?? Number.MAX_SAFE_INTEGER,
+        commit: allCommits.find((row) => row.commit.oid === oid)?.commit,
+      }))
+      .filter(
+        (entry): entry is { index: number; commit: CommitSummaryDto } => entry.commit !== undefined,
+      )
+      .sort((a, b) => b.index - a.index)
+      .map((entry) => entry.commit);
+  }, [allCommits, effectiveSelectedOids]);
+
+  const clearMultiSelection = () => {
+    if (activeCommitOid) {
+      setMultiSelection({ anchor: activeCommitOid, oids: [activeCommitOid] });
+    } else {
+      setMultiSelection({ anchor: null, oids: [] });
+    }
+  };
+
+  const handleRowSelect = (oid: string, event: MouseEvent<HTMLButtonElement>) => {
+    if (event.shiftKey) {
+      const anchorOid = multiSelection.anchor ?? activeCommitOid ?? oid;
+      const anchorIdx = commits.findIndex((row) => row.commit.oid === anchorOid);
+      const clickedIdx = commits.findIndex((row) => row.commit.oid === oid);
+      if (anchorIdx !== -1 && clickedIdx !== -1) {
+        const start = Math.min(anchorIdx, clickedIdx);
+        const end = Math.max(anchorIdx, clickedIdx);
+        const rangeOids = commits.slice(start, end + 1).map((row) => row.commit.oid);
+        setMultiSelection({ anchor: anchorOid, oids: rangeOids });
+        onSelectCommit(oid);
+        return;
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      const nextSet = new Set(effectiveSelectedOids);
+      let nextPrimary = oid;
+      if (nextSet.has(oid)) {
+        if (nextSet.size > 1) {
+          nextSet.delete(oid);
+          if (activeCommitOid === oid) {
+            const remaining = [...nextSet];
+            nextPrimary = remaining[remaining.length - 1] ?? oid;
+          } else {
+            nextPrimary = activeCommitOid ?? oid;
+          }
+        }
+      } else {
+        nextSet.add(oid);
+      }
+      setMultiSelection({ anchor: oid, oids: [...nextSet] });
+      onSelectCommit(nextPrimary);
+      return;
+    }
+    setMultiSelection({ anchor: oid, oids: [oid] });
+    onSelectCommit(oid);
+  };
+
   const dateFormatter = useMemo(
     () =>
       new Intl.DateTimeFormat(i18n.language, {
@@ -463,6 +558,83 @@ export default function CommitGraph({
         </div>
       </div>
 
+      {effectiveSelectedOids.length >= 2 ? (
+        <div
+          role="region"
+          aria-label={t('commits.selectedCount', { count: effectiveSelectedOids.length })}
+          className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-accent/40 px-3 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-medium text-foreground">
+              {t('commits.selectedCount', { count: effectiveSelectedOids.length })}
+            </span>
+            {effectiveSelectedOids.length === 2 &&
+            orderedSelectedCommits.length === 2 &&
+            onCompareCommits ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-5 px-2 text-[11px]"
+                onClick={() => {
+                  const base = orderedSelectedCommits[0];
+                  const head = orderedSelectedCommits[1];
+                  if (base && head) {
+                    onCompareCommits(base, head);
+                  }
+                }}
+              >
+                {t('compare.compareSelected')}
+              </Button>
+            ) : null}
+            {quickSquash?.canSquashSelected && quickSquash.squashSelectedTarget && onQuickSquash ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-5 px-2 text-[11px]"
+                onClick={() =>
+                  onQuickSquash(quickSquash.squashSelectedTarget!, quickSquash.reordersIntermediate)
+                }
+              >
+                {t('quickSquash.squashSelectedMenu', {
+                  count: effectiveSelectedOids.length,
+                })}
+              </Button>
+            ) : null}
+            {quickSquash?.canSquashIntoParent &&
+            quickSquash.squashIntoParentTarget &&
+            onQuickSquash ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-5 px-2 text-[11px]"
+                onClick={() =>
+                  onQuickSquash(
+                    quickSquash.squashIntoParentTarget!,
+                    quickSquash.reordersIntermediate,
+                  )
+                }
+              >
+                {t('quickSquash.squashSelectedIntoParentMenu', {
+                  count: effectiveSelectedOids.length,
+                })}
+              </Button>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-2 text-[11px]"
+            onClick={clearMultiSelection}
+          >
+            {t('commits.clearSelection')}
+          </Button>
+        </div>
+      ) : null}
+
       {logQuery.isPending ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           {t('commits.loading')}
@@ -487,9 +659,16 @@ export default function CommitGraph({
         >
           <div
             role="listbox"
+            aria-multiselectable="true"
             aria-label={t('commits.title')}
             className="relative w-full"
             style={{ height: rowVirtualizer.getTotalSize() }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && effectiveSelectedOids.length > 1) {
+                event.stopPropagation();
+                clearMultiSelection();
+              }
+            }}
           >
             {/* Dedicated calm graph gutter background strictly separated from selection cards. */}
             <div
@@ -502,131 +681,243 @@ export default function CommitGraph({
               if (!row) {
                 return null;
               }
-              const isSelected = selection?.kind === 'commit' && selection.oid === row.commit.oid;
-              const contextItems: MenuEntry[] = [
-                ...(onCreateBranch
-                  ? [
-                      {
-                        kind: 'item' as const,
-                        key: 'branch',
-                        label: t('refs.createBranchHere'),
-                        onSelect: () => onCreateBranch(row.commit.oid),
-                      },
-                    ]
-                  : []),
-                ...(onCreateTag
-                  ? [
-                      {
-                        kind: 'item' as const,
-                        key: 'tag',
-                        label: t('refs.createTagHere'),
-                        onSelect: () => onCreateTag(row.commit.oid),
-                      },
-                    ]
-                  : []),
-                ...(onCreateBranch || onCreateTag
-                  ? [{ kind: 'separator' as const, key: 'sep0' }]
-                  : []),
-                ...(onCherryPick
-                  ? [
-                      {
-                        kind: 'item' as const,
-                        key: 'cp',
-                        label: `${t('history.cherryPick')} ${row.commit.shortOid}`,
-                        onSelect: () => onCherryPick(row.commit.oid),
-                      },
-                    ]
-                  : []),
-                ...(onRevert
-                  ? [
-                      {
-                        kind: 'item' as const,
-                        key: 'rev',
-                        label: `${t('history.revert')} ${row.commit.shortOid}`,
-                        onSelect: () => onRevert(row.commit.oid),
-                      },
-                    ]
-                  : []),
-                ...(onPeekCommit
-                  ? [
-                      {
-                        kind: 'item' as const,
-                        key: 'peek',
-                        label: t('workspace.diffPeek'),
-                        onSelect: () => onPeekCommit(row.commit.oid),
-                      },
-                    ]
-                  : []),
-                ...(onResetCommit || (onInteractiveRebase && row.commit.oid !== headOid)
-                  ? [
-                      { kind: 'separator' as const, key: 'sep1' },
-                      ...(onInteractiveRebase && row.commit.oid !== headOid
-                        ? [
-                            {
-                              kind: 'item' as const,
-                              key: 'interactive-rebase',
-                              label: t('history.interactiveRebase'),
-                              onSelect: () => onInteractiveRebase(row.commit.oid),
+              const isPrimary = selection?.kind === 'commit' && selection.oid === row.commit.oid;
+              const isSelected = selectedOidSet.has(row.commit.oid);
+              const useMultiMenu = effectiveSelectedOids.length >= 2 && isSelected;
+              const singleSquash =
+                !useMultiMenu && (onQuickSquash || onFixupIntoParent)
+                  ? analyzeQuickSquashSelection(allCommits, headOid, [row.commit.oid])
+                  : null;
+              const contextItems: MenuEntry[] = useMultiMenu
+                ? [
+                    ...(effectiveSelectedOids.length === 2 &&
+                    orderedSelectedCommits.length === 2 &&
+                    onCompareCommits
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'compare-two',
+                            label: t('compare.compareSelected'),
+                            onSelect: () => {
+                              const base = orderedSelectedCommits[0];
+                              const head = orderedSelectedCommits[1];
+                              if (base && head) {
+                                onCompareCommits(base, head);
+                              }
                             },
-                          ]
-                        : []),
-                      ...(onResetCommit
-                        ? [
-                            {
-                              kind: 'item' as const,
-                              key: 'reset',
-                              label: t('history.resetHere'),
-                              onSelect: () => onResetCommit(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(quickSquash?.canSquashSelected &&
+                    quickSquash.squashSelectedTarget &&
+                    onQuickSquash
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'squash-selected',
+                            label: t('quickSquash.squashSelectedMenu', {
+                              count: effectiveSelectedOids.length,
+                            }),
+                            onSelect: () =>
+                              onQuickSquash(
+                                quickSquash.squashSelectedTarget!,
+                                quickSquash.reordersIntermediate,
+                              ),
+                          },
+                        ]
+                      : []),
+                    ...(quickSquash?.canSquashIntoParent &&
+                    quickSquash.squashIntoParentTarget &&
+                    onQuickSquash
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'squash-selected-parent',
+                            label: t('quickSquash.squashSelectedIntoParentMenu', {
+                              count: effectiveSelectedOids.length,
+                            }),
+                            onSelect: () =>
+                              onQuickSquash(
+                                quickSquash.squashIntoParentTarget!,
+                                quickSquash.reordersIntermediate,
+                              ),
+                          },
+                        ]
+                      : []),
+                    { kind: 'separator', key: 'sep-multi' },
+                    {
+                      kind: 'item',
+                      key: 'copy-multi-sha',
+                      label: t('commits.copySelectedShas', {
+                        count: effectiveSelectedOids.length,
+                      }),
+                      onSelect: () => {
+                        void navigator.clipboard?.writeText(effectiveSelectedOids.join('\n'));
+                      },
+                    },
+                    {
+                      kind: 'item',
+                      key: 'clear-multi',
+                      label: t('commits.clearSelection'),
+                      onSelect: clearMultiSelection,
+                    },
+                  ]
+                : [
+                    ...(onCreateBranch
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'branch',
+                            label: t('refs.createBranchHere'),
+                            onSelect: () => onCreateBranch(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(onCreateTag
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'tag',
+                            label: t('refs.createTagHere'),
+                            onSelect: () => onCreateTag(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(onCreateBranch || onCreateTag
+                      ? [{ kind: 'separator' as const, key: 'sep0' }]
+                      : []),
+                    ...(onCherryPick
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'cp',
+                            label: `${t('history.cherryPick')} ${row.commit.shortOid}`,
+                            onSelect: () => onCherryPick(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(onRevert
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'rev',
+                            label: `${t('history.revert')} ${row.commit.shortOid}`,
+                            onSelect: () => onRevert(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(onPeekCommit
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'peek',
+                            label: t('workspace.diffPeek'),
+                            onSelect: () => onPeekCommit(row.commit.oid),
+                          },
+                        ]
+                      : []),
+                    ...(onResetCommit ||
+                    (onInteractiveRebase && row.commit.oid !== headOid) ||
+                    (singleSquash?.canSquashIntoParent && onQuickSquash) ||
+                    (singleSquash?.canFixupIntoParent && onFixupIntoParent)
+                      ? [
+                          { kind: 'separator' as const, key: 'sep1' },
+                          ...(singleSquash?.canSquashIntoParent &&
+                          singleSquash.squashIntoParentTarget &&
+                          onQuickSquash
+                            ? [
+                                {
+                                  kind: 'item' as const,
+                                  key: 'squash-parent',
+                                  label: t('quickSquash.squashIntoParentMenu'),
+                                  onSelect: () =>
+                                    onQuickSquash(
+                                      singleSquash.squashIntoParentTarget!,
+                                      singleSquash.reordersIntermediate,
+                                    ),
+                                },
+                              ]
+                            : []),
+                          ...(singleSquash?.canFixupIntoParent &&
+                          singleSquash.squashIntoParentTarget &&
+                          onFixupIntoParent
+                            ? [
+                                {
+                                  kind: 'item' as const,
+                                  key: 'fixup-parent',
+                                  label: t('quickSquash.fixupIntoParentMenu'),
+                                  onSelect: () =>
+                                    onFixupIntoParent(singleSquash.squashIntoParentTarget!),
+                                },
+                              ]
+                            : []),
+                          ...(onInteractiveRebase && row.commit.oid !== headOid
+                            ? [
+                                {
+                                  kind: 'item' as const,
+                                  key: 'interactive-rebase',
+                                  label: t('history.interactiveRebase'),
+                                  onSelect: () => onInteractiveRebase(row.commit.oid),
+                                },
+                              ]
+                            : []),
+                          ...(onResetCommit
+                            ? [
+                                {
+                                  kind: 'item' as const,
+                                  key: 'reset',
+                                  label: t('history.resetHere'),
+                                  onSelect: () => onResetCommit(row.commit.oid),
+                                },
+                              ]
+                            : []),
+                        ]
+                      : []),
+                    { kind: 'separator', key: 'sep2' },
+                    {
+                      kind: 'item',
+                      key: 'copy',
+                      label: `${t('workspace.copySha')} (${row.commit.shortOid})`,
+                      onSelect: () => {
+                        void navigator.clipboard?.writeText(row.commit.oid);
+                      },
+                    },
+                    {
+                      kind: 'item',
+                      key: 'copy-message',
+                      label: t('workspace.copyCommitMessage'),
+                      onSelect: () => {
+                        void navigator.clipboard?.writeText(row.commit.message);
+                      },
+                    },
+                    ...(webRemote
+                      ? [
+                          { kind: 'separator' as const, key: 'sep-web' },
+                          {
+                            kind: 'item' as const,
+                            key: 'open-web',
+                            label: t('webLinks.openOnProvider', {
+                              provider: webRemote.providerLabel,
+                            }),
+                            onSelect: () => {
+                              void openExternalUrl(
+                                buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
+                              ).catch(() => undefined);
                             },
-                          ]
-                        : []),
-                    ]
-                  : []),
-                { kind: 'separator', key: 'sep2' },
-                {
-                  kind: 'item',
-                  key: 'copy',
-                  label: `${t('workspace.copySha')} (${row.commit.shortOid})`,
-                  onSelect: () => {
-                    void navigator.clipboard?.writeText(row.commit.oid);
-                  },
-                },
-                {
-                  kind: 'item',
-                  key: 'copy-message',
-                  label: t('workspace.copyCommitMessage'),
-                  onSelect: () => {
-                    void navigator.clipboard?.writeText(row.commit.message);
-                  },
-                },
-                ...(webRemote
-                  ? [
-                      { kind: 'separator' as const, key: 'sep-web' },
-                      {
-                        kind: 'item' as const,
-                        key: 'open-web',
-                        label: t('webLinks.openOnProvider', {
-                          provider: webRemote.providerLabel,
-                        }),
-                        onSelect: () => {
-                          void openExternalUrl(
-                            buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
-                          ).catch(() => undefined);
-                        },
-                      },
-                      {
-                        kind: 'item' as const,
-                        key: 'copy-web',
-                        label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
-                        onSelect: () => {
-                          void navigator.clipboard?.writeText(
-                            buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
-                          );
-                        },
-                      },
-                    ]
-                  : []),
-              ];
+                          },
+                          {
+                            kind: 'item' as const,
+                            key: 'copy-web',
+                            label: t('webLinks.copyLink', { provider: webRemote.providerLabel }),
+                            onSelect: () => {
+                              void navigator.clipboard?.writeText(
+                                buildWebUrl(webRemote, { kind: 'commit', oid: row.commit.oid }),
+                              );
+                            },
+                          },
+                        ]
+                      : []),
+                  ];
 
               return (
                 <div
@@ -647,13 +938,14 @@ export default function CommitGraph({
                         refs={refsByCommit.get(row.commit.oid) ?? []}
                         isHeadCommit={headOid === row.commit.oid}
                         selected={isSelected}
+                        primary={isPrimary}
                         rowHeight={rowHeight}
                         graphWidth={graphWidth}
                         compactMeta={layout === 'right'}
                         formattedDate={dateFormatter.format(
                           new Date(row.commit.committedAt * 1000),
                         )}
-                        onSelect={() => onSelectCommit(row.commit.oid)}
+                        onSelect={(event) => handleRowSelect(row.commit.oid, event)}
                       />
                     </div>
                   </RowContextMenu>
@@ -687,6 +979,7 @@ function CommitGraphRow({
   refs,
   isHeadCommit,
   selected,
+  primary,
   rowHeight,
   graphWidth,
   compactMeta,
@@ -697,11 +990,12 @@ function CommitGraphRow({
   refs: RepositoryRefDto_Serialize[];
   isHeadCommit: boolean;
   selected: boolean;
+  primary: boolean;
   rowHeight: number;
   graphWidth: number;
   compactMeta: boolean;
   formattedDate: string;
-  onSelect: () => void;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -724,14 +1018,16 @@ function CommitGraphRow({
         type="button"
         role="option"
         aria-selected={selected}
-        aria-current={selected ? 'true' : undefined}
+        aria-current={primary ? 'true' : undefined}
         onClick={onSelect}
         style={{ height: Math.max(rowHeight - 4, 24) }}
         className={cn(
           'mx-1.5 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border-l-2 border-transparent px-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary',
-          selected
+          primary
             ? 'border-l-primary bg-accent font-medium text-accent-foreground ring-1 ring-primary/25 ring-inset'
-            : 'hover:bg-surface-muted',
+            : selected
+              ? 'border-l-primary/50 bg-accent/65 text-accent-foreground ring-1 ring-primary/15 ring-inset'
+              : 'hover:bg-surface-muted',
         )}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">

@@ -15,6 +15,7 @@ import { commandErrorMessageKey } from '@/lib/errors';
 import {
   createBranch,
   createTag,
+  fetchInteractiveRebasePlan,
   openExternalUrl,
   openInEditor,
   openInTerminal,
@@ -23,6 +24,7 @@ import {
 } from './api';
 import { CommandPalette } from './CommandPalette';
 import { CommitDetail } from './CommitDetail';
+import { CompareDialog, type CompareTarget } from './CompareDialog';
 import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
 import { InteractiveRebaseDialog } from './InteractiveRebaseDialog';
 import { OperationBanner } from './OperationBanner';
@@ -35,6 +37,8 @@ import {
   useRepositorySubmodules,
   useRepositoryWorktrees,
 } from './queries';
+import { buildQuickSquashRequest, type QuickSquashTarget } from './quick-squash';
+import { QuickSquashDialog } from './QuickSquashDialog';
 import { ReflogDialog } from './ReflogDialog';
 import { RefsSidebar } from './RefsSidebar';
 import { RepositoryHeader } from './RepositoryHeader';
@@ -128,6 +132,11 @@ export function RepositoryWorkspace({
   };
   const [fileInspector, setFileInspector] = useState<FileInspectorTarget | null>(null);
   const [rebaseBaseOid, setRebaseBaseOid] = useState<string | null>(null);
+  const [compareTarget, setCompareTarget] = useState<CompareTarget | null>(null);
+  const [quickSquashDialog, setQuickSquashDialog] = useState<{
+    target: QuickSquashTarget;
+    reordersIntermediate: boolean;
+  } | null>(null);
   const [addWorktreeOpen, setAddWorktreeOpen] = useState(false);
   const [peekOid, setPeekOid] = useState<string | null>(null);
   const [branchAtOid, setBranchAtOid] = useState<{
@@ -260,6 +269,8 @@ export function RepositoryWorkspace({
         !globalDialogOpen &&
         !fileInspector &&
         !rebaseBaseOid &&
+        !compareTarget &&
+        !quickSquashDialog &&
         !addWorktreeOpen &&
         !repoSettingsOpen &&
         !paletteOpen &&
@@ -280,11 +291,13 @@ export function RepositoryWorkspace({
   }, [
     addWorktreeOpen,
     branchAtOid,
+    compareTarget,
     fileInspector,
     globalDialogOpen,
     isChangesMode,
     onOpenShortcuts,
     paletteOpen,
+    quickSquashDialog,
     rebaseBaseOid,
     reflogOpen,
     repoSettingsOpen,
@@ -338,6 +351,34 @@ export function RepositoryWorkspace({
     if (value !== null) {
       preferences.setGraphSplitPct(Math.round(value));
     }
+  };
+
+  const handleFixupIntoParent = (target: QuickSquashTarget) => {
+    history.clearError();
+    void fetchInteractiveRebasePlan(repository.repoId, target.baseOid)
+      .then((plan) => {
+        const request = buildQuickSquashRequest(
+          plan,
+          target.targetOid,
+          target.squashOids,
+          'fixup',
+          null,
+        );
+        if (!request) {
+          return;
+        }
+        const shortOid = target.squashOids[0]?.slice(0, 7) ?? '';
+        return history
+          .runInteractiveRebase(request, t('quickSquash.fixupUndoLabel', { oid: shortOid }))
+          .then((result) => {
+            if (result.headOid && result.outcome !== 'conflicted' && result.outcome !== 'paused') {
+              focusCommit(result.headOid);
+            }
+          });
+      })
+      .catch(() => {
+        /* error surfaced via history.errorKey in OperationBanner */
+      });
   };
 
   const branchErrorKey = commandErrorMessageKey(createBranchMutation.error);
@@ -395,6 +436,26 @@ export function RepositoryWorkspace({
                 history.runMerge({ target, strategy, message })
               }
               onRebaseOnto={(onto) => history.runRebase({ onto })}
+              onCompareWithHead={
+                headOid
+                  ? (ref) =>
+                      setCompareTarget(
+                        ref.kind === 'tag'
+                          ? {
+                              baseRef: ref.fullName,
+                              baseLabel: ref.name,
+                              headRef: 'HEAD',
+                              headLabel: headBranch ?? 'HEAD',
+                            }
+                          : {
+                              baseRef: 'HEAD',
+                              baseLabel: headBranch ?? 'HEAD',
+                              headRef: ref.fullName,
+                              headLabel: ref.name,
+                            },
+                      )
+                  : undefined
+              }
               repoRootPath={repository.root.display}
               onOpenPathInTab={onOpenPathInTab}
               addWorktreeOpen={addWorktreeOpen}
@@ -506,6 +567,23 @@ export function RepositoryWorkspace({
                           }
                         : undefined
                     }
+                    onCompareCommits={(base, head) =>
+                      setCompareTarget({
+                        baseRef: base.oid,
+                        baseLabel: base.shortOid,
+                        headRef: head.oid,
+                        headLabel: head.shortOid,
+                      })
+                    }
+                    onQuickSquash={
+                      operation === null
+                        ? (target, reordersIntermediate) => {
+                            history.clearError();
+                            setQuickSquashDialog({ target, reordersIntermediate });
+                          }
+                        : undefined
+                    }
+                    onFixupIntoParent={operation === null ? handleFixupIntoParent : undefined}
                     webRemote={primaryWebRemote}
                   />
                 </Suspense>
@@ -939,6 +1017,25 @@ export function RepositoryWorkspace({
         branchName={stateQuery.data?.head.branch ?? null}
         history={history}
         onClose={() => setRebaseBaseOid(null)}
+      />
+
+      <CompareDialog
+        repoId={repository.repoId}
+        target={compareTarget}
+        onClose={() => setCompareTarget(null)}
+      />
+
+      <QuickSquashDialog
+        repoId={repository.repoId}
+        target={quickSquashDialog?.target ?? null}
+        reordersIntermediate={quickSquashDialog?.reordersIntermediate ?? false}
+        history={history}
+        onCompleted={(newHeadOid) => {
+          if (newHeadOid) {
+            focusCommit(newHeadOid);
+          }
+        }}
+        onClose={() => setQuickSquashDialog(null)}
       />
 
       <RepositorySettingsDialog

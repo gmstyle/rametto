@@ -108,6 +108,8 @@ interface RefsSidebarProps {
   ) => Promise<unknown>;
   /** Optional callback to rebase HEAD onto a branch/ref. */
   onRebaseOnto?: (onto: string) => Promise<unknown>;
+  /** Optional callback to compare a branch or tag against HEAD. */
+  onCompareWithHead?: (ref: RepositoryRefDto_Serialize) => void;
   /** Repository root path used to suggest sibling worktree folders. */
   repoRootPath?: string;
   /** Opens a linked worktree or initialized submodule directory in a tab. */
@@ -344,6 +346,7 @@ export function RefsSidebar({
   onRemotesChanged,
   onMergeRef,
   onRebaseOnto,
+  onCompareWithHead,
   repoRootPath,
   onOpenPathInTab,
   addWorktreeOpen,
@@ -523,6 +526,7 @@ export function RefsSidebar({
       statusSummary.conflicted
     : 0;
   const tracking = stateQuery.data?.tracking ?? null;
+  const headOid = stateQuery.data?.head.oid ?? null;
   const primaryWebRemote = useMemo(
     () => pickPrimaryWebRemote(remotesQuery.data ?? [], tracking?.remote),
     [remotesQuery.data, tracking?.remote],
@@ -684,9 +688,21 @@ export function RefsSidebar({
       }
     }
     if ((ref.kind === 'localBranch' || ref.kind === 'remoteBranch') && !ref.isHead) {
-      if (onMergeRef || onRebaseOnto) {
+      if (
+        onMergeRef ||
+        onRebaseOnto ||
+        (onCompareWithHead && ref.commitOid !== null && headOid !== null)
+      ) {
         if (items.length > 0) {
           items.push({ kind: 'separator', key: 'sep-int' });
+        }
+        if (onCompareWithHead && ref.commitOid !== null && headOid !== null) {
+          items.push({
+            kind: 'item',
+            key: 'compare-head',
+            label: t('compare.compareWithHead'),
+            onSelect: () => onCompareWithHead(ref),
+          });
         }
         if (onMergeRef) {
           items.push({
@@ -879,6 +895,14 @@ export function RefsSidebar({
         label: t('refs.copyTagName'),
         onSelect: () => copyName(ref.name),
       });
+      if (onCompareWithHead && ref.commitOid !== null && headOid !== null) {
+        items.push({
+          kind: 'item',
+          key: 'compare-head',
+          label: t('compare.compareWithHead'),
+          onSelect: () => onCompareWithHead(ref),
+        });
+      }
       if (primaryWebRemote) {
         const tagUrl = buildWebUrl(primaryWebRemote, { kind: 'tag', name: ref.name });
         items.push(

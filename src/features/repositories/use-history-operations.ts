@@ -83,6 +83,7 @@ export interface HistoryOperationsController {
   runRebase: (request: RebaseRequestDto) => Promise<HistoryOperationResultDto_Serialize>;
   runInteractiveRebase: (
     request: InteractiveRebaseRequestDto,
+    label?: string,
   ) => Promise<HistoryOperationResultDto_Serialize>;
   runCherryPick: (
     request: CherryPickRequestDto_Deserialize,
@@ -187,11 +188,11 @@ export function useHistoryOperations(
         request,
         label: t('history.rebasedLabel', { onto: request.onto }),
       }),
-    runInteractiveRebase: (request) =>
+    runInteractiveRebase: (request, label) =>
       run({
         kind: 'interactiveRebase',
         request,
-        label: t('history.interactiveRebasedLabel', { base: request.baseOid.slice(0, 7) }),
+        label: label ?? t('history.interactiveRebasedLabel', { base: request.baseOid.slice(0, 7) }),
       }),
     runCherryPick: (request) =>
       run({

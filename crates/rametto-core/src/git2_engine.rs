@@ -25,8 +25,8 @@ use crate::{
     CommitSummary, ConflictFile, ConflictResolution, ConflictStageContent, DiffLimits, DiffSide,
     EngineAvailability, EngineCapabilities, EngineError, FetchRequest, FileChangeKind, FileDiff,
     GitEngine, HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, LogPage, LogQuery,
-    LogRow, MergeRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, RefKind,
-    ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetMode, ResetRequest,
+    LogRow, MergeRequest, PullRequest, PushRequest, RangeDiff, RawPath, RebaseRequest, RefInfo,
+    RefKind, ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetMode, ResetRequest,
     ResolveConflictRequest, RevertRequest, StashEntry, StashPushRequest, StatusEntry, StatusReport,
     SyncProgress, SyncSummary, WorktreeDiff,
 };
@@ -467,6 +467,50 @@ impl GitEngine for Git2Engine {
             base_oid,
             files,
         })
+    }
+
+    fn compare_revisions(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<RangeDiff, EngineError> {
+        validate_revision_arg(base_ref)?;
+        validate_revision_arg(head_ref)?;
+        let repo = Repository::open(repository).map_err(map_open_error)?;
+        if has_external_filters(&repo) {
+            return Err(EngineError::Unsupported(
+                "repository external filters require the Git CLI backend".to_owned(),
+            ));
+        }
+        let base_commit = resolve_revision_commit(&repo, base_ref)?;
+        let head_commit = resolve_revision_commit(&repo, head_ref)?;
+        let base = commit_summary(&base_commit);
+        let head = commit_summary(&head_commit);
+        let old_tree = base_commit.tree().map_err(map_git2)?;
+        let new_tree = head_commit.tree().map_err(map_git2)?;
+        let mut options = DiffOptions::new();
+        options.context_lines(3).include_typechange(true);
+        let mut diff = repo
+            .diff_tree_to_tree(Some(&old_tree), Some(&new_tree), Some(&mut options))
+            .map_err(map_git2)?;
+        let mut find_options = DiffFindOptions::new();
+        find_options.renames(true);
+        diff.find_similar(Some(&mut find_options))
+            .map_err(map_git2)?;
+
+        let base_oid = Some(base.oid.clone());
+        let state_token = format!("{}..{}", base.oid, head.oid);
+        let files = collect_file_diffs(
+            &repo,
+            &diff,
+            &base_oid,
+            DiffSide::Commit,
+            &state_token,
+            limits,
+        )?;
+        Ok(RangeDiff { base, head, files })
     }
 
     fn worktree_diff(
@@ -2374,6 +2418,26 @@ fn build_file_diff(
         total_lines,
         hunks,
     })
+}
+
+fn resolve_revision_commit<'repo>(
+    repo: &'repo Repository,
+    revision: &str,
+) -> Result<Commit<'repo>, EngineError> {
+    validate_revision_arg(revision)?;
+    let object = repo.revparse_single(revision).map_err(|error| {
+        if matches!(
+            error.code(),
+            ErrorCode::NotFound | ErrorCode::InvalidSpec | ErrorCode::Ambiguous
+        ) {
+            EngineError::ReferenceNotFound(revision.to_owned())
+        } else {
+            map_git2(error)
+        }
+    })?;
+    object
+        .peel_to_commit()
+        .map_err(|_| EngineError::ReferenceNotFound(revision.to_owned()))
 }
 
 fn map_open_error(error: git2::Error) -> EngineError {

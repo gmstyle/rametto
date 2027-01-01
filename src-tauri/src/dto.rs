@@ -6,11 +6,11 @@ use rametto_core::{
     FileBlame, FileChangeKind, FileDiff, FileHistoryEntry, FileHistoryPage, GraphGeometry,
     HeadInfo, HeadTarget, HistoryOperationResult, HistoryOutcome, InteractiveRebaseAction,
     InteractiveRebaseItem, InteractiveRebasePlan, InteractiveRebaseRequest, LogPage, LogRow,
-    MergeRequest, MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RawPath,
-    RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation, RepositoryState,
-    ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage, SearchResult,
-    SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport, StatusSummary,
-    SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
+    MergeRequest, MergeStrategy, PatchRequest, PullRequest, PullStrategy, PushRequest, RangeDiff,
+    RawPath, RebaseRequest, RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryOperation,
+    RepositoryState, ResetMode, ResetRequest, ResolveConflictRequest, RevertRequest, SearchPage,
+    SearchResult, SearchResultKind, StashEntry, StashPushRequest, StatusEntry, StatusReport,
+    StatusSummary, SyncPhase, SyncProgress, SyncSummary, WorktreeDiff,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -746,6 +746,28 @@ impl From<CommitDiff> for CommitDiffDto {
         Self {
             commit: CommitSummaryDto::from(diff.commit),
             base_oid: diff.base_oid,
+            files: diff.files.into_iter().map(FileDiffDto::from).collect(),
+        }
+    }
+}
+
+/// Aggregated diff between two resolved revisions (`base` -> `head`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RangeDiffDto {
+    /// Base commit metadata ("from" side).
+    pub base: CommitSummaryDto,
+    /// Target commit metadata ("to" side).
+    pub head: CommitSummaryDto,
+    /// Per-file diffs from `base` tree to `head` tree.
+    pub files: Vec<FileDiffDto>,
+}
+
+impl From<RangeDiff> for RangeDiffDto {
+    fn from(diff: RangeDiff) -> Self {
+        Self {
+            base: CommitSummaryDto::from(diff.base),
+            head: CommitSummaryDto::from(diff.head),
             files: diff.files.into_iter().map(FileDiffDto::from).collect(),
         }
     }

@@ -4,8 +4,8 @@ use std::path::Path;
 use crate::{
     CherryPickRequest, CommitDiff, CommitRequest, CommitSummary, ConflictFile, DiffLimits,
     DiffSide, FetchRequest, Git2Engine, GitCliEngine, HeadInfo, HistoryOperationResult, LogPage,
-    LogQuery, MergeRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, ReflogEntry,
-    RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest, ResolveConflictRequest,
+    LogQuery, MergeRequest, PullRequest, PushRequest, RangeDiff, RawPath, RebaseRequest, RefInfo,
+    ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest, ResolveConflictRequest,
     RevertRequest, StashEntry, StashPushRequest, StatusReport, SyncProgress, SyncSummary,
     WorktreeDiff,
 };
@@ -272,6 +272,20 @@ pub trait GitEngine: Send + Sync {
         oid: &str,
         limits: &DiffLimits,
     ) -> Result<CommitDiff, EngineError>;
+    /// Reads the aggregated diff between two revisions (`base_ref` -> `head_ref`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`],
+    /// [`EngineError::ReferenceNotFound`] or a backend-specific error when either
+    /// revision cannot be resolved.
+    fn compare_revisions(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<RangeDiff, EngineError>;
     /// Reads staged or unstaged working-tree diffs for the repository.
     ///
     /// Passing [`DiffSide::Commit`] returns [`EngineError::Unsupported`].

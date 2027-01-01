@@ -248,7 +248,10 @@
     "byAuthor": "by {{author}}",
     "scopeLabel": "Commit history scope",
     "scopeAll": "All branches",
-    "scopeHead": "Current"
+    "scopeHead": "Current",
+    "selectedCount": "{{count}} commits selected",
+    "clearSelection": "Clear",
+    "copySelectedShas": "Copy {{count}} SHAs"
   },
   "fileStatus": {
     "added": "Added",
@@ -947,5 +950,35 @@
     "openRepoOnProvider": "Open repository on {{provider}}",
     "copyRepoLink": "Copy repository link ({{provider}})",
     "openCommitOnProvider": "Open commit on {{provider}}"
+  },
+  "compare": {
+    "title": "Compare revisions",
+    "compareSelected": "Compare these 2 commits…",
+    "compareWithHead": "Compare with HEAD…",
+    "swap": "Swap",
+    "noDifferences": "No differences between these revisions.",
+    "loading": "Loading comparison…",
+    "error": "Unable to compare these revisions.",
+    "filesCount": "{{count}} files",
+    "baseBadge": "Base",
+    "targetBadge": "Target"
+  },
+  "quickSquash": {
+    "squashIntoParentMenu": "Squash into parent…",
+    "fixupIntoParentMenu": "Fixup into parent",
+    "squashSelectedMenu": "Squash {{count}} commits…",
+    "squashSelectedIntoParentMenu": "Squash {{count}} commits into parent…",
+    "titleIntoParent": "Squash commit into parent",
+    "titleSelected": "Squash {{count}} commits",
+    "titleSelectedIntoParent": "Squash {{count}} commits into parent",
+    "targetCommitLabel": "Into commit",
+    "squashingLabel": "Commits to squash",
+    "messageLabel": "Combined commit message",
+    "submit": "Squash",
+    "reorderNotice": "Non-contiguous selection: selected commits will be reordered next to the target commit. Conflicts may occur if intermediate commits touch the same lines.",
+    "emptyMessageError": "Commit message cannot be empty.",
+    "invalidPlanError": "The selected commits can no longer be squashed with this plan.",
+    "squashUndoLabel": "Squashed {{count}} commits",
+    "fixupUndoLabel": "Fixed up {{oid}} into parent"
   }
 }

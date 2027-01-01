@@ -826,4 +826,53 @@ describe('RefsSidebar local write flows', () => {
       'https://github.com/gmstyle/rametto/releases/tag/v0.2.1',
     );
   });
+
+  it('offers Compare with HEAD on non-HEAD branches and tags', async () => {
+    const user = userEvent.setup();
+    const onCompareWithHead = vi.fn();
+    repositoryRefs.mockResolvedValue({
+      status: 'ok',
+      data: [
+        makeRef('main', { isHead: true, commitOid: 'oid-main' }),
+        makeRef('feature/compare', { commitOid: 'oid-feat' }),
+        makeRef('origin/remote-cmp', { kind: 'remoteBranch', commitOid: 'oid-rem' }),
+        makeRef('v0.2.0', { kind: 'tag', commitOid: 'oid-tag' }),
+      ],
+    });
+
+    renderWithQueryClient(
+      <RefsSidebar
+        repoId="repo-1"
+        selectedCommitOid="oid-main"
+        onSelectCommit={vi.fn()}
+        onCompareWithHead={onCompareWithHead}
+      />,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'References' });
+    await within(sidebar).findByRole('button', { name: 'Actions for main' });
+
+    // Not shown on HEAD branch.
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for main' }));
+    expect(screen.queryByRole('menuitem', { name: 'Compare with HEAD…' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for feature/compare' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Compare with HEAD…' }));
+    expect(onCompareWithHead).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'feature/compare' }),
+    );
+
+    await user.click(
+      within(sidebar).getByRole('button', { name: 'Actions for origin/remote-cmp' }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Compare with HEAD…' }));
+    expect(onCompareWithHead).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'origin/remote-cmp' }),
+    );
+
+    await user.click(within(sidebar).getByRole('button', { name: 'Actions for v0.2.0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Compare with HEAD…' }));
+    expect(onCompareWithHead).toHaveBeenCalledWith(expect.objectContaining({ name: 'v0.2.0' }));
+  });
 });

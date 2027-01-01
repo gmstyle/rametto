@@ -365,6 +365,16 @@ impl GitEngine for GitCliEngine {
         self.commit_diff_impl(repository, oid, limits)
     }
 
+    fn compare_revisions(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<crate::RangeDiff, EngineError> {
+        self.compare_revisions_impl(repository, base_ref, head_ref, limits)
+    }
+
     fn worktree_diff(
         &self,
         repository: &Path,

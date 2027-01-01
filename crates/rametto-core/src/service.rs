@@ -6,10 +6,10 @@ use crate::{
     DEFAULT_LOG_LIMIT, DEFAULT_REFLOG_LIMIT, DiffLimits, DiffSide, EngineError, FetchRequest,
     FileBlame, FileDiff, FileHistoryPage, Git2Engine, GitCliEngine, GitEngine,
     HistoryOperationResult, LogCursor, LogPage, LogQuery, MAX_LOG_LIMIT, MAX_REFLOG_LIMIT,
-    MergeRequest, PatchRequest, PullRequest, PushRequest, RawPath, RebaseRequest, RefInfo, RefKind,
-    ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest, ResolveConflictRequest,
-    RevertRequest, SearchPage, SearchResult, SearchResultKind, StashEntry, StashPushRequest,
-    StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
+    MergeRequest, PatchRequest, PullRequest, PushRequest, RangeDiff, RawPath, RebaseRequest,
+    RefInfo, RefKind, ReflogEntry, RemoteInfo, RepositoryInfo, RepositoryState, ResetRequest,
+    ResolveConflictRequest, RevertRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,
+    StashPushRequest, StatusReport, SyncProgress, SyncSummary, WorktreeDiff, build_patch,
 };
 
 /// Raised per-file diff limits used when the user explicitly loads a full diff.
@@ -434,6 +434,22 @@ impl GitRouter {
         limits: &DiffLimits,
     ) -> Result<CommitDiff, EngineError> {
         self.execute(|engine| engine.commit_diff(repository, oid, limits))
+    }
+
+    /// Reads the aggregated diff between two revisions using the primary backend
+    /// with CLI fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when either revision cannot be resolved or read.
+    pub fn compare_revisions(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<RangeDiff, EngineError> {
+        self.execute(|engine| engine.compare_revisions(repository, base_ref, head_ref, limits))
     }
 
     /// Reads a working-tree diff using the primary backend with CLI fallback.
@@ -1357,6 +1373,52 @@ impl RepositoryService {
         limits: &DiffLimits,
     ) -> Result<CommitDiff, EngineError> {
         self.router.commit_diff(repository, oid, limits)
+    }
+
+    /// Reads the aggregated diff between two revisions (`base_ref` -> `head_ref`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`],
+    /// [`EngineError::ReferenceNotFound`] or an engine error when either
+    /// revision cannot be resolved or read.
+    pub fn compare_revisions(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<RangeDiff, EngineError> {
+        self.router
+            .compare_revisions(repository, base_ref, head_ref, limits)
+    }
+
+    /// Loads one file's diff from a revision comparison with raised bounded limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`],
+    /// [`EngineError::ReferenceNotFound`], [`EngineError::ObjectNotFound`] or an
+    /// engine error on read failure.
+    pub fn full_compare_file_diff(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        path: &RawPath,
+    ) -> Result<FileDiff, EngineError> {
+        let diff =
+            self.router
+                .compare_revisions(repository, base_ref, head_ref, &FULL_DIFF_LIMITS)?;
+        diff.files
+            .into_iter()
+            .find(|file| file.path == *path)
+            .ok_or_else(|| {
+                EngineError::ObjectNotFound(format!(
+                    "{base_ref}..{head_ref}:{}",
+                    path.display_lossy()
+                ))
+            })
     }
 
     /// Reads staged or unstaged working-tree diffs.

@@ -180,6 +180,17 @@ pub struct CommitDiff {
     pub files: Vec<FileDiff>,
 }
 
+/// Aggregated diff between two resolved revisions (`base` -> `head`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeDiff {
+    /// Base commit metadata ("from" side).
+    pub base: crate::CommitSummary,
+    /// Target commit metadata ("to" side).
+    pub head: crate::CommitSummary,
+    /// Per-file diffs from `base` tree to `head` tree.
+    pub files: Vec<FileDiff>,
+}
+
 /// Working-tree comparison for one explicit side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeDiff {

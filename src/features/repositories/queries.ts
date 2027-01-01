@@ -5,6 +5,7 @@ import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 import {
   fetchCommitDiff,
   fetchCommitSignature,
+  fetchCompareRevisions,
   fetchConflictFile,
   fetchFileBlame,
   fetchFileCommitDiff,
@@ -38,6 +39,8 @@ export const repositoryKeys = {
       ? (['repository', repoId, 'log', scope] as const)
       : (['repository', repoId, 'log'] as const),
   diff: (repoId: string, oid: string) => ['repository', repoId, 'diff', oid] as const,
+  compare: (repoId: string, baseRef: string, headRef: string) =>
+    ['repository', repoId, 'compare', baseRef, headRef] as const,
   signature: (repoId: string, oid?: string) =>
     oid
       ? (['repository', repoId, 'signature', oid] as const)
@@ -114,6 +117,20 @@ export function useCommitDiff(repoId: string, oid: string | null) {
     queryKey: repositoryKeys.diff(repoId, oid ?? ''),
     queryFn: () => fetchCommitDiff(repoId, oid ?? ''),
     enabled: oid !== null,
+  });
+}
+
+/** Reads the aggregated diff between two resolved revisions. */
+export function useCompareRevisions(
+  repoId: string,
+  baseRef: string | null,
+  headRef: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: repositoryKeys.compare(repoId, baseRef ?? '', headRef ?? ''),
+    queryFn: () => fetchCompareRevisions(repoId, baseRef ?? '', headRef ?? ''),
+    enabled: enabled && baseRef !== null && headRef !== null,
   });
 }
 

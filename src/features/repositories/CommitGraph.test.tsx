@@ -335,4 +335,107 @@ describe('CommitGraph', () => {
       `https://gitlab.com/org/repo/-/commit/${mergeCommit.oid}`,
     );
   });
+
+  it('supports Ctrl/Shift multi-selection, Compare 2 commits, and Quick Squash actions', async () => {
+    const user = userEvent.setup();
+    const c0 = makeCommit('0000000000000000000000000000000000000000', {
+      shortOid: '0000000',
+      summary: 'Root',
+      parentOids: [],
+    });
+    const c1 = makeCommit('1111111111111111111111111111111111111111', {
+      shortOid: '1111111',
+      summary: 'First',
+      parentOids: [c0.oid],
+    });
+    const c2 = makeCommit('2222222222222222222222222222222222222222', {
+      shortOid: '2222222',
+      summary: 'Second',
+      parentOids: [c1.oid],
+    });
+    const c3 = makeCommit('3333333333333333333333333333333333333333', {
+      shortOid: '3333333',
+      summary: 'Third',
+      parentOids: [c2.oid],
+    });
+    const linear = [c3, c2, c1, c0].map((commit) => makeLogRow(commit));
+
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: { commits: linear, nextCursor: null },
+    });
+    repositoryState.mockResolvedValue({
+      status: 'ok',
+      data: {
+        head: {
+          oid: c3.oid,
+          shortOid: c3.shortOid,
+          branch: 'main',
+          detached: false,
+          unborn: false,
+        },
+        operation: null,
+        tracking: null,
+      },
+    });
+    repositoryRefs.mockResolvedValue({ status: 'ok', data: [] });
+
+    const onCompareCommits = vi.fn();
+    const onQuickSquash = vi.fn();
+    const onFixupIntoParent = vi.fn();
+
+    function MultiHarness() {
+      const [selection, setSelection] = useState<Selection>({ kind: 'commit', oid: c3.oid });
+      return (
+        <CommitGraph
+          repoId="repo-1"
+          selection={selection}
+          onSelectCommit={(oid) => setSelection({ kind: 'commit', oid })}
+          onCompareCommits={onCompareCommits}
+          onQuickSquash={onQuickSquash}
+          onFixupIntoParent={onFixupIntoParent}
+        />
+      );
+    }
+
+    renderWithQueryClient(<MultiHarness />);
+
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    const options = await within(graph).findAllByRole('option');
+    expect(options).toHaveLength(4);
+
+    // Single-commit Squash/Fixup into parent on c3 (HEAD).
+    fireEvent.contextMenu(options[0]!);
+    await user.click(await screen.findByRole('menuitem', { name: 'Fixup into parent' }));
+    expect(onFixupIntoParent).toHaveBeenCalledWith({
+      mode: 'squashIntoParent',
+      baseOid: c1.oid,
+      targetOid: c2.oid,
+      squashOids: [c3.oid],
+    });
+
+    // Ctrl+Click c2 to select 2 commits (c3 + c2).
+    fireEvent.click(options[1]!, { ctrlKey: true });
+    expect(await within(graph).findByText('2 commits selected')).toBeInTheDocument();
+
+    fireEvent.contextMenu(options[1]!);
+    await user.click(await screen.findByRole('menuitem', { name: 'Compare these 2 commits…' }));
+    expect(onCompareCommits).toHaveBeenCalledWith(c2, c3);
+
+    fireEvent.contextMenu(options[0]!);
+    await user.click(await screen.findByRole('menuitem', { name: 'Squash 2 commits…' }));
+    expect(onQuickSquash).toHaveBeenCalledWith(
+      {
+        mode: 'squashSelected',
+        baseOid: c1.oid,
+        targetOid: c2.oid,
+        squashOids: [c3.oid],
+      },
+      false,
+    );
+
+    // Clear selection restores single selection.
+    await user.click(within(graph).getByRole('button', { name: 'Clear' }));
+    expect(within(graph).queryByText('2 commits selected')).not.toBeInTheDocument();
+  });
 });

@@ -32,6 +32,7 @@ import {
   type PullRequestDto_Deserialize,
   type PushRequestDto_Deserialize,
   type PushTagsRequestDto_Deserialize,
+  type RangeDiffDto_Serialize,
   type RawPathDto,
   type RebaseRequestDto,
   type RecentRepositoryDto,
@@ -136,6 +137,25 @@ export function fetchRepositoryLog(
 /** Fetches commit metadata and per-file diffs against the first parent. */
 export function fetchCommitDiff(repoId: string, oid: string): Promise<CommitDiffDto_Serialize> {
   return unwrapCommand(commands.commitDiff(repoId, oid));
+}
+
+/** Fetches the aggregated diff between two revisions (`baseRef` -> `headRef`). */
+export function fetchCompareRevisions(
+  repoId: string,
+  baseRef: string,
+  headRef: string,
+): Promise<RangeDiffDto_Serialize> {
+  return unwrapCommand(commands.compareRevisions(repoId, baseRef, headRef));
+}
+
+/** Loads one file's diff from a revision comparison with raised limits. */
+export function loadFullCompareFileDiff(
+  repoId: string,
+  baseRef: string,
+  headRef: string,
+  path: RawPathDto,
+): Promise<FileDiffDto_Serialize> {
+  return unwrapCommand(commands.loadFullCompareFileDiff(repoId, baseRef, headRef, path));
 }
 
 /** Fetches staged or unstaged working-tree diffs. */

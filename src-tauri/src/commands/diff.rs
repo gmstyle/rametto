@@ -22,6 +22,53 @@ pub async fn commit_diff(
     Ok(CommitDiffDto::from(diff))
 }
 
+/// Reads the aggregated diff between two resolved revisions (`base_ref` -> `head_ref`).
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_reference_name`, `reference_not_found`
+/// or an engine error when either revision cannot be resolved or read.
+#[tauri::command]
+pub async fn compare_revisions(
+    state: State<'_, AppState>,
+    repo_id: String,
+    base_ref: String,
+    head_ref: String,
+) -> Result<RangeDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let limits = DiffLimits::default();
+    let diff = run_blocking("compare revisions", move || {
+        service.compare_revisions(&root, &base_ref, &head_ref, &limits)
+    })
+    .await?;
+    Ok(RangeDiffDto::from(diff))
+}
+
+/// Loads one file's diff from a revision comparison with raised bounded limits.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_reference_name`, `reference_not_found`,
+/// `object_not_found` or an engine error when the full diff cannot be read.
+#[tauri::command]
+pub async fn load_full_compare_file_diff(
+    state: State<'_, AppState>,
+    repo_id: String,
+    base_ref: String,
+    head_ref: String,
+    path: RawPathDto,
+) -> Result<FileDiffDto, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let path = path.decode()?;
+    let service = state.service();
+    let file = run_blocking("full compare file diff", move || {
+        service.full_compare_file_diff(&root, &base_ref, &head_ref, &path)
+    })
+    .await?;
+    Ok(FileDiffDto::from(file))
+}
+
 /// Reads staged or unstaged working-tree diffs for an open repository.
 ///
 /// # Errors

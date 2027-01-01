@@ -444,11 +444,67 @@ impl GitCliEngine {
         })
     }
 
+    pub(super) fn compare_revisions_impl(
+        &self,
+        repository: &Path,
+        base_ref: &str,
+        head_ref: &str,
+        limits: &DiffLimits,
+    ) -> Result<crate::RangeDiff, EngineError> {
+        validate_revision_arg(base_ref)?;
+        validate_revision_arg(head_ref)?;
+        self.ensure_repository(repository)?;
+        let base_oid = self.resolve_revision_oid(repository, base_ref)?;
+        let head_oid = self.resolve_revision_oid(repository, head_ref)?;
+        let base = self.commit_summary(repository, &base_oid)?;
+        let head = self.commit_summary(repository, &head_oid)?;
+        let metas = self.diff_metadata(repository, &head.oid, Some(&base.oid))?;
+        let state_token = format!("{}..{}", base.oid, head.oid);
+        let mut files = Vec::with_capacity(metas.len());
+        for meta in metas {
+            files.push(self.build_tree_file_diff(
+                repository,
+                &head.oid,
+                Some(&base.oid),
+                &state_token,
+                &meta,
+                limits,
+            )?);
+        }
+        Ok(crate::RangeDiff { base, head, files })
+    }
+
+    fn resolve_revision_oid(
+        &self,
+        repository: &Path,
+        revision: &str,
+    ) -> Result<String, EngineError> {
+        validate_revision_arg(revision)?;
+        let spec = format!("{revision}^{{commit}}");
+        let output = self.run(repository, &["rev-parse", "--verify", &spec])?;
+        if !output.success {
+            return Err(EngineError::ReferenceNotFound(revision.to_owned()));
+        }
+        Ok(trim_lossy(&output.stdout))
+    }
+
     fn build_commit_file_diff(
         &self,
         repository: &Path,
         oid: &str,
         base_oid: Option<&str>,
+        meta: &FileMeta,
+        limits: &DiffLimits,
+    ) -> Result<FileDiff, EngineError> {
+        self.build_tree_file_diff(repository, oid, base_oid, oid, meta, limits)
+    }
+
+    fn build_tree_file_diff(
+        &self,
+        repository: &Path,
+        oid: &str,
+        base_oid: Option<&str>,
+        state_token: &str,
         meta: &FileMeta,
         limits: &DiffLimits,
     ) -> Result<FileDiff, EngineError> {
@@ -484,7 +540,7 @@ impl GitCliEngine {
                 status: meta.status,
                 side: DiffSide::Commit,
                 base_oid: base_oid.map(ToOwned::to_owned),
-                state_token: oid.to_owned(),
+                state_token: state_token.to_owned(),
                 is_binary: true,
                 encoding_lossy: false,
                 truncated: false,
@@ -499,7 +555,7 @@ impl GitCliEngine {
             status: meta.status,
             side: DiffSide::Commit,
             base_oid: base_oid.map(ToOwned::to_owned),
-            state_token: oid.to_owned(),
+            state_token: state_token.to_owned(),
             is_binary: false,
             encoding_lossy: parsed.encoding_lossy,
             truncated: parsed.truncated,

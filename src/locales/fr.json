@@ -248,7 +248,10 @@
     "byAuthor": "par {{author}}",
     "scopeLabel": "Portée de l'historique",
     "scopeAll": "Toutes les branches",
-    "scopeHead": "Actuelle"
+    "scopeHead": "Actuelle",
+    "selectedCount": "{{count}} commits sélectionnés",
+    "clearSelection": "Effacer",
+    "copySelectedShas": "Copier {{count}} SHA"
   },
   "fileStatus": {
     "added": "Ajouté",
@@ -947,5 +950,35 @@
     "openRepoOnProvider": "Ouvrir le dépôt sur {{provider}}",
     "copyRepoLink": "Copier le lien du dépôt ({{provider}})",
     "openCommitOnProvider": "Ouvrir le commit sur {{provider}}"
+  },
+  "compare": {
+    "title": "Comparer les révisions",
+    "compareSelected": "Comparer ces 2 commits…",
+    "compareWithHead": "Comparer avec HEAD…",
+    "swap": "Inverser",
+    "noDifferences": "Aucune différence entre ces révisions.",
+    "loading": "Chargement de la comparaison…",
+    "error": "Impossible de comparer ces révisions.",
+    "filesCount": "{{count}} fichiers",
+    "baseBadge": "Base",
+    "targetBadge": "Cible"
+  },
+  "quickSquash": {
+    "squashIntoParentMenu": "Squash dans le parent…",
+    "fixupIntoParentMenu": "Fixup dans le parent",
+    "squashSelectedMenu": "Squash de {{count}} commits…",
+    "squashSelectedIntoParentMenu": "Squash de {{count}} commits dans le parent…",
+    "titleIntoParent": "Squash du commit dans le parent",
+    "titleSelected": "Squash de {{count}} commits",
+    "titleSelectedIntoParent": "Squash de {{count}} commits dans le parent",
+    "targetCommitLabel": "Dans le commit",
+    "squashingLabel": "Commits à fusionner",
+    "messageLabel": "Message de commit combiné",
+    "submit": "Squash",
+    "reorderNotice": "Sélection non contiguë : les commits sélectionnés seront réordonnés à côté du commit cible. Des conflits peuvent survenir si les commits intermédiaires modifient les mêmes lignes.",
+    "emptyMessageError": "Le message de commit ne peut pas être vide.",
+    "invalidPlanError": "Les commits sélectionnés ne peuvent plus être fusionnés avec ce plan.",
+    "squashUndoLabel": "Squash de {{count}} commits",
+    "fixupUndoLabel": "Fixup de {{oid}} dans le parent"
   }
 }

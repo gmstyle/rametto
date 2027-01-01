@@ -34,6 +34,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::repository_status,
             commands::repository_log,
             commands::commit_diff,
+            commands::compare_revisions,
+            commands::load_full_compare_file_diff,
             commands::worktree_diff,
             commands::load_full_file_diff,
             commands::file_history,

@@ -27,7 +27,7 @@ mod worktree;
 
 pub use diff::{
     CommitDiff, DEFAULT_MAX_DIFF_BYTES, DEFAULT_MAX_DIFF_LINES, DiffHunk, DiffLimits, DiffLine,
-    DiffLineKind, DiffSide, FileChangeKind, FileDiff, ParsedPatch, WorktreeDiff,
+    DiffLineKind, DiffSide, FileChangeKind, FileDiff, ParsedPatch, RangeDiff, WorktreeDiff,
     parse_unified_patch,
 };
 pub use engine::{

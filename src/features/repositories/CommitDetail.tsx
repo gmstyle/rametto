@@ -20,7 +20,6 @@ import { Popover } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
 import type {
-  FileChangeKindDto,
   FileDiffDto_Serialize,
   InspectorLayoutDto,
   RemoteWebInfoDto,
@@ -30,6 +29,12 @@ import { commandErrorMessageKey } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 import { loadFullFileDiff, openExternalUrl, openInEditor, revealInFileManager } from './api';
+import {
+  fileStats,
+  groupFilesByDirectory,
+  statusLetter,
+  statusLetterClass,
+} from './diff-file-utils';
 import type { FileInspectorTarget } from './FileInspectorDialog';
 import { useCommitDiff, useCommitSignature } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
@@ -60,40 +65,6 @@ interface CommitDetailProps {
   webRemote?: RemoteWebInfoDto | null;
 }
 
-function statusLetter(status: FileChangeKindDto): string {
-  switch (status) {
-    case 'added':
-      return 'A';
-    case 'deleted':
-      return 'D';
-    case 'renamed':
-      return 'R';
-    case 'copied':
-      return 'C';
-    case 'typeChange':
-      return 'T';
-    case 'modified':
-      return 'M';
-    default:
-      return '?';
-  }
-}
-
-function statusLetterClass(status: FileChangeKindDto): string {
-  switch (status) {
-    case 'added':
-      return 'text-diff-addition-foreground';
-    case 'deleted':
-      return 'text-diff-deletion-foreground';
-    case 'modified':
-    case 'renamed':
-    case 'copied':
-      return 'text-warning';
-    default:
-      return 'text-muted-foreground';
-  }
-}
-
 function authorInitials(name: string): string {
   return (
     name
@@ -104,21 +75,6 @@ function authorInitials(name: string): string {
       .slice(0, 2)
       .toUpperCase() || '?'
   );
-}
-
-function fileStats(file: FileDiffDto_Serialize): { added: number; deleted: number } {
-  let added = 0;
-  let deleted = 0;
-  for (const hunk of file.hunks) {
-    for (const line of hunk.lines) {
-      if (line.kind === 'addition') {
-        added += 1;
-      } else if (line.kind === 'deletion') {
-        deleted += 1;
-      }
-    }
-  }
-  return { added, deleted };
 }
 
 /** Editorial commit inspector with Flat/Tree changed-file list, +/- stats and DiffViewer. */
@@ -184,21 +140,7 @@ export function CommitDetail({
     [i18n.language],
   );
 
-  const treeGroups = useMemo(() => {
-    const groups = new Map<string, { file: FileDiffDto_Serialize; label: string }[]>();
-    for (const file of files) {
-      const slash = file.path.display.lastIndexOf('/');
-      const dir = slash > 0 ? file.path.display.slice(0, slash) : '.';
-      const label = slash > 0 ? file.path.display.slice(slash + 1) : file.path.display;
-      const list = groups.get(dir);
-      if (list) {
-        list.push({ file, label });
-      } else {
-        groups.set(dir, [{ file, label }]);
-      }
-    }
-    return [...groups.entries()];
-  }, [files]);
+  const treeGroups = useMemo(() => groupFilesByDirectory(files), [files]);
 
   if (query.isPending) {
     return (
