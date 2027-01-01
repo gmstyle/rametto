@@ -80,6 +80,20 @@ export function commandErrorMessageKey(error: unknown): ErrorMessageKey | null {
   return null;
 }
 
+/**
+ * Resolves a localized message key, preferring the operation-specific `fallback`
+ * when the backend reports a generic `invalid_operation` error.
+ */
+export function contextualCommandErrorKey<K extends string>(
+  error: unknown,
+  fallback: K,
+): ErrorMessageKey | K {
+  if (error instanceof BackendCommandError && error.code === 'invalid_operation') {
+    return fallback;
+  }
+  return commandErrorMessageKey(error) ?? fallback;
+}
+
 /** Extracts human-readable diagnostic details from a backend command error. */
 export function extractCommandErrorDetails(error: unknown): string | null {
   if (!(error instanceof BackendCommandError)) {

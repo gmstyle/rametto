@@ -60,6 +60,10 @@ interface CommandPaletteProps {
   onAddWorktree?: () => void;
   /** Optional update all submodules handler. */
   onUpdateSubmodules?: () => void;
+  /** Optional handler to apply a `.patch` file from disk. */
+  onApplyPatch?: () => void;
+  /** Optional handler to export the active commit as a `.patch` file. */
+  onExportCommitPatch?: () => void;
   /** Primary hosted remote web link metadata, when detected. */
   webRemote?: RemoteWebInfoDto | null;
   /** Opens the repository root on the detected hosting provider. */
@@ -133,6 +137,8 @@ function CommandPaletteContent({
   onOpenRepoSettings,
   onAddWorktree,
   onUpdateSubmodules,
+  onApplyPatch,
+  onExportCommitPatch,
   onContinueOperation,
   onAbortOperation,
   onSkipOperation,
@@ -189,6 +195,24 @@ function CommandPaletteContent({
               id: 'update-submodules',
               label: t('palette.commands.updateSubmodules'),
               run: onUpdateSubmodules,
+            },
+          ]
+        : []),
+      ...(onApplyPatch
+        ? [
+            {
+              id: 'apply-patch',
+              label: t('patch.applyFile'),
+              run: onApplyPatch,
+            },
+          ]
+        : []),
+      ...(onExportCommitPatch
+        ? [
+            {
+              id: 'export-commit-patch',
+              label: t('patch.exportCommit'),
+              run: onExportCommitPatch,
             },
           ]
         : []),
@@ -347,8 +371,10 @@ function CommandPaletteContent({
     [
       density,
       onAbortOperation,
+      onApplyPatch,
       onCloneRepository,
       onContinueOperation,
+      onExportCommitPatch,
       onCopyRepoPath,
       onFetch,
       onInitRepository,

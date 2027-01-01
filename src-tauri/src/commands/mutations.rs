@@ -505,3 +505,121 @@ pub async fn stash_drop(
     )
     .await
 }
+
+/// Appends a validated, deduplicated ignore rule to `.gitignore` or `.git/info/exclude`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_operation`, `io_error` or an engine error.
+#[tauri::command]
+pub async fn append_gitignore_rule(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: crate::dto::AppendIgnoreRuleDto,
+) -> Result<bool, CommandError> {
+    let request = request.into();
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "append gitignore rule",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.append_gitignore_rule(&root, &request),
+    )
+    .await
+}
+
+/// Restores a single file in the working tree from the specified revision.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_reference_name`, `reference_not_found`,
+/// `invalid_path`, `object_not_found` or an engine error.
+#[tauri::command]
+pub async fn restore_file_from_revision(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    revision: String,
+    path: RawPathDto,
+) -> Result<(), CommandError> {
+    let path = path.decode()?;
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "restore file from revision",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.restore_file_from_revision(&root, &revision, &path),
+    )
+    .await
+}
+
+/// Exports a commit or working-tree diff into a `.patch` file.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_object_id`, `invalid_path`,
+/// `invalid_operation`, `io_error` or an engine error.
+#[tauri::command]
+pub async fn export_patch(
+    state: State<'_, AppState>,
+    repo_id: String,
+    request: crate::dto::ExportPatchRequestDto,
+) -> Result<(), CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let request = request.into_core()?;
+    let service = state.service();
+    run_blocking("export patch", move || {
+        service.export_patch(&root, &request)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Validates (via `git apply --check`) and optionally applies a `.patch` file.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `invalid_path`, `invalid_operation` or an engine error.
+#[tauri::command]
+pub async fn apply_patch(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    repo_id: String,
+    request: crate::dto::ApplyPatchRequestDto,
+) -> Result<(), CommandError> {
+    let request = request.into_core()?;
+    if request.check_only {
+        let root = open_repository_root(&state, &repo_id)?;
+        let service = state.service();
+        run_blocking("check patch", move || service.apply_patch(&root, &request)).await?;
+        return Ok(());
+    }
+    run_mutation(
+        &state,
+        &app,
+        repo_id,
+        "apply patch",
+        vec![RepoChangeScope::Status],
+        move |service, root| service.apply_patch(&root, &request),
+    )
+    .await
+}
+
+/// Reads the configured `commit.template` file (bounded to 64 KiB), or returns `None`.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` or an engine error when reading fails.
+#[tauri::command]
+pub async fn commit_template(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<Option<String>, CommandError> {
+    let root = open_repository_root(&state, &repo_id)?;
+    let service = state.service();
+    let template = run_blocking("commit template", move || service.commit_template(&root)).await?;
+    Ok(template)
+}

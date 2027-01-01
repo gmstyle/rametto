@@ -57,8 +57,9 @@ pub use log::{
     MAX_LOG_LIMIT,
 };
 pub use mutations::{
-    CommitRequest, PatchRequest, SearchPage, SearchResult, SearchResultKind, StashEntry,
-    StashPushRequest,
+    AppendIgnoreRuleRequest, ApplyPatchRequest, CommitRequest, ExportPatchRequest, IgnoreTarget,
+    MAX_APPLY_PATCH_BYTES, MAX_COMMIT_TEMPLATE_BYTES, PatchExportSource, PatchRequest, SearchPage,
+    SearchResult, SearchResultKind, StashEntry, StashPushRequest,
 };
 pub use patch::build_patch;
 pub use path::{RawPath, os_string_from_bytes, path_bytes};

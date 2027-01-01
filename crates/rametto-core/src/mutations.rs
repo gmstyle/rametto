@@ -95,3 +95,59 @@ pub struct SearchPage {
     /// Offset of the next page, when more results exist.
     pub next_offset: Option<u32>,
 }
+
+/// Maximum number of bytes read from `commit.template`.
+pub const MAX_COMMIT_TEMPLATE_BYTES: usize = 64 * 1024;
+
+/// Maximum patch file size accepted by `apply_patch` (20 MiB).
+pub const MAX_APPLY_PATCH_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Target ignore file for quick-ignore rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IgnoreTarget {
+    /// Repository-tracked `.gitignore` file at the worktree root.
+    Gitignore,
+    /// Local-only `.git/info/exclude` file in the common Git directory.
+    InfoExclude,
+}
+
+/// Request to append one deduplicated ignore rule pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppendIgnoreRuleRequest {
+    /// Ignore pattern line (without trailing newline or leading `#`).
+    pub pattern: String,
+    /// Destination ignore file.
+    pub target: IgnoreTarget,
+}
+
+/// Source diff/commit exported into a `.patch` file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PatchExportSource {
+    /// Single commit exported via `git format-patch -1 --stdout`.
+    Commit {
+        /// Commit object id.
+        oid: String,
+    },
+    /// Unstaged working-tree diff (`git diff`).
+    Unstaged,
+    /// Staged index diff (`git diff --cached`).
+    Staged,
+}
+
+/// Request to write a commit or working-tree diff to a `.patch` file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportPatchRequest {
+    /// Content to export.
+    pub source: PatchExportSource,
+    /// Absolute or relative destination file path.
+    pub destination: RawPath,
+}
+
+/// Request to validate or apply a `.patch` file to the working tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplyPatchRequest {
+    /// Path to the `.patch` file to read.
+    pub patch_path: RawPath,
+    /// When `true`, only runs `git apply --check` without modifying files.
+    pub check_only: bool,
+}

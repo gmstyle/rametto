@@ -138,6 +138,8 @@ interface ActionMenuProps {
   contentClassName?: string;
   /** Optional handler invoked when focus returns after closing the menu. */
   onCloseAutoFocus?: (event: Event) => void;
+  /** Optional handler invoked when the menu opens or closes. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** Accessible dropdown action menu wrapping Radix DropdownMenu. */
@@ -147,9 +149,10 @@ export function ActionMenu({
   align = 'end',
   contentClassName,
   onCloseAutoFocus,
+  onOpenChange,
 }: ActionMenuProps) {
   return (
-    <RadixDropdownMenu.Root>
+    <RadixDropdownMenu.Root onOpenChange={onOpenChange}>
       <RadixDropdownMenu.Trigger asChild>{trigger}</RadixDropdownMenu.Trigger>
       <RadixDropdownMenu.Portal>
         <RadixDropdownMenu.Content

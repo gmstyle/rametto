@@ -7,18 +7,31 @@ import { renderWithQueryClient } from '@/test/utils';
 import { makeCommit, makeDiffLine, makeFileDiff, makeHunk } from '@/test/fixtures';
 
 import { CommitDetail } from './CommitDetail';
+import { rawPathFromString } from './paths';
+
+const dialogMocks = vi.hoisted(() => ({
+  save: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  save: dialogMocks.save,
+}));
 
 vi.mock('@/lib/bindings', () => ({
   commands: {
     commitDiff: vi.fn(),
     commitSignature: vi.fn(),
     openExternalUrl: vi.fn(),
+    restoreFileFromRevision: vi.fn(),
+    exportPatch: vi.fn(),
   },
 }));
 
 const commitDiff = vi.mocked(commands.commitDiff);
 const commitSignature = vi.mocked(commands.commitSignature);
 const openExternalUrl = vi.mocked(commands.openExternalUrl);
+const restoreFileFromRevision = vi.mocked(commands.restoreFileFromRevision);
+const exportPatch = vi.mocked(commands.exportPatch);
 const parentOid = 'abcdef0123456789abcdef0123456789abcdef01';
 const commit = makeCommit('1234567890abcdef1234567890abcdef12345678', {
   shortOid: '1234567',
@@ -391,5 +404,55 @@ describe('CommitDetail', () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: /old\.txt/ }));
     expect(await screen.findByRole('menuitem', { name: 'Copy relative path' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Open on GitHub' })).not.toBeInTheDocument();
+  });
+
+  it('restores a file from the inspected commit and exports the commit patch', async () => {
+    const user = userEvent.setup();
+    commitDiff.mockResolvedValue({
+      status: 'ok',
+      data: { commit, baseOid: parentOid, files: [notesDiff] },
+    });
+    commitSignature.mockResolvedValue({
+      status: 'ok',
+      data: {
+        status: 'unsigned',
+        format: null,
+        signer: null,
+        key: null,
+        fingerprint: null,
+        trustLevel: null,
+        rawOutput: null,
+      },
+    });
+    restoreFileFromRevision.mockResolvedValue({ status: 'ok', data: null });
+    exportPatch.mockResolvedValue({ status: 'ok', data: null });
+    dialogMocks.save.mockResolvedValue('/tmp/1234567.patch');
+
+    renderWithQueryClient(
+      <aside aria-label="Details">
+        <CommitDetail repoId="repo-1" oid={commit.oid} onSelectCommit={vi.fn()} />
+      </aside>,
+    );
+
+    await screen.findByRole('heading', { name: 'Add feature' });
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /notes\.txt/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Restore file to 1234567…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Restore file from commit?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore file' }));
+    await waitFor(() =>
+      expect(restoreFileFromRevision).toHaveBeenCalledWith('repo-1', commit.oid, notesDiff.path),
+    );
+    expect(await screen.findByText('Restored notes.txt from 1234567.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Export commit as .patch…' }));
+    await waitFor(() =>
+      expect(exportPatch).toHaveBeenCalledWith('repo-1', {
+        source: { kind: 'commit', oid: commit.oid },
+        destination: rawPathFromString('/tmp/1234567.patch'),
+      }),
+    );
+    expect(await screen.findByText('Patch exported.')).toBeInTheDocument();
   });
 });

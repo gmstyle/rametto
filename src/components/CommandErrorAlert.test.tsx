@@ -42,4 +42,34 @@ describe('CommandErrorAlert', () => {
     expect(screen.getByText('fatal: already exists')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
   });
+
+  it('strips the invalid operation prefix on single-line and multi-line errors', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <CommandErrorAlert
+        message="Could not apply the patch."
+        details="invalid operation: patch file exceeds maximum supported size (20 MiB)"
+      />,
+    );
+
+    expect(
+      screen.getByText('patch file exceeds maximum supported size (20 MiB)'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/invalid operation:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+
+    rerender(
+      <CommandErrorAlert
+        message="Could not apply the patch."
+        details={
+          'invalid operation: error: patch failed: alpha.txt:1\nerror: alpha.txt: patch does not apply'
+        }
+      />,
+    );
+
+    expect(screen.getByText('error: patch failed: alpha.txt:1')).toBeInTheDocument();
+    expect(screen.queryByText(/invalid operation:/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText(/error: alpha.txt: patch does not apply/)).toBeInTheDocument();
+  });
 });

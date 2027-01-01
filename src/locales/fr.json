@@ -276,7 +276,13 @@
     "noParents": "Commit racine",
     "parentButton": "Sélectionner le parent {{oid}}",
     "files": "Fichiers modifiés",
-    "filesEmpty": "Ce commit ne contient aucune modification de fichier."
+    "filesEmpty": "Ce commit ne contient aucune modification de fichier.",
+    "restoreFileAtCommit": "Restaurer le fichier vers {{oid}}…",
+    "restoreFileTitle": "Restaurer le fichier depuis le commit ?",
+    "restoreFileDescription": "Remplace {{path}} dans la copie de travail par sa version de {{oid}}.",
+    "restoreFileConfirm": "Restaurer le fichier",
+    "fileRestored": "{{path}} restauré depuis {{oid}}.",
+    "restoreFileError": "Impossible de restaurer le fichier depuis ce commit."
   },
   "changes": {
     "title": "Modifications de l'arbre de travail",
@@ -301,7 +307,17 @@
     "clearSelection": "Effacer la sélection",
     "copySelectedRelativePaths": "Copier {{count}} chemins relatifs",
     "copySelectedFullPaths": "Copier {{count}} chemins complets",
-    "resizeChangesPane": "Redimensionner le panneau des modifications locales"
+    "resizeChangesPane": "Redimensionner le panneau des modifications locales",
+    "ignoreInGitignore": "Ignorer (.gitignore)",
+    "ignoreInExclude": "Ignorer localement (.git/info/exclude)",
+    "ignoreFile": "Ignorer le fichier {{name}}",
+    "ignoreExtension": "Ignorer l'extension {{pattern}}",
+    "ignoreFolder": "Ignorer le dossier {{path}}",
+    "ignoreFolderGitignore": "Ignorer le dossier dans .gitignore",
+    "ignoreFolderExclude": "Ignorer le dossier localement (.git/info/exclude)",
+    "ignoreAdded": "{{pattern}} ajouté à {{target}}.",
+    "ignoreAlreadyExists": "{{pattern}} est déjà dans {{target}}.",
+    "ignoreError": "Impossible de mettre à jour les règles d'exclusion."
   },
   "diff": {
     "loading": "Chargement de la visionneuse de diff…",
@@ -421,7 +437,8 @@
     "amendButton": "Modifier le commit",
     "working": "Validation…",
     "error": "Impossible de créer le commit.",
-    "hookOutputLabel": "Sortie du hook"
+    "hookOutputLabel": "Sortie du hook",
+    "recentMessages": "Messages de commit récents"
   },
   "stashes": {
     "title": "Remises (Stash)",
@@ -986,5 +1003,16 @@
     "invalidPlanError": "Les commits sélectionnés ne peuvent plus être fusionnés avec ce plan.",
     "squashUndoLabel": "Squash de {{count}} commits",
     "fixupUndoLabel": "Fixup de {{oid}} dans le parent"
+  },
+  "patch": {
+    "menuLabel": "Actions de patch",
+    "exportCommit": "Exporter le commit en .patch…",
+    "exportUnstaged": "Exporter les modifications non indexées en .patch…",
+    "exportStaged": "Exporter les modifications indexées en .patch…",
+    "applyFile": "Appliquer un fichier .patch…",
+    "exported": "Patch exporté.",
+    "applied": "Patch appliqué à la copie de travail.",
+    "exportError": "Impossible d'exporter le patch.",
+    "applyError": "Impossible d'appliquer le patch."
   }
 }

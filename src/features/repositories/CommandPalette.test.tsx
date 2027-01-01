@@ -243,4 +243,18 @@ describe('CommandPalette', () => {
     await user.click(screen.getByRole('option', { name: 'Create Pull Request on GitHub…' }));
     expect(onCreatePrOnWeb).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes patch apply and commit export commands when wired', async () => {
+    const user = userEvent.setup();
+    const onApplyPatch = vi.fn();
+    const onExportCommitPatch = vi.fn();
+
+    renderPalette({ onApplyPatch, onExportCommitPatch });
+
+    await user.click(screen.getByRole('option', { name: 'Apply .patch file…' }));
+    expect(onApplyPatch).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('option', { name: 'Export commit as .patch…' }));
+    expect(onExportCommitPatch).toHaveBeenCalledTimes(1);
+  });
 });

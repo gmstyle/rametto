@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { History } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { Button } from '@/components/ui/button';
+import { ActionMenu, type MenuEntry } from '@/components/ui/menu';
 import { Textarea } from '@/components/ui/textarea';
 import {
   BackendCommandError,
@@ -14,7 +16,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import { commitChanges } from './api';
-import { useRepositoryGitConfig, useRepositoryLog } from './queries';
+import { useCommitTemplate, useRepositoryGitConfig, useRepositoryLog } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 
 interface CommitComposerProps {
@@ -30,6 +32,7 @@ export function CommitComposer({ repoId, onOpenRepoSettings }: CommitComposerPro
   const queryClient = useQueryClient();
   const [commitMessage, setCommitMessage] = useState<string | null>(null);
   const [amend, setAmend] = useState(false);
+  const [loadRecent, setLoadRecent] = useState(false);
   const [signOverride, setSignOverride] = useState<boolean | null>(null);
 
   const gitConfigQuery = useRepositoryGitConfig(repoId);
@@ -44,12 +47,59 @@ export function CommitComposer({ repoId, onOpenRepoSettings }: CommitComposerPro
         ? 'X.509'
         : 'GPG';
   const effectiveSign = signOverride ?? gitConfigQuery.data?.effectiveCommitGpgsign ?? false;
-  const logQuery = useRepositoryLog(repoId, amend, 'head');
+  const commitTemplateQuery = useCommitTemplate(repoId);
+  const logQuery = useRepositoryLog(repoId, amend || loadRecent, 'head');
+  const cachedAllLogQuery = useRepositoryLog(repoId, false, 'all');
 
   const headCommit = logQuery.data?.pages[0]?.commits[0]?.commit;
-  const effectiveMessage = commitMessage ?? (amend ? (headCommit?.message ?? '') : '');
+  const effectiveMessage =
+    commitMessage ?? (amend ? (headCommit?.message ?? '') : (commitTemplateQuery.data ?? ''));
   const subjectLine = effectiveMessage.split('\n')[0] ?? '';
   const subjectRemaining = 50 - subjectLine.length;
+
+  const recentLogPages = logQuery.data?.pages ?? cachedAllLogQuery.data?.pages;
+  const recentMessages = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { key: string; subject: string; full: string }[] = [];
+    for (const page of recentLogPages ?? []) {
+      for (const row of page.commits) {
+        const full = row.commit.message.trim();
+        if (!full || seen.has(full)) {
+          continue;
+        }
+        seen.add(full);
+        const firstLine = full.split('\n')[0]?.trim() || row.commit.summary;
+        const subject = firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine;
+        list.push({ key: row.commit.oid, subject, full });
+        if (list.length >= 10) {
+          return list;
+        }
+      }
+    }
+    return list;
+  }, [recentLogPages]);
+
+  const recentMenuItems: MenuEntry[] =
+    recentMessages.length > 0
+      ? recentMessages.map((entry) => ({
+          kind: 'item',
+          key: entry.key,
+          label: entry.subject,
+          onSelect: () => setCommitMessage(entry.full),
+        }))
+      : [
+          {
+            kind: 'item',
+            key: 'recent-placeholder',
+            label: logQuery.isError
+              ? t('commits.error')
+              : logQuery.isFetching || logQuery.isPending
+                ? t('commits.loading')
+                : t('commits.empty'),
+            disabled: true,
+            onSelect: () => undefined,
+          },
+        ];
 
   const commitMutation = useMutation({
     mutationFn: (request: { message: string; amend: boolean; sign: boolean | null }) =>
@@ -78,17 +128,39 @@ export function CommitComposer({ repoId, onOpenRepoSettings }: CommitComposerPro
       aria-label={t('commit.title')}
       className="flex shrink-0 flex-col gap-2 border-t border-border bg-background p-2.5"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold">{t('commit.title')}</h3>
-        <span
-          aria-label={t('workspace.subjectRemaining', { count: subjectRemaining })}
-          className={cn(
-            'font-mono text-xs tabular-nums',
-            subjectRemaining < 0 ? 'text-danger' : 'text-muted-foreground',
-          )}
-        >
-          {subjectRemaining}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <ActionMenu
+            onOpenChange={(open) => {
+              if (open) {
+                setLoadRecent(true);
+              }
+            }}
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-5 text-muted-foreground hover:text-foreground"
+                aria-label={t('commit.recentMessages')}
+                title={t('commit.recentMessages')}
+              >
+                <History aria-hidden className="size-3.5" />
+              </Button>
+            }
+            items={recentMenuItems}
+          />
+          <span
+            aria-label={t('workspace.subjectRemaining', { count: subjectRemaining })}
+            className={cn(
+              'font-mono text-xs tabular-nums',
+              subjectRemaining < 0 ? 'text-danger' : 'text-muted-foreground',
+            )}
+          >
+            {subjectRemaining}
+          </span>
+        </div>
       </div>
       <Textarea
         aria-label={t('commit.messageLabel')}

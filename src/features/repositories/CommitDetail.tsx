@@ -1,4 +1,5 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { save as saveFileDialog } from '@tauri-apps/plugin-dialog';
 import {
   Check,
   Copy,
@@ -13,6 +14,8 @@ import {
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
@@ -25,10 +28,21 @@ import type {
   RemoteWebInfoDto,
   ResetModeDto,
 } from '@/lib/bindings';
-import { commandErrorMessageKey } from '@/lib/errors';
+import {
+  commandErrorMessageKey,
+  contextualCommandErrorKey,
+  extractCommandErrorDetails,
+} from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import { loadFullFileDiff, openExternalUrl, openInEditor, revealInFileManager } from './api';
+import {
+  exportPatch,
+  loadFullFileDiff,
+  openExternalUrl,
+  openInEditor,
+  restoreFileFromRevision,
+  revealInFileManager,
+} from './api';
 import {
   fileStats,
   groupFilesByDirectory,
@@ -36,8 +50,10 @@ import {
   statusLetterClass,
 } from './diff-file-utils';
 import type { FileInspectorTarget } from './FileInspectorDialog';
+import { rawPathFromString } from './paths';
 import { useCommitDiff, useCommitSignature } from './queries';
 import type { HistoryOperationsController } from './use-history-operations';
+import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { buildWebUrl } from './web-links';
 
 const DiffViewer = lazy(() => import('./DiffViewer'));
@@ -91,6 +107,7 @@ export function CommitDetail({
   webRemote = null,
 }: CommitDetailProps) {
   const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
   const query = useCommitDiff(repoId, oid);
   const signatureQuery = useCommitSignature(repoId, oid);
   const signature = signatureQuery.data;
@@ -100,11 +117,54 @@ export function CommitDetail({
   const [bodyExpanded, setBodyExpanded] = useState(false);
   const [copiedOid, setCopiedOid] = useState<string | null>(null);
   const [actionDialog, setActionDialog] = useState<'cherryPick' | 'revert' | 'reset' | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<FileDiffDto_Serialize | null>(null);
+  const [noticeText, setNoticeText] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{
+    message: string;
+    details: string | null;
+  } | null>(null);
   const [noCommit, setNoCommit] = useState(false);
   const [mainline, setMainline] = useState(1);
   const [resetMode, setResetMode] = useState<ResetModeDto>('mixed');
   const [filesHeight, setFilesHeight] = useState(192);
   const stacked = inspectorLayout === 'right';
+
+  const restoreMutation = useMutation({
+    mutationFn: (target: FileDiffDto_Serialize) =>
+      restoreFileFromRevision(repoId, oid, target.path),
+    onSuccess: (_data, target) => {
+      setRestoreTarget(null);
+      setActionError(null);
+      setNoticeText(t('detail.fileRestored', { path: target.path.display, oid: oid.slice(0, 7) }));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionError({
+        message: t(contextualCommandErrorKey(error, 'detail.restoreFileError')),
+        details: extractCommandErrorDetails(error),
+      });
+    },
+  });
+
+  const exportPatchMutation = useMutation({
+    mutationFn: (destination: string) =>
+      exportPatch(repoId, {
+        source: { kind: 'commit', oid },
+        destination: rawPathFromString(destination),
+      }),
+    onSuccess: () => {
+      setActionError(null);
+      setNoticeText(t('patch.exported'));
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionError({
+        message: t(contextualCommandErrorKey(error, 'patch.exportError')),
+        details: extractCommandErrorDetails(error),
+      });
+    },
+  });
 
   const fullDiffMutation = useMutation({
     mutationFn: (args: { commitOid: string; target: FileDiffDto_Serialize }) =>
@@ -212,8 +272,43 @@ export function CommitDetail({
               window.setTimeout(() => setCopiedOid(null), 1500);
             },
           },
+          {
+            kind: 'item' as const,
+            key: 'export-patch',
+            label: t('patch.exportCommit'),
+            onSelect: () => {
+              void saveFileDialog({
+                defaultPath: `${commit.shortOid}.patch`,
+                filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+              })
+                .then((destination) => {
+                  if (destination) {
+                    exportPatchMutation.mutate(destination);
+                  }
+                })
+                .catch(() => undefined);
+            },
+          },
         ]
-      : []),
+      : [
+          {
+            kind: 'item' as const,
+            key: 'export-patch',
+            label: t('patch.exportCommit'),
+            onSelect: () => {
+              void saveFileDialog({
+                defaultPath: `${commit.shortOid}.patch`,
+                filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+              })
+                .then((destination) => {
+                  if (destination) {
+                    exportPatchMutation.mutate(destination);
+                  }
+                })
+                .catch(() => undefined);
+            },
+          },
+        ]),
     ...(webRemote
       ? [
           ...(history ? [{ kind: 'separator' as const, key: 'sep-web' }] : []),
@@ -280,6 +375,21 @@ export function CommitDetail({
               key: 'file-blame',
               label: t('fileInspector.blameMenu'),
               onSelect: () => onInspectFile({ path: file.path, revision: oid, tab: 'blame' }),
+            },
+          ]
+        : []),
+      ...(file.status !== 'deleted'
+        ? [
+            { kind: 'separator' as const, key: 'sep-restore' },
+            {
+              kind: 'item' as const,
+              key: 'restore-file',
+              label: t('detail.restoreFileAtCommit', { oid: commit.shortOid }),
+              onSelect: () => {
+                restoreMutation.reset();
+                setActionError(null);
+                setRestoreTarget(file);
+              },
             },
           ]
         : []),
@@ -870,6 +980,68 @@ export function CommitDetail({
             </div>
           </Dialog>
         </>
+      ) : null}
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        title={t('detail.restoreFileTitle')}
+        description={t('detail.restoreFileDescription', {
+          path: restoreTarget?.path.display ?? '',
+          oid: commit.shortOid,
+        })}
+        confirmLabel={t('detail.restoreFileConfirm')}
+        pending={restoreMutation.isPending}
+        error={
+          restoreMutation.isError ? (
+            <span>
+              {t(commandErrorMessageKey(restoreMutation.error) ?? 'detail.restoreFileError')}
+            </span>
+          ) : undefined
+        }
+        onCancel={() => {
+          if (!restoreMutation.isPending) {
+            setRestoreTarget(null);
+            restoreMutation.reset();
+          }
+        }}
+        onConfirm={() => {
+          if (restoreTarget) {
+            restoreMutation.mutate(restoreTarget);
+          }
+        }}
+      />
+      {actionError !== null ? (
+        <div className="shrink-0 border-t border-border bg-background px-3 py-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <CommandErrorAlert message={actionError.message} details={actionError.details} />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 px-2 text-xs"
+              onClick={() => setActionError(null)}
+            >
+              {t('history.dismiss')}
+            </Button>
+          </div>
+        </div>
+      ) : noticeText ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface-muted px-3 py-1 text-xs text-foreground"
+        >
+          <span className="truncate">{noticeText}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-[0.6875rem]"
+            onClick={() => setNoticeText(null)}
+          >
+            {t('history.dismiss')}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

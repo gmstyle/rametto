@@ -5,6 +5,7 @@ import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 import {
   fetchCommitDiff,
   fetchCommitSignature,
+  fetchCommitTemplate,
   fetchCompareRevisions,
   fetchConflictFile,
   fetchFileBlame,
@@ -46,6 +47,7 @@ export const repositoryKeys = {
       ? (['repository', repoId, 'signature', oid] as const)
       : (['repository', repoId, 'signature'] as const),
   gitConfig: (repoId: string) => ['repository', repoId, 'git-config'] as const,
+  commitTemplate: (repoId: string) => ['repository', repoId, 'config', 'commit-template'] as const,
   worktrees: (repoId: string) => ['repository', repoId, 'worktrees'] as const,
   submodules: (repoId: string) => ['repository', repoId, 'submodules'] as const,
   worktreeDiff: (repoId: string, side: Exclude<DiffSideDto, 'commit'>) =>
@@ -287,5 +289,14 @@ export function useRepositorySubmodules(repoId: string | null) {
     queryKey: repositoryKeys.submodules(repoId ?? ''),
     queryFn: () => fetchRepositorySubmodules(repoId ?? ''),
     enabled: repoId !== null,
+  });
+}
+
+/** Reads the configured `commit.template` file for a repository. */
+export function useCommitTemplate(repoId: string, enabled = true) {
+  return useQuery({
+    queryKey: repositoryKeys.commitTemplate(repoId),
+    queryFn: () => fetchCommitTemplate(repoId),
+    enabled,
   });
 }

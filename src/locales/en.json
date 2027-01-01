@@ -276,7 +276,13 @@
     "noParents": "Root commit",
     "parentButton": "Select parent {{oid}}",
     "files": "Changed files",
-    "filesEmpty": "This commit has no file changes."
+    "filesEmpty": "This commit has no file changes.",
+    "restoreFileAtCommit": "Restore file to {{oid}}…",
+    "restoreFileTitle": "Restore file from commit?",
+    "restoreFileDescription": "Replace {{path}} in the working tree with its version from {{oid}}.",
+    "restoreFileConfirm": "Restore file",
+    "fileRestored": "Restored {{path}} from {{oid}}.",
+    "restoreFileError": "Unable to restore file from this commit."
   },
   "changes": {
     "title": "Working tree changes",
@@ -301,7 +307,17 @@
     "clearSelection": "Clear selection",
     "copySelectedRelativePaths": "Copy {{count}} relative paths",
     "copySelectedFullPaths": "Copy {{count}} full paths",
-    "resizeChangesPane": "Resize working tree changes pane"
+    "resizeChangesPane": "Resize working tree changes pane",
+    "ignoreInGitignore": "Ignore (.gitignore)",
+    "ignoreInExclude": "Ignore locally (.git/info/exclude)",
+    "ignoreFile": "Ignore file {{name}}",
+    "ignoreExtension": "Ignore extension {{pattern}}",
+    "ignoreFolder": "Ignore folder {{path}}",
+    "ignoreFolderGitignore": "Ignore folder in .gitignore",
+    "ignoreFolderExclude": "Ignore folder locally (.git/info/exclude)",
+    "ignoreAdded": "Added {{pattern}} to {{target}}.",
+    "ignoreAlreadyExists": "{{pattern}} is already in {{target}}.",
+    "ignoreError": "Unable to update ignore rules."
   },
   "diff": {
     "loading": "Loading diff viewer…",
@@ -421,7 +437,8 @@
     "amendButton": "Amend commit",
     "working": "Committing…",
     "error": "Unable to create the commit.",
-    "hookOutputLabel": "Hook output"
+    "hookOutputLabel": "Hook output",
+    "recentMessages": "Recent commit messages"
   },
   "stashes": {
     "title": "Stashes",
@@ -986,5 +1003,16 @@
     "invalidPlanError": "The selected commits can no longer be squashed with this plan.",
     "squashUndoLabel": "Squashed {{count}} commits",
     "fixupUndoLabel": "Fixed up {{oid}} into parent"
+  },
+  "patch": {
+    "menuLabel": "Patch actions",
+    "exportCommit": "Export commit as .patch…",
+    "exportUnstaged": "Export unstaged changes as .patch…",
+    "exportStaged": "Export staged changes as .patch…",
+    "applyFile": "Apply .patch file…",
+    "exported": "Patch exported.",
+    "applied": "Patch applied to working tree.",
+    "exportError": "Unable to export patch.",
+    "applyError": "Unable to apply patch."
   }
 }

@@ -744,6 +744,293 @@ impl GitCliEngine {
         }
         Ok(false)
     }
+
+    /// Appends a validated, deduplicated ignore pattern to `.gitignore` or
+    /// `.git/info/exclude`. Returns `Ok(true)` when a new rule was written and
+    /// `Ok(false)` when the pattern was already present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidOperation`] for invalid patterns,
+    /// [`EngineError::NotARepository`], [`EngineError::Io`], or a Git error.
+    pub fn append_gitignore_rule(
+        &self,
+        repository: &Path,
+        request: &crate::AppendIgnoreRuleRequest,
+    ) -> Result<bool, EngineError> {
+        self.ensure_repository(repository)?;
+        let pattern = request.pattern.trim();
+        if pattern.is_empty()
+            || pattern.len() > 1024
+            || pattern.starts_with('#')
+            || pattern.chars().any(char::is_control)
+        {
+            return Err(EngineError::InvalidOperation(
+                "ignore pattern must be a non-empty single line without control characters or leading '#'"
+                    .to_owned(),
+            ));
+        }
+
+        let target_path = match request.target {
+            crate::IgnoreTarget::Gitignore => repository.join(".gitignore"),
+            crate::IgnoreTarget::InfoExclude => {
+                let output = self.run(repository, &["rev-parse", "--git-dir"])?;
+                if !output.success {
+                    return Err(command_failed(&output));
+                }
+                let raw_git_dir = trim_lossy(&output.stdout);
+                let git_dir_path = Path::new(&raw_git_dir);
+                let abs_git_dir = if git_dir_path.is_absolute() {
+                    git_dir_path.to_path_buf()
+                } else {
+                    repository.join(git_dir_path)
+                };
+                let common_dir = crate::resolve_common_git_dir(&abs_git_dir);
+                let info_dir = common_dir.join("info");
+                std::fs::create_dir_all(&info_dir)?;
+                info_dir.join("exclude")
+            }
+        };
+
+        let existing = match std::fs::read_to_string(&target_path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(EngineError::Io(err)),
+        };
+
+        if existing
+            .lines()
+            .any(|line| line.trim_end_matches('\r') == pattern)
+        {
+            return Ok(false);
+        }
+
+        let mut updated = existing;
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(pattern);
+        updated.push('\n');
+        std::fs::write(&target_path, updated)?;
+        Ok(true)
+    }
+
+    /// Restores a single file in the working tree (and index) from the given revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidReferenceName`], [`EngineError::ReferenceNotFound`],
+    /// [`EngineError::InvalidPath`], [`EngineError::ObjectNotFound`], or a Git error.
+    pub fn restore_file_from_revision(
+        &self,
+        repository: &Path,
+        revision: &str,
+        path: &RawPath,
+    ) -> Result<(), EngineError> {
+        self.ensure_repository(repository)?;
+        validate_revision_arg(revision)?;
+        let raw_bytes = path.as_bytes();
+        if raw_bytes.is_empty() || raw_bytes.starts_with(b"/") || raw_bytes.starts_with(b"\\") {
+            return Err(EngineError::InvalidPath(
+                "file path must be a non-empty repository-relative path".to_owned(),
+            ));
+        }
+        let path_buf = PathBuf::from(path.to_os_string());
+        if path_buf.is_absolute()
+            || path_buf
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(EngineError::InvalidPath(
+                "file path must stay within the repository worktree".to_owned(),
+            ));
+        }
+
+        let oid = self.resolve_revision_oid(repository, revision)?;
+        let args: Vec<OsString> = vec![
+            "checkout".into(),
+            oid.into(),
+            "--".into(),
+            path.to_os_string(),
+        ];
+        let output = self.run(repository, &args)?;
+        if output.success {
+            return Ok(());
+        }
+        let stderr = trim_lossy(&output.stderr);
+        let lower = stderr.to_lowercase();
+        if lower.contains("did not match any file") || lower.contains("pathspec") {
+            Err(EngineError::ObjectNotFound(path.display_lossy()))
+        } else {
+            Err(command_failed(&output))
+        }
+    }
+
+    /// Exports a commit (`git format-patch`) or working-tree diff (`git diff`) to a `.patch` file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidObjectId`], [`EngineError::InvalidPath`],
+    /// [`EngineError::InvalidOperation`] when there is nothing to export,
+    /// [`EngineError::Io`], or a Git error.
+    pub fn export_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ExportPatchRequest,
+    ) -> Result<(), EngineError> {
+        self.ensure_repository(repository)?;
+        if request.destination.as_bytes().is_empty() {
+            return Err(EngineError::InvalidPath(
+                "destination patch path cannot be empty".to_owned(),
+            ));
+        }
+        let destination = PathBuf::from(request.destination.to_os_string());
+
+        let output = match &request.source {
+            crate::PatchExportSource::Commit { oid } => {
+                validate_oid(oid)?;
+                self.run(repository, &["format-patch", "-1", "--stdout", oid])?
+            }
+            crate::PatchExportSource::Unstaged => {
+                self.run(repository, &["diff", "--binary", "--no-ext-diff", "--"])?
+            }
+            crate::PatchExportSource::Staged => self.run(
+                repository,
+                &["diff", "--cached", "--binary", "--no-ext-diff", "--"],
+            )?,
+        };
+        if !output.success {
+            return Err(command_failed(&output));
+        }
+        if output.stdout.is_empty() {
+            return Err(EngineError::InvalidOperation(
+                "nothing to export into patch".to_owned(),
+            ));
+        }
+        std::fs::write(&destination, &output.stdout)?;
+        Ok(())
+    }
+
+    /// Validates (via `git apply --check`) and optionally applies a `.patch` file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidPath`] when the patch file does not exist or is
+    /// not a regular file, [`EngineError::InvalidOperation`] when the patch is too
+    /// large or fails to apply cleanly, or a Git error.
+    pub fn apply_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ApplyPatchRequest,
+    ) -> Result<(), EngineError> {
+        self.ensure_repository(repository)?;
+        if request.patch_path.as_bytes().is_empty() {
+            return Err(EngineError::InvalidPath(
+                "patch file path cannot be empty".to_owned(),
+            ));
+        }
+        let patch_path = PathBuf::from(request.patch_path.to_os_string());
+        let metadata = std::fs::metadata(&patch_path)
+            .map_err(|err| EngineError::InvalidPath(err.to_string()))?;
+        if !metadata.is_file() {
+            return Err(EngineError::InvalidPath(
+                "patch path must point to a regular file".to_owned(),
+            ));
+        }
+        if metadata.len() > crate::MAX_APPLY_PATCH_BYTES {
+            return Err(EngineError::InvalidOperation(
+                "patch file exceeds maximum supported size (20 MiB)".to_owned(),
+            ));
+        }
+
+        let check_args: Vec<OsString> = vec![
+            "apply".into(),
+            "--check".into(),
+            "--".into(),
+            patch_path.as_os_str().to_os_string(),
+        ];
+        let check = self.run(repository, &check_args)?;
+        if !check.success {
+            let stderr = trim_lossy(&check.stderr);
+            return Err(EngineError::InvalidOperation(if stderr.is_empty() {
+                "patch does not apply cleanly".to_owned()
+            } else {
+                stderr
+            }));
+        }
+        if request.check_only {
+            return Ok(());
+        }
+
+        let apply_args: Vec<OsString> = vec![
+            "apply".into(),
+            "--".into(),
+            patch_path.as_os_str().to_os_string(),
+        ];
+        let applied = self.run(repository, &apply_args)?;
+        if !applied.success {
+            let stderr = trim_lossy(&applied.stderr);
+            return Err(EngineError::InvalidOperation(if stderr.is_empty() {
+                "patch could not be applied".to_owned()
+            } else {
+                stderr
+            }));
+        }
+        Ok(())
+    }
+
+    /// Reads the configured `commit.template` file (bounded to 64 KiB), or returns
+    /// `Ok(None)` when unset or unreadable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NotARepository`] or a Git error when repository access fails.
+    pub fn commit_template(&self, repository: &Path) -> Result<Option<String>, EngineError> {
+        use std::io::Read as _;
+
+        self.ensure_repository(repository)?;
+        let output = self.run(
+            repository,
+            &["config", "--path", "--get", "commit.template"],
+        )?;
+        if !output.success {
+            return Ok(None);
+        }
+        let raw_path = trim_lossy(&output.stdout);
+        if raw_path.is_empty() {
+            return Ok(None);
+        }
+        let candidate = Path::new(&raw_path);
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            repository.join(candidate)
+        };
+        let Ok(file) = std::fs::File::open(&resolved) else {
+            return Ok(None);
+        };
+        let Ok(metadata) = file.metadata() else {
+            return Ok(None);
+        };
+        if !metadata.is_file() {
+            return Ok(None);
+        }
+        let mut buffer = Vec::new();
+        let Ok(_) = file
+            .take(crate::MAX_COMMIT_TEMPLATE_BYTES as u64)
+            .read_to_end(&mut buffer)
+        else {
+            return Ok(None);
+        };
+        if buffer.is_empty() {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&buffer).into_owned();
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(text))
+    }
 }
 
 pub(super) fn map_reference_command_failure(

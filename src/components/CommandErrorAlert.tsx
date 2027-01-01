@@ -8,14 +8,14 @@ interface CommandErrorAlertProps {
   details?: string | null;
 }
 
-const GIT_WRAPPER_PREFIX = /^git command failed \(exit code .*?\):\s*/i;
+const ERROR_WRAPPER_PREFIX = /^(?:git command failed \(exit code .*?\)|invalid operation):\s*/i;
 
 /** Extracts the most informative summary line from raw Git command error details. */
 function extractErrorSummaryLine(details: string): string | null {
   const cleaned = details
     .trim()
     .split('\n')
-    .map((line) => line.trim().replace(GIT_WRAPPER_PREFIX, '').trim())
+    .map((line) => line.trim().replace(ERROR_WRAPPER_PREFIX, '').trim())
     .filter((line) => line.length > 0);
   if (cleaned.length === 0) {
     return null;

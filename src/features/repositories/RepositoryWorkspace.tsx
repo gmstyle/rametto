@@ -1,18 +1,26 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { open as openFileDialog, save as saveFileDialog } from '@tauri-apps/plugin-dialog';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { SplitHandle } from '@/components/ui/split-handle';
 import type { RawPathDto, RepositoryDto, ResetModeDto } from '@/lib/bindings';
-import { commandErrorMessageKey } from '@/lib/errors';
+import {
+  commandErrorMessageKey,
+  contextualCommandErrorKey,
+  extractCommandErrorDetails,
+} from '@/lib/errors';
 
 import {
+  applyPatch,
   createBranch,
   createTag,
+  exportPatch,
   fetchInteractiveRebasePlan,
   openExternalUrl,
   openInEditor,
@@ -28,6 +36,7 @@ import { CreateTagDialog } from './CreateTagDialog';
 import { FileInspectorDialog, type FileInspectorTarget } from './FileInspectorDialog';
 import { InteractiveRebaseDialog } from './InteractiveRebaseDialog';
 import { OperationBanner } from './OperationBanner';
+import { rawPathFromString } from './paths';
 import {
   repositoryKeys,
   useRepositoryLog,
@@ -142,6 +151,11 @@ export function RepositoryWorkspace({
   const [branchAtOid, setBranchAtOid] = useState<string | null>(null);
   const [tagAtOid, setTagAtOid] = useState<string | null>(null);
   const [resetAtOid, setResetAtOid] = useState<{ oid: string; mode: ResetModeDto } | null>(null);
+  const [patchFeedback, setPatchFeedback] = useState<
+    | { kind: 'notice'; message: string }
+    | { kind: 'error'; message: string; details: string | null }
+    | null
+  >(null);
   const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
   const [dragGraphPct, setDragGraphPct] = useState<number | null>(null);
   const latestSidebarWidthRef = useRef<number | null>(null);
@@ -328,6 +342,63 @@ export function RepositoryWorkspace({
     }
   };
 
+  const handleExportCommitPatch = (oid: string, shortOid: string) => {
+    void saveFileDialog({
+      defaultPath: `${shortOid}.patch`,
+      filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+    })
+      .catch(() => null)
+      .then((destination) => {
+        if (!destination) {
+          return;
+        }
+        return exportPatch(repository.repoId, {
+          source: { kind: 'commit', oid },
+          destination: rawPathFromString(destination),
+        })
+          .then(() => {
+            setPatchFeedback({ kind: 'notice', message: t('patch.exported') });
+          })
+          .catch((error: unknown) => {
+            setPatchFeedback({
+              kind: 'error',
+              message: t(contextualCommandErrorKey(error, 'patch.exportError')),
+              details: extractCommandErrorDetails(error),
+            });
+          });
+      });
+  };
+
+  const handleApplyPatchFromPalette = () => {
+    void openFileDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+    })
+      .catch(() => null)
+      .then((selected) => {
+        if (typeof selected !== 'string' || selected.length === 0) {
+          return;
+        }
+        return applyPatch(repository.repoId, {
+          patchPath: rawPathFromString(selected),
+          checkOnly: false,
+        })
+          .then(() => {
+            invalidateRepositoryScopesFor(queryClient, repository.repoId, ['status']);
+            setPatchFeedback({ kind: 'notice', message: t('patch.applied') });
+            setSelection({ kind: 'changes' });
+          })
+          .catch((error: unknown) => {
+            setPatchFeedback({
+              kind: 'error',
+              message: t(contextualCommandErrorKey(error, 'patch.applyError')),
+              details: extractCommandErrorDetails(error),
+            });
+          });
+      });
+  };
+
   const handleFixupIntoParent = (target: QuickSquashTarget) => {
     history.clearError();
     void fetchInteractiveRebasePlan(repository.repoId, target.baseOid)
@@ -376,6 +447,40 @@ export function RepositoryWorkspace({
         history={history}
         onViewConflicts={() => setSelection({ kind: 'changes' })}
       />
+      {patchFeedback?.kind === 'error' ? (
+        <div className="shrink-0 border-b border-border bg-background px-3 py-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <CommandErrorAlert message={patchFeedback.message} details={patchFeedback.details} />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 px-2 text-xs"
+              onClick={() => setPatchFeedback(null)}
+            >
+              {t('history.dismiss')}
+            </Button>
+          </div>
+        </div>
+      ) : patchFeedback?.kind === 'notice' ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-muted px-3 py-1 text-xs text-foreground"
+        >
+          <span className="truncate">{patchFeedback.message}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-[0.6875rem]"
+            onClick={() => setPatchFeedback(null)}
+          >
+            {t('history.dismiss')}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
@@ -553,6 +658,9 @@ export function RepositoryWorkspace({
                         : undefined
                     }
                     onFixupIntoParent={operation === null ? handleFixupIntoParent : undefined}
+                    onExportCommitPatch={(commit) =>
+                      handleExportCommitPatch(commit.oid, commit.shortOid)
+                    }
                     webRemote={primaryWebRemote}
                   />
                 </Suspense>
@@ -626,6 +734,12 @@ export function RepositoryWorkspace({
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}
         onAddWorktree={() => setAddWorktreeOpen(true)}
         onUpdateSubmodules={hasSubmodules ? () => updateAllSubmodulesMutation.mutate() : undefined}
+        onApplyPatch={handleApplyPatchFromPalette}
+        onExportCommitPatch={
+          selectedCommitOid
+            ? () => handleExportCommitPatch(selectedCommitOid, selectedCommitOid.slice(0, 7))
+            : undefined
+        }
         onOpenInTerminal={() => void openInTerminal(repository.repoId).catch(() => undefined)}
         onOpenInEditor={() => void openInEditor(repository.repoId).catch(() => undefined)}
         onRevealInFileManager={() =>

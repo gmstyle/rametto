@@ -15,7 +15,18 @@ import {
   rawPath,
 } from '@/test/fixtures';
 
+import { rawPathFromString } from './paths';
 import { WorkingTreeChanges } from './WorkingTreeChanges';
+
+const dialogMocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  save: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: dialogMocks.open,
+  save: dialogMocks.save,
+}));
 
 vi.mock('@/lib/bindings', () => ({
   commands: {
@@ -31,6 +42,10 @@ vi.mock('@/lib/bindings', () => ({
     stashPush: vi.fn(),
     discardChanges: vi.fn(),
     commit: vi.fn(),
+    commitTemplate: vi.fn(),
+    appendGitignoreRule: vi.fn(),
+    exportPatch: vi.fn(),
+    applyPatch: vi.fn(),
     loadFullFileDiff: vi.fn(),
     conflictFile: vi.fn(),
     resolveConflict: vi.fn(),
@@ -51,6 +66,10 @@ const discardPaths = vi.mocked(commands.discardPaths);
 const stashPush = vi.mocked(commands.stashPush);
 const discardChanges = vi.mocked(commands.discardChanges);
 const commit = vi.mocked(commands.commit);
+const commitTemplate = vi.mocked(commands.commitTemplate);
+const appendGitignoreRule = vi.mocked(commands.appendGitignoreRule);
+const exportPatch = vi.mocked(commands.exportPatch);
+const applyPatch = vi.mocked(commands.applyPatch);
 const conflictFile = vi.mocked(commands.conflictFile);
 const resolveConflict = vi.mocked(commands.resolveConflict);
 
@@ -93,6 +112,12 @@ describe('WorkingTreeChanges', () => {
       status: 'ok',
       data: { commits: [], nextCursor: null },
     });
+    commitTemplate.mockResolvedValue({ status: 'ok', data: null });
+    appendGitignoreRule.mockResolvedValue({ status: 'ok', data: true });
+    exportPatch.mockResolvedValue({ status: 'ok', data: null });
+    applyPatch.mockResolvedValue({ status: 'ok', data: null });
+    dialogMocks.open.mockResolvedValue(null);
+    dialogMocks.save.mockResolvedValue(null);
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
@@ -333,6 +358,12 @@ describe('WorkingTreeChanges local write flows', () => {
       status: 'ok',
       data: { commits: [], nextCursor: null },
     });
+    commitTemplate.mockResolvedValue({ status: 'ok', data: null });
+    appendGitignoreRule.mockResolvedValue({ status: 'ok', data: true });
+    exportPatch.mockResolvedValue({ status: 'ok', data: null });
+    applyPatch.mockResolvedValue({ status: 'ok', data: null });
+    dialogMocks.open.mockResolvedValue(null);
+    dialogMocks.save.mockResolvedValue(null);
     stagePatch.mockResolvedValue({ status: 'ok', data: null });
     stageAll.mockResolvedValue({ status: 'ok', data: null });
     unstageAll.mockResolvedValue({ status: 'ok', data: null });
@@ -803,5 +834,146 @@ describe('WorkingTreeChanges local write flows', () => {
     await user.click(screen.getByRole('button', { name: 'Flat' }));
     expect(within(unstaged).getByText('src/features/a.ts')).toBeInTheDocument();
     expect(within(unstaged).getByText('src/features/b.ts')).toBeInTheDocument();
+  });
+
+  it('adds quick-ignore rules for untracked files and handles patch export/apply', async () => {
+    const user = userEvent.setup();
+    const untracked = makeStatusEntry('logs/debug.log', { untracked: true });
+    const modified = makeStatusEntry('app.ts', { unstaged: 'modified' });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: {
+        summary: makeStatusSummary({ unstaged: 1, untracked: 1 }),
+        entries: [untracked, modified],
+      },
+    });
+    worktreeDiff.mockImplementation((_repoId, side) =>
+      Promise.resolve({
+        status: 'ok',
+        data: {
+          side,
+          baseOid: 'head-oid',
+          files:
+            side === 'unstaged'
+              ? [
+                  diffFile('logs/debug.log', 'unstaged', 'debug'),
+                  diffFile('app.ts', 'unstaged', 'edit'),
+                ]
+              : [],
+        },
+      }),
+    );
+
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+    const unstaged = await screen.findByRole('region', { name: /Unstaged and untracked/ });
+    const logRow = within(unstaged).getByText('debug.log');
+    fireEvent.contextMenu(logRow);
+
+    await user.hover(await screen.findByRole('menuitem', { name: 'Ignore (.gitignore)' }));
+    const ignoreExtItem = await screen.findByRole('menuitem', { name: 'Ignore extension *.log' });
+    fireEvent.click(ignoreExtItem);
+    await waitFor(() =>
+      expect(appendGitignoreRule).toHaveBeenCalledWith('repo-1', {
+        pattern: '*.log',
+        target: 'gitignore',
+      }),
+    );
+    expect(await screen.findByText('Added *.log to .gitignore.')).toBeInTheDocument();
+
+    dialogMocks.save.mockResolvedValueOnce('/tmp/unstaged.patch');
+    await user.click(screen.getByRole('button', { name: 'Patch actions' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Export unstaged changes as .patch…' }),
+    );
+    await waitFor(() =>
+      expect(exportPatch).toHaveBeenCalledWith('repo-1', {
+        source: { kind: 'unstaged' },
+        destination: rawPathFromString('/tmp/unstaged.patch'),
+      }),
+    );
+    expect(await screen.findByText('Patch exported.')).toBeInTheDocument();
+
+    dialogMocks.open.mockResolvedValueOnce('/tmp/fix.patch');
+    await user.click(screen.getByRole('button', { name: 'Patch actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apply .patch file…' }));
+    await waitFor(() =>
+      expect(applyPatch).toHaveBeenCalledWith('repo-1', {
+        patchPath: rawPathFromString('/tmp/fix.patch'),
+        checkOnly: false,
+      }),
+    );
+    expect(await screen.findByText('Patch applied to working tree.')).toBeInTheDocument();
+  });
+
+  it('prefills commit.template and lets users pick recent commit messages', async () => {
+    const user = userEvent.setup();
+    commitTemplate.mockResolvedValue({ status: 'ok', data: 'feat: template body' });
+    repositoryLog.mockResolvedValue({
+      status: 'ok',
+      data: {
+        commits: [
+          makeLogRow(
+            makeCommit('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {
+              shortOid: 'aaaaaaa',
+              summary: 'feat: recent one',
+              message: 'feat: recent one\n\nFull details',
+            }),
+          ),
+        ],
+        nextCursor: null,
+      },
+    });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: { summary: makeStatusSummary(), entries: [] },
+    });
+    worktreeDiff.mockResolvedValue({
+      status: 'ok',
+      data: { side: 'unstaged', baseOid: 'head-oid', files: [] },
+    });
+
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+    const textarea = await screen.findByRole('textbox', { name: 'Commit message' });
+    await waitFor(() => expect(textarea).toHaveValue('feat: template body'));
+
+    await user.click(await screen.findByRole('button', { name: 'Recent commit messages' }));
+    await waitFor(() => expect(repositoryLog).toHaveBeenCalledWith('repo-1', null, 50, 'head'));
+    await user.click(await screen.findByRole('menuitem', { name: 'feat: recent one' }));
+    expect(textarea).toHaveValue('feat: recent one\n\nFull details');
+  });
+
+  it('shows contextual patch error headline with stripped invalid operation detail', async () => {
+    const user = userEvent.setup();
+    applyPatch.mockResolvedValueOnce({
+      status: 'error',
+      error: {
+        code: 'invalid_operation',
+        message: 'invalid operation: patch file exceeds maximum supported size (20 MiB)',
+        details: null,
+      },
+    });
+    repositoryStatus.mockResolvedValue({
+      status: 'ok',
+      data: { summary: makeStatusSummary(), entries: [] },
+    });
+    worktreeDiff.mockResolvedValue({
+      status: 'ok',
+      data: { side: 'unstaged', baseOid: 'head-oid', files: [] },
+    });
+
+    renderWithQueryClient(<WorkingTreeChanges repoId="repo-1" />);
+    dialogMocks.open.mockResolvedValueOnce('/tmp/oversize.patch');
+    await user.click(await screen.findByRole('button', { name: 'Patch actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apply .patch file…' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Unable to apply patch.')).toBeInTheDocument();
+    expect(
+      within(alert).getByText('patch file exceeds maximum supported size (20 MiB)'),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).queryByText('This operation is not valid in the current state.'),
+    ).not.toBeInTheDocument();
+    expect(within(alert).queryByText(/invalid operation:/i)).not.toBeInTheDocument();
   });
 });

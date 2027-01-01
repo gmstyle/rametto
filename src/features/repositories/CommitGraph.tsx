@@ -58,6 +58,8 @@ interface CommitGraphProps {
   onQuickSquash?: (target: QuickSquashTarget, reordersIntermediate: boolean) => void;
   /** Optional callback immediately fixup-ing a single commit into its parent. */
   onFixupIntoParent?: (target: QuickSquashTarget) => void;
+  /** Optional callback exporting a commit as a `.patch` file. */
+  onExportCommitPatch?: (commit: CommitSummaryDto) => void;
   /** Primary hosted remote web link metadata, when detected. */
   webRemote?: RemoteWebInfoDto | null;
 }
@@ -232,6 +234,7 @@ export default function CommitGraph({
   onCompareCommits,
   onQuickSquash,
   onFixupIntoParent,
+  onExportCommitPatch,
   webRemote = null,
 }: CommitGraphProps) {
   const { t, i18n } = useTranslation();
@@ -898,6 +901,16 @@ export default function CommitGraph({
                         void navigator.clipboard?.writeText(row.commit.message);
                       },
                     },
+                    ...(onExportCommitPatch
+                      ? [
+                          {
+                            kind: 'item' as const,
+                            key: 'export-patch',
+                            label: t('patch.exportCommit'),
+                            onSelect: () => onExportCommitPatch(row.commit),
+                          },
+                        ]
+                      : []),
                     ...(webRemote
                       ? [
                           { kind: 'separator' as const, key: 'sep-web' },

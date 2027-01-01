@@ -474,7 +474,7 @@ impl GitCliEngine {
         Ok(crate::RangeDiff { base, head, files })
     }
 
-    fn resolve_revision_oid(
+    pub(super) fn resolve_revision_oid(
         &self,
         repository: &Path,
         revision: &str,

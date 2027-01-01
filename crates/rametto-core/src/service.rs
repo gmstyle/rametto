@@ -882,6 +882,93 @@ impl GitRouter {
         cli.delete_remote_ref(repository, request, cancel, on_progress)
     }
 
+    /// Appends a validated, deduplicated ignore rule via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::append_gitignore_rule`].
+    pub fn append_gitignore_rule(
+        &self,
+        repository: &Path,
+        request: &crate::AppendIgnoreRuleRequest,
+    ) -> Result<bool, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.append_gitignore_rule(repository, request)
+    }
+
+    /// Restores a single file from a revision via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::restore_file_from_revision`].
+    pub fn restore_file_from_revision(
+        &self,
+        repository: &Path,
+        revision: &str,
+        path: &RawPath,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.restore_file_from_revision(repository, revision, path)
+    }
+
+    /// Exports a commit or working-tree diff to a `.patch` file via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::export_patch`].
+    pub fn export_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ExportPatchRequest,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.export_patch(repository, request)
+    }
+
+    /// Validates and optionally applies a `.patch` file via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::apply_patch`].
+    pub fn apply_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ApplyPatchRequest,
+    ) -> Result<(), EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.apply_patch(repository, request)
+    }
+
+    /// Reads the configured `commit.template` file via the Git CLI engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::CliUnavailable`] when Git CLI is unavailable, or
+    /// any error returned by [`GitCliEngine::commit_template`].
+    pub fn commit_template(&self, repository: &Path) -> Result<Option<String>, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.commit_template(repository)
+    }
+
     /// Merges a ref or commit into the current branch.
     ///
     /// # Errors
@@ -1961,6 +2048,69 @@ impl RepositoryService {
     ) -> Result<SyncSummary, EngineError> {
         self.router
             .delete_remote_ref(repository, request, cancel, on_progress)
+    }
+
+    /// Appends a validated, deduplicated ignore rule to `.gitignore` or `.git/info/exclude`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the pattern is invalid or writing fails.
+    pub fn append_gitignore_rule(
+        &self,
+        repository: &Path,
+        request: &crate::AppendIgnoreRuleRequest,
+    ) -> Result<bool, EngineError> {
+        self.router.append_gitignore_rule(repository, request)
+    }
+
+    /// Restores a single file in the working tree from the given revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the revision or path is invalid or restore fails.
+    pub fn restore_file_from_revision(
+        &self,
+        repository: &Path,
+        revision: &str,
+        path: &RawPath,
+    ) -> Result<(), EngineError> {
+        self.router
+            .restore_file_from_revision(repository, revision, path)
+    }
+
+    /// Exports a commit or working-tree diff to a `.patch` file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when there is nothing to export or writing fails.
+    pub fn export_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ExportPatchRequest,
+    ) -> Result<(), EngineError> {
+        self.router.export_patch(repository, request)
+    }
+
+    /// Validates and optionally applies a `.patch` file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when the patch file is invalid or does not apply cleanly.
+    pub fn apply_patch(
+        &self,
+        repository: &Path,
+        request: &crate::ApplyPatchRequest,
+    ) -> Result<(), EngineError> {
+        self.router.apply_patch(repository, request)
+    }
+
+    /// Reads the configured `commit.template` file (bounded to 64 KiB).
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when repository access fails.
+    pub fn commit_template(&self, repository: &Path) -> Result<Option<String>, EngineError> {
+        self.router.commit_template(repository)
     }
 
     /// Merges a ref or commit into the current branch.

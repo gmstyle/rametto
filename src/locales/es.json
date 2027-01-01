@@ -276,7 +276,13 @@
     "noParents": "Commit raíz",
     "parentButton": "Seleccionar padre {{oid}}",
     "files": "Archivos cambiados",
-    "filesEmpty": "Este commit no tiene cambios de archivos."
+    "filesEmpty": "Este commit no tiene cambios de archivos.",
+    "restoreFileAtCommit": "Restaurar archivo a {{oid}}…",
+    "restoreFileTitle": "¿Restaurar archivo desde commit?",
+    "restoreFileDescription": "Reemplaza {{path}} en el árbol de trabajo con su versión de {{oid}}.",
+    "restoreFileConfirm": "Restaurar archivo",
+    "fileRestored": "Se restauró {{path}} desde {{oid}}.",
+    "restoreFileError": "No se pudo restaurar el archivo desde este commit."
   },
   "changes": {
     "title": "Cambios del árbol de trabajo",
@@ -301,7 +307,17 @@
     "clearSelection": "Limpiar selección",
     "copySelectedRelativePaths": "Copiar {{count}} rutas relativas",
     "copySelectedFullPaths": "Copiar {{count}} rutas completas",
-    "resizeChangesPane": "Redimensionar panel de cambios del árbol de trabajo"
+    "resizeChangesPane": "Redimensionar panel de cambios del árbol de trabajo",
+    "ignoreInGitignore": "Ignorar (.gitignore)",
+    "ignoreInExclude": "Ignorar localmente (.git/info/exclude)",
+    "ignoreFile": "Ignorar archivo {{name}}",
+    "ignoreExtension": "Ignorar extensión {{pattern}}",
+    "ignoreFolder": "Ignorar carpeta {{path}}",
+    "ignoreFolderGitignore": "Ignorar carpeta en .gitignore",
+    "ignoreFolderExclude": "Ignorar carpeta localmente (.git/info/exclude)",
+    "ignoreAdded": "Se añadió {{pattern}} a {{target}}.",
+    "ignoreAlreadyExists": "{{pattern}} ya está en {{target}}.",
+    "ignoreError": "No se pudieron actualizar las reglas de ignore."
   },
   "diff": {
     "loading": "Cargando visor de diff…",
@@ -421,7 +437,8 @@
     "amendButton": "Enmendar commit",
     "working": "Confirmando…",
     "error": "No se pudo crear el commit.",
-    "hookOutputLabel": "Salida del hook"
+    "hookOutputLabel": "Salida del hook",
+    "recentMessages": "Mensajes de commit recientes"
   },
   "stashes": {
     "title": "Stashes",
@@ -986,5 +1003,16 @@
     "invalidPlanError": "Los commits seleccionados ya no se pueden unir con este plan.",
     "squashUndoLabel": "Squash de {{count}} commits",
     "fixupUndoLabel": "Fixup de {{oid}} en el padre"
+  },
+  "patch": {
+    "menuLabel": "Acciones de parche",
+    "exportCommit": "Exportar commit como .patch…",
+    "exportUnstaged": "Exportar cambios sin preparar como .patch…",
+    "exportStaged": "Exportar cambios preparados como .patch…",
+    "applyFile": "Aplicar archivo .patch…",
+    "exported": "Parche exportado.",
+    "applied": "Parche aplicado al árbol de trabajo.",
+    "exportError": "No se pudo exportar el parche.",
+    "applyError": "No se pudo aplicar el parche."
   }
 }

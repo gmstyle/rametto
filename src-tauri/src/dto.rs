@@ -940,6 +940,118 @@ impl StashPushDto {
     }
 }
 
+/// Target ignore file for quick-ignore rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IgnoreTargetDto {
+    /// Repository-tracked `.gitignore` file at the worktree root.
+    Gitignore,
+    /// Local-only `.git/info/exclude` file in the common Git directory.
+    InfoExclude,
+}
+
+impl From<IgnoreTargetDto> for rametto_core::IgnoreTarget {
+    fn from(target: IgnoreTargetDto) -> Self {
+        match target {
+            IgnoreTargetDto::Gitignore => Self::Gitignore,
+            IgnoreTargetDto::InfoExclude => Self::InfoExclude,
+        }
+    }
+}
+
+/// Request to append one deduplicated ignore rule pattern.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendIgnoreRuleDto {
+    /// Ignore pattern line (without trailing newline or leading `#`).
+    pub pattern: String,
+    /// Destination ignore file.
+    pub target: IgnoreTargetDto,
+}
+
+impl From<AppendIgnoreRuleDto> for rametto_core::AppendIgnoreRuleRequest {
+    fn from(request: AppendIgnoreRuleDto) -> Self {
+        Self {
+            pattern: request.pattern,
+            target: rametto_core::IgnoreTarget::from(request.target),
+        }
+    }
+}
+
+/// Source diff or commit exported into a `.patch` file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PatchExportSourceDto {
+    /// Single commit exported via `git format-patch -1 --stdout`.
+    Commit {
+        /// Commit object id.
+        oid: String,
+    },
+    /// Unstaged working-tree diff (`git diff`).
+    Unstaged,
+    /// Staged index diff (`git diff --cached`).
+    Staged,
+}
+
+impl From<PatchExportSourceDto> for rametto_core::PatchExportSource {
+    fn from(source: PatchExportSourceDto) -> Self {
+        match source {
+            PatchExportSourceDto::Commit { oid } => Self::Commit { oid },
+            PatchExportSourceDto::Unstaged => Self::Unstaged,
+            PatchExportSourceDto::Staged => Self::Staged,
+        }
+    }
+}
+
+/// Request to write a commit or working-tree diff to a `.patch` file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPatchRequestDto {
+    /// Content to export.
+    pub source: PatchExportSourceDto,
+    /// Destination `.patch` file path.
+    pub destination: RawPathDto,
+}
+
+impl ExportPatchRequestDto {
+    /// Decodes the destination path into the core request type.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when `destination` cannot be decoded.
+    pub fn into_core(self) -> Result<rametto_core::ExportPatchRequest, CommandError> {
+        Ok(rametto_core::ExportPatchRequest {
+            source: rametto_core::PatchExportSource::from(self.source),
+            destination: self.destination.decode()?,
+        })
+    }
+}
+
+/// Request to validate or apply a `.patch` file to the working tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyPatchRequestDto {
+    /// Path to the `.patch` file to read.
+    pub patch_path: RawPathDto,
+    /// When `true`, only runs `git apply --check` without modifying files.
+    #[serde(default)]
+    pub check_only: bool,
+}
+
+impl ApplyPatchRequestDto {
+    /// Decodes the patch path into the core request type.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when `patch_path` cannot be decoded.
+    pub fn into_core(self) -> Result<rametto_core::ApplyPatchRequest, CommandError> {
+        Ok(rametto_core::ApplyPatchRequest {
+            patch_path: self.patch_path.decode()?,
+            check_only: self.check_only,
+        })
+    }
+}
+
 /// One entry in the stash stack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -3338,6 +3450,26 @@ mod tests {
             content: None,
         };
         assert!(req.into_core().is_err());
+
+        let ignore_req = AppendIgnoreRuleDto {
+            pattern: "*.log".to_owned(),
+            target: IgnoreTargetDto::InfoExclude,
+        };
+        let ignore_json = serde_json::to_value(&ignore_req).expect("serialize ignore request");
+        assert_eq!(ignore_json["pattern"], "*.log");
+        assert_eq!(ignore_json["target"], "infoExclude");
+
+        let commit_patch_source = PatchExportSourceDto::Commit {
+            oid: "abc123".to_owned(),
+        };
+        let commit_source_json =
+            serde_json::to_value(&commit_patch_source).expect("serialize commit patch source");
+        assert_eq!(commit_source_json["kind"], "commit");
+        assert_eq!(commit_source_json["oid"], "abc123");
+
+        let staged_source_json =
+            serde_json::to_value(PatchExportSourceDto::Staged).expect("serialize staged source");
+        assert_eq!(staged_source_json["kind"], "staged");
 
         let ok_req = ResolveConflictRequestDto {
             path: RawPathDto::from(&RawPath::from_bytes(b"a.txt")),

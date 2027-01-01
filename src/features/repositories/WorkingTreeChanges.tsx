@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Folder, Plus, X } from 'lucide-react';
+import { open as openFileDialog, save as saveFileDialog } from '@tauri-apps/plugin-dialog';
+import { ChevronDown, ChevronRight, Folder, MoreHorizontal, Plus, X } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -12,28 +13,41 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
+import { ActionMenu, RowContextMenu, type MenuEntry } from '@/components/ui/menu';
 import { SplitHandle } from '@/components/ui/split-handle';
 import type {
+  AppendIgnoreRuleDto,
+  ApplyPatchRequestDto_Deserialize,
   ChangeKindDto,
   DiffSideDto,
+  ExportPatchRequestDto,
   FileDiffDto_Serialize,
+  IgnoreTargetDto,
   RawPathDto,
   RemoteWebInfoDto,
   StatusEntryDto_Serialize,
 } from '@/lib/bindings';
-import { commandErrorMessageKey, type CommandMessageKey } from '@/lib/errors';
+import {
+  commandErrorMessageKey,
+  contextualCommandErrorKey,
+  extractCommandErrorDetails,
+  type CommandMessageKey,
+} from '@/lib/errors';
 import { readStorageItem, writeStorageItem } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
 import {
+  appendGitignoreRule,
+  applyPatch,
   discardChanges,
   discardPaths,
+  exportPatch,
   loadFullFileDiff,
   openExternalUrl,
   openInEditor,
@@ -48,6 +62,8 @@ import {
 import { CommitComposer } from './CommitComposer';
 import { ConflictResolver } from './ConflictResolver';
 import type { FileInspectorTarget } from './FileInspectorDialog';
+import { buildFolderIgnorePattern, buildIgnoreSuggestions } from './ignore-utils';
+import { rawPathFromString } from './paths';
 import { useRepositoryStatus, useWorktreeDiff } from './queries';
 import { invalidateRepositoryScopesFor } from './use-repo-changed-events';
 import { StatusSummary } from './StatusSummary';
@@ -230,6 +246,7 @@ export function WorkingTreeChanges({
   const [stashDialog, setStashDialog] = useState<StashDialogState | null>(null);
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const [actionErrorText, setActionErrorText] = useState<string | null>(null);
+  const [actionErrorDetails, setActionErrorDetails] = useState<string | null>(null);
   const [fullDiffs, setFullDiffs] = useState<Map<string, FileDiffDto_Serialize>>(() => new Map());
   const [columnWidth, setColumnWidth] = useState<number>(readStoredColumnWidth);
   const latestColumnWidthRef = useRef<number | null>(null);
@@ -487,13 +504,97 @@ export function WorkingTreeChanges({
     });
   };
 
+  const ignoreMutation = useMutation({
+    mutationFn: (request: AppendIgnoreRuleDto) => appendGitignoreRule(repoId, request),
+    onSuccess: (added, request) => {
+      setActionErrorText(null);
+      setActionErrorDetails(null);
+      const targetFile = request.target === 'gitignore' ? '.gitignore' : '.git/info/exclude';
+      setNoticeText(
+        added
+          ? t('changes.ignoreAdded', { pattern: request.pattern, target: targetFile })
+          : t('changes.ignoreAlreadyExists', { pattern: request.pattern, target: targetFile }),
+      );
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(contextualCommandErrorKey(error, 'changes.ignoreError')));
+      setActionErrorDetails(extractCommandErrorDetails(error));
+    },
+  });
+  const exportPatchMutation = useMutation({
+    mutationFn: (request: ExportPatchRequestDto) => exportPatch(repoId, request),
+    onSuccess: () => {
+      setActionErrorText(null);
+      setActionErrorDetails(null);
+      setNoticeText(t('patch.exported'));
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(contextualCommandErrorKey(error, 'patch.exportError')));
+      setActionErrorDetails(extractCommandErrorDetails(error));
+    },
+  });
+  const applyPatchMutation = useMutation({
+    mutationFn: (request: ApplyPatchRequestDto_Deserialize) => applyPatch(repoId, request),
+    onSuccess: () => {
+      setActionErrorText(null);
+      setActionErrorDetails(null);
+      setNoticeText(t('patch.applied'));
+      invalidateRepositoryScopesFor(queryClient, repoId, ['status']);
+    },
+    onError: (error) => {
+      setNoticeText(null);
+      setActionErrorText(t(contextualCommandErrorKey(error, 'patch.applyError')));
+      setActionErrorDetails(extractCommandErrorDetails(error));
+    },
+  });
+
+  const handleExportWorktreePatch = (side: 'unstaged' | 'staged') => {
+    const defaultPath = side === 'staged' ? 'staged.patch' : 'unstaged.patch';
+    void saveFileDialog({
+      defaultPath,
+      filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+    })
+      .then((destination) => {
+        if (destination) {
+          exportPatchMutation.mutate({
+            source: { kind: side },
+            destination: rawPathFromString(destination),
+          });
+        }
+      })
+      .catch(() => undefined);
+  };
+
+  const handleApplyPatchFile = () => {
+    void openFileDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
+    })
+      .then((selected) => {
+        if (typeof selected === 'string' && selected.length > 0) {
+          applyPatchMutation.mutate({
+            patchPath: rawPathFromString(selected),
+            checkOnly: false,
+          });
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const batchBusy =
     stageMutation.isPending ||
     stageAllMutation.isPending ||
     unstageAllMutation.isPending ||
     stagePathsMutation.isPending ||
     unstagePathsMutation.isPending ||
-    stashMutation.isPending;
+    stashMutation.isPending ||
+    ignoreMutation.isPending ||
+    exportPatchMutation.isPending ||
+    applyPatchMutation.isPending;
 
   const toggleItemKey = (item: WorktreeItem) => {
     setSelectedKeys((current) => {
@@ -832,6 +933,69 @@ export function WorkingTreeChanges({
             },
           ]
         : []),
+      ...(item.kind === 'untracked'
+        ? (() => {
+            const suggestions = buildIgnoreSuggestions(item.pathDisplay);
+            const makeIgnoreItems = (target: IgnoreTargetDto): MenuEntry[] => [
+              {
+                kind: 'item',
+                key: `ignore-file-${target}`,
+                label: t('changes.ignoreFile', { name: suggestions.fileName }),
+                disabled: batchBusy,
+                onSelect: () => ignoreMutation.mutate({ pattern: suggestions.filePattern, target }),
+              },
+              ...(suggestions.extensionPattern
+                ? [
+                    {
+                      kind: 'item' as const,
+                      key: `ignore-ext-${target}`,
+                      label: t('changes.ignoreExtension', {
+                        pattern: suggestions.extensionPattern,
+                      }),
+                      disabled: batchBusy,
+                      onSelect: () =>
+                        ignoreMutation.mutate({
+                          pattern: suggestions.extensionPattern!,
+                          target,
+                        }),
+                    },
+                  ]
+                : []),
+              ...(suggestions.folderPattern && suggestions.folderDisplay
+                ? [
+                    {
+                      kind: 'item' as const,
+                      key: `ignore-dir-${target}`,
+                      label: t('changes.ignoreFolder', { path: suggestions.folderDisplay }),
+                      disabled: batchBusy,
+                      onSelect: () =>
+                        ignoreMutation.mutate({
+                          pattern: suggestions.folderPattern!,
+                          target,
+                        }),
+                    },
+                  ]
+                : []),
+            ];
+            return [
+              { kind: 'separator' as const, key: 'sep-ignore' },
+              {
+                kind: 'submenu' as const,
+                key: 'ignore-gitignore',
+                label: t('changes.ignoreInGitignore'),
+                disabled: batchBusy,
+                items: makeIgnoreItems('gitignore'),
+              },
+              {
+                kind: 'submenu' as const,
+                key: 'ignore-exclude',
+                label: t('changes.ignoreInExclude'),
+                disabled: batchBusy,
+                items: makeIgnoreItems('infoExclude'),
+              },
+            ];
+          })()
+        : []),
       {
         kind: 'item',
         key: 'copy-rel',
@@ -1080,6 +1244,33 @@ export function WorkingTreeChanges({
                   });
                 },
               },
+              ...(hasUntracked
+                ? [
+                    { kind: 'separator' as const, key: 'sep-folder-ignore' },
+                    {
+                      kind: 'item' as const,
+                      key: 'ignore-folder-gitignore',
+                      label: t('changes.ignoreFolderGitignore'),
+                      disabled: batchBusy,
+                      onSelect: () =>
+                        ignoreMutation.mutate({
+                          pattern: buildFolderIgnorePattern(node.path),
+                          target: 'gitignore',
+                        }),
+                    },
+                    {
+                      kind: 'item' as const,
+                      key: 'ignore-folder-exclude',
+                      label: t('changes.ignoreFolderExclude'),
+                      disabled: batchBusy,
+                      onSelect: () =>
+                        ignoreMutation.mutate({
+                          pattern: buildFolderIgnorePattern(node.path),
+                          target: 'infoExclude',
+                        }),
+                    },
+                  ]
+                : []),
               { kind: 'separator', key: 'sep-discard' },
               {
                 kind: 'item',
@@ -1278,12 +1469,52 @@ export function WorkingTreeChanges({
                 aria-label={t('stashes.push')}
                 onClick={() => {
                   setActionErrorText(null);
+                  setActionErrorDetails(null);
                   setStashDialog({ message: '', includeUntracked: true, paths: [] });
                 }}
               >
                 <Plus aria-hidden className="size-3" />
                 {t('stashes.pushShort')}
               </Button>
+              <ActionMenu
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 shrink-0"
+                    disabled={batchBusy}
+                    aria-label={t('patch.menuLabel')}
+                    title={t('patch.menuLabel')}
+                  >
+                    <MoreHorizontal aria-hidden className="size-3.5" />
+                  </Button>
+                }
+                items={[
+                  {
+                    kind: 'item',
+                    key: 'export-unstaged',
+                    label: t('patch.exportUnstaged'),
+                    disabled: unstagedItems.length === 0 || batchBusy,
+                    onSelect: () => handleExportWorktreePatch('unstaged'),
+                  },
+                  {
+                    kind: 'item',
+                    key: 'export-staged',
+                    label: t('patch.exportStaged'),
+                    disabled: stagedItems.length === 0 || batchBusy,
+                    onSelect: () => handleExportWorktreePatch('staged'),
+                  },
+                  { kind: 'separator', key: 'sep-apply' },
+                  {
+                    kind: 'item',
+                    key: 'apply-patch',
+                    label: t('patch.applyFile'),
+                    disabled: batchBusy,
+                    onSelect: handleApplyPatchFile,
+                  },
+                ]}
+              />
             </div>
           </div>
           {items.length === 0 ? <StatusSummary repoId={repoId} compact /> : null}
@@ -1398,21 +1629,44 @@ export function WorkingTreeChanges({
               ) : null}
 
               {actionErrorText && stashDialog === null ? (
-                <div
-                  role="alert"
-                  className="flex items-center justify-between gap-2 rounded-md bg-diff-deletion-bg px-2 py-1.5 text-xs text-diff-deletion-foreground"
-                >
-                  <span className="min-w-0 break-words">{actionErrorText}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
-                    onClick={() => setActionErrorText(null)}
+                actionErrorDetails ? (
+                  <div className="flex flex-col gap-1.5">
+                    <CommandErrorAlert message={actionErrorText} details={actionErrorDetails} />
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-5 px-1.5 text-[0.6875rem]"
+                        onClick={() => {
+                          setActionErrorText(null);
+                          setActionErrorDetails(null);
+                        }}
+                      >
+                        {t('history.dismiss')}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 rounded-md bg-diff-deletion-bg px-2 py-1.5 text-xs text-diff-deletion-foreground"
                   >
-                    {t('history.dismiss')}
-                  </Button>
-                </div>
+                    <span className="min-w-0 break-words">{actionErrorText}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 shrink-0 px-1.5 text-[0.6875rem]"
+                      onClick={() => {
+                        setActionErrorText(null);
+                        setActionErrorDetails(null);
+                      }}
+                    >
+                      {t('history.dismiss')}
+                    </Button>
+                  </div>
+                )
               ) : noticeText ? (
                 <div
                   role="status"

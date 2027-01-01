@@ -4,6 +4,8 @@ import {
   commands,
   type AddRemoteDto,
   type AddWorktreeRequestDto_Deserialize,
+  type AppendIgnoreRuleDto,
+  type ApplyPatchRequestDto_Deserialize,
   type CherryPickRequestDto_Deserialize,
   type CloneRepositoryDto_Deserialize,
   type CommitDiffDto_Serialize,
@@ -17,6 +19,7 @@ import {
   type CreateTagDto_Deserialize,
   type DeleteRemoteRefRequestDto,
   type DiffSideDto,
+  type ExportPatchRequestDto,
   type ExternalDirectoryTargetDto,
   type FetchRequestDto_Deserialize,
   type FileBlameDto_Serialize,
@@ -626,4 +629,39 @@ export async function openLinkedDirectoryExternal(
   target: ExternalDirectoryTargetDto,
 ): Promise<void> {
   await unwrapCommand(commands.openLinkedDirectoryExternal(repoId, path, target));
+}
+
+/** Appends a deduplicated ignore pattern to `.gitignore` or `.git/info/exclude`. */
+export function appendGitignoreRule(
+  repoId: string,
+  request: AppendIgnoreRuleDto,
+): Promise<boolean> {
+  return unwrapCommand(commands.appendGitignoreRule(repoId, request));
+}
+
+/** Restores a single file in the working tree from the given revision. */
+export async function restoreFileFromRevision(
+  repoId: string,
+  revision: string,
+  path: RawPathDto,
+): Promise<void> {
+  await unwrapCommand(commands.restoreFileFromRevision(repoId, revision, path));
+}
+
+/** Exports a commit or working-tree diff into a `.patch` file. */
+export async function exportPatch(repoId: string, request: ExportPatchRequestDto): Promise<void> {
+  await unwrapCommand(commands.exportPatch(repoId, request));
+}
+
+/** Validates and optionally applies a `.patch` file to the working tree. */
+export async function applyPatch(
+  repoId: string,
+  request: ApplyPatchRequestDto_Deserialize,
+): Promise<void> {
+  await unwrapCommand(commands.applyPatch(repoId, request));
+}
+
+/** Reads the configured `commit.template` file (bounded to 64 KiB), or returns `null`. */
+export function fetchCommitTemplate(repoId: string): Promise<string | null> {
+  return unwrapCommand(commands.commitTemplate(repoId));
 }

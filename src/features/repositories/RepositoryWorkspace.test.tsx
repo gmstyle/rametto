@@ -14,6 +14,16 @@ import {
 
 import { RepositoryWorkspace } from './RepositoryWorkspace';
 
+const dialogMocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  save: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: dialogMocks.open,
+  save: dialogMocks.save,
+}));
+
 vi.mock('@/lib/bindings', () => ({
   commands: {
     repositoryState: vi.fn(),
@@ -63,6 +73,8 @@ vi.mock('@/lib/bindings', () => ({
     conflictFile: vi.fn(),
     resolveConflict: vi.fn(),
     searchRepository: vi.fn(),
+    applyPatch: vi.fn(),
+    exportPatch: vi.fn(),
   },
 }));
 
@@ -78,6 +90,7 @@ const repositoryRemotes = vi.mocked(commands.repositoryRemotes);
 const repositoryWorktrees = vi.mocked(commands.repositoryWorktrees);
 const repositorySubmodules = vi.mocked(commands.repositorySubmodules);
 const searchRepository = vi.mocked(commands.searchRepository);
+const applyPatch = vi.mocked(commands.applyPatch);
 
 const repository = makeRepository('repo-1', 'demo');
 
@@ -387,5 +400,37 @@ describe('RepositoryWorkspace keyboard flows', () => {
     expect(within(details).getByRole('button', { name: 'Apply' })).toBeInTheDocument();
     expect(within(details).getByRole('button', { name: 'Pop' })).toBeInTheDocument();
     expect(within(details).getByRole('button', { name: 'Drop' })).toBeInTheDocument();
+  });
+
+  it('surfaces a dismissible error banner when applying a patch from the command palette fails', async () => {
+    const user = userEvent.setup();
+    dialogMocks.open.mockResolvedValueOnce('/tmp/bad.patch');
+    applyPatch.mockResolvedValueOnce({
+      status: 'error',
+      error: {
+        code: 'invalid_operation',
+        message:
+          'invalid operation: error: patch failed: alpha.txt:1\nerror: alpha.txt: patch does not apply',
+        details: null,
+      },
+    });
+    renderWithQueryClient(<RepositoryWorkspace repository={repository} />);
+
+    await screen.findByRole('complementary', { name: 'Details' });
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    const input = within(palette).getByRole('combobox', {
+      name: 'Search commands, references and commits',
+    });
+    await user.type(input, 'Apply .patch');
+    await user.click(await within(palette).findByRole('option', { name: /Apply \.patch file/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Unable to apply patch.')).toBeInTheDocument();
+    expect(within(alert).getByText('error: patch failed: alpha.txt:1')).toBeInTheDocument();
+    expect(within(alert).queryByText(/invalid operation:/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

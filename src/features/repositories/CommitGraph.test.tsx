@@ -311,6 +311,7 @@ describe('CommitGraph', () => {
 
   it('opens commit on the detected hosting provider from the graph context menu', async () => {
     const user = userEvent.setup();
+    const onExportCommitPatch = vi.fn();
     openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
 
     renderWithQueryClient(
@@ -318,6 +319,7 @@ describe('CommitGraph', () => {
         repoId="repo-1"
         selection={{ kind: 'commit', oid: mergeCommit.oid }}
         onSelectCommit={vi.fn()}
+        onExportCommitPatch={onExportCommitPatch}
         webRemote={{
           provider: 'gitlab',
           providerLabel: 'GitLab',
@@ -334,6 +336,10 @@ describe('CommitGraph', () => {
     expect(openExternalUrl).toHaveBeenCalledWith(
       `https://gitlab.com/org/repo/-/commit/${mergeCommit.oid}`,
     );
+
+    fireEvent.contextMenu(row);
+    await user.click(await screen.findByRole('menuitem', { name: 'Export commit as .patch…' }));
+    expect(onExportCommitPatch).toHaveBeenCalledWith(mergeCommit);
   });
 
   it('supports Ctrl/Shift multi-selection, Compare 2 commits, and Quick Squash actions', async () => {
