@@ -5,6 +5,58 @@ All notable changes to Rametto are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2027-01-01
+
+### Added
+
+- **Branch & Tag UX**: Added _New branch from `<ref>`…_ on local branches,
+  remote branches, and tags with optional immediate checkout and upstream
+  tracking, _Copy branch/tag name_, optional remote deletion for branches and
+  tags, always-visible `Tags` section with `+ Tag`, single/all-tag push to one
+  or all remotes, smart semver/date sorting, and annotated tag metadata
+  tooltips.
+- **Zero-Auth Web Links**: Added remote URL parsing and HTTPS web-link actions
+  (_Open on `<Provider>`_, _Copy link_, _Create Pull/Merge Request in browser_)
+  across GitHub, GitLab (including subgroups and self-managed), Bitbucket, and
+  Gitea/Forgejo/Codeberg from the header, sidebar, commit graph, commit detail,
+  working tree, and Command Palette.
+- **Commit Graph multi-selection, `Compare A..B` & Quick Squash**: Added
+  `Ctrl+Click` / `Shift+Click` commit multi-selection, a _Compare revisions_
+  dialog with swap direction and Flat/Tree diff inspection, and Fork-style
+  _Squash into parent…_, _Fixup into parent_, and multi-commit quick squash
+  built on the interactive rebase engine with one-click Undo.
+- **Working Tree, File & Patch Ergonomics**: Added quick ignore rules
+  (`.gitignore` / `.git/info/exclude`) for untracked files and folders,
+  per-file restore from commit detail, `.patch` export/apply from working tree,
+  commits, and Command Palette, automatic `commit.template` prefill, and a
+  _Recent commit messages_ dropdown in the Commit Composer.
+- **Advanced Commit Filters & Pickaxe (`-S`)**: Added a compact graph filters
+  popover (`Author`, `File or folder path`, `Text in diff (-S)`) with active
+  removable chips, match count, pagination, and cooperative cancellation with
+  retry.
+- **Signed In-App Updates**: Integrated `tauri-plugin-updater` (Rustls +
+  minisign verification) with `AppHandle::request_restart()`, opt-in startup
+  checks, _Check for updates…_ in the `Rametto` menu and Command Palette, a
+  dismissible update banner, download progress/restart flow on AppImage, direct
+  GitHub Release links on `.deb`/`.rpm`, and signed `latest.json` +
+  `.AppImage.sig` publishing in the release workflow.
+
+### Changed
+
+- **Collapsible sidebar & unified `Remotes` tree**: Made refs sidebar sections
+  collapsible/expandable and unified remote refs under the `Remotes` tree.
+- **Resizable Working Tree changes & Tree view**: Added a resizable changes
+  pane split handle, hierarchical Tree view, folder-level actions, clean
+  file/folder rows without hover overlay buttons, and double-click to
+  stage/unstage files.
+- **Remote credential masking**: Masked embedded credentials in remote URLs
+  displayed in the sidebar.
+
+### Refactored
+
+- Optimized graph quick-squash ancestry indexing, deduplicated shared helpers,
+  and extracted dialog components for maintainability.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added
