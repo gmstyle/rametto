@@ -22,6 +22,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify release tag and version metadata
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          with open("package.json", encoding="utf-8") as f:
+              pkg_version = json.load(f)["version"]
+          with open("src-tauri/tauri.conf.json", encoding="utf-8") as f:
+              tauri_version = json.load(f)["version"]
+          with open("Cargo.toml", encoding="utf-8") as f:
+              cargo_toml = f.read()
+
+          cargo_version = None
+          in_ws_pkg = False
+          for line in cargo_toml.splitlines():
+              stripped = line.strip()
+              if stripped.startswith("["):
+                  in_ws_pkg = stripped == "[workspace.package]"
+              elif in_ws_pkg:
+                  match = re.match(r'^version\s*=\s*"([^"]+)"', stripped)
+                  if match:
+                      cargo_version = match.group(1)
+                      break
+
+          if not cargo_version:
+              sys.exit("Could not find [workspace.package] version in Cargo.toml")
+
+          if len({pkg_version, tauri_version, cargo_version}) != 1:
+              sys.exit(
+                  f"Version mismatch: package.json={pkg_version}, "
+                  f"tauri.conf.json={tauri_version}, Cargo.toml={cargo_version}"
+              )
+
+          if os.environ.get("GITHUB_EVENT_NAME") == "push":
+              ref_name = os.environ.get("GITHUB_REF_NAME", "")
+              expected_tag = f"v{pkg_version}"
+              if ref_name != expected_tag:
+                  sys.exit(
+                      f"Tag mismatch: pushed tag is '{ref_name}', "
+                      f"but project version is '{pkg_version}' (expected '{expected_tag}')"
+                  )
+
+          print(f"Verified version consistency: {pkg_version}")
+          PY
+
       - name: Install Linux build and smoke-test dependencies
         run: |
           sudo apt-get update
