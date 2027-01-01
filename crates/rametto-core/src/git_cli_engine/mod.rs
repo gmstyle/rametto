@@ -689,6 +689,22 @@ pub(super) fn trim_trailing_nul(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
+/// Terminates a spawned Git child and any helper subprocesses (e.g. `git-remote-http`).
+pub(super) fn kill_child_process_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pgid = format!("-{}", child.id());
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &pgid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

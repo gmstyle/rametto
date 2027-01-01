@@ -115,6 +115,56 @@ impl LogQuery {
     }
 }
 
+/// Validated parameters for filtering commit history via Git CLI (`--author`, `-S`, path, text).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CommitFilterQuery {
+    /// Optional case-insensitive substring matched against commit OID prefix, summary, message, author name, or email.
+    pub text: Option<String>,
+    /// Optional literal case-insensitive author filter (`--author`).
+    pub author: Option<String>,
+    /// Optional repository-relative file or folder pathspec (`-- <path>`).
+    pub path: Option<String>,
+    /// Optional literal case-insensitive diff pickaxe string (`-S<pickaxe>`).
+    pub pickaxe: Option<String>,
+    /// Which references seed the walk.
+    pub scope: LogScope,
+    /// Number of matching commits to skip.
+    pub offset: u32,
+    /// Requested page size, clamped to [`MAX_LOG_LIMIT`].
+    pub limit: u32,
+}
+
+impl CommitFilterQuery {
+    /// Returns `true` when all filter criteria are absent or whitespace-only.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        let non_empty = |value: &Option<String>| {
+            value
+                .as_deref()
+                .is_some_and(|trimmed| !trimmed.trim().is_empty())
+        };
+        !non_empty(&self.text)
+            && !non_empty(&self.author)
+            && !non_empty(&self.path)
+            && !non_empty(&self.pickaxe)
+    }
+
+    /// Returns the effective page size clamped to the allowed range.
+    #[must_use]
+    pub fn effective_limit(&self) -> u32 {
+        self.limit.clamp(1, MAX_LOG_LIMIT)
+    }
+}
+
+/// One page of filtered commits returned by `filter_commits`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilteredCommitsPage {
+    /// Matching commit summaries in commit-time order.
+    pub commits: Vec<CommitSummary>,
+    /// Offset for the next page, or `None` when no more matches remain.
+    pub next_offset: Option<u32>,
+}
+
 /// Lane assignment and geometry returned for one commit row.
 pub(crate) struct LaneAssignment {
     pub lane: u32,

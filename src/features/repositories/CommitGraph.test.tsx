@@ -17,6 +17,8 @@ vi.mock('@/lib/bindings', () => ({
     repositoryState: vi.fn(),
     repositoryStatus: vi.fn(),
     openExternalUrl: vi.fn(),
+    filterCommits: vi.fn(),
+    cancelCommitFilter: vi.fn(),
   },
 }));
 
@@ -25,6 +27,8 @@ const repositoryRefs = vi.mocked(commands.repositoryRefs);
 const repositoryState = vi.mocked(commands.repositoryState);
 const repositoryStatus = vi.mocked(commands.repositoryStatus);
 const openExternalUrl = vi.mocked(commands.openExternalUrl);
+const filterCommits = vi.mocked(commands.filterCommits);
+const cancelCommitFilter = vi.mocked(commands.cancelCommitFilter);
 
 const mergeCommit = makeCommit('oid-merge-1234567', {
   shortOid: 'oid-mer',
@@ -443,5 +447,167 @@ describe('CommitGraph', () => {
     // Clear selection restores single selection.
     await user.click(within(graph).getByRole('button', { name: 'Clear' }));
     expect(within(graph).queryByText('2 commits selected')).not.toBeInTheDocument();
+  });
+
+  it('applies advanced filters via popover, displays removable chips, paginates, and clears', async () => {
+    const user = userEvent.setup();
+    const match1 = makeCommit('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {
+      shortOid: 'aaaaaaa',
+      summary: 'Matched pickaxe one',
+      authorName: 'Alice',
+    });
+    const match2 = makeCommit('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', {
+      shortOid: 'bbbbbbb',
+      summary: 'Matched pickaxe two',
+      authorName: 'Alice',
+    });
+    filterCommits
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { commits: [match1], nextOffset: 1 },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { commits: [match2], nextOffset: null },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { commits: [match1], nextOffset: null },
+      });
+
+    renderWithQueryClient(<GraphHarness />);
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    await within(graph).findByText('Merge feature');
+
+    await user.click(within(graph).getByRole('button', { name: 'Filters' }));
+    await user.type(screen.getByLabelText('Author'), 'Alice');
+    await user.type(screen.getByLabelText('File or folder path'), 'src/app.rs');
+    await user.type(screen.getByLabelText('Text in diff (-S)'), 'needle');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    await waitFor(() =>
+      expect(filterCommits).toHaveBeenCalledWith('repo-1', {
+        text: null,
+        author: 'Alice',
+        path: 'src/app.rs',
+        pickaxe: 'needle',
+        scope: 'all',
+        offset: 0,
+        limit: 50,
+      }),
+    );
+
+    expect(await within(graph).findByText('Matched pickaxe one')).toBeInTheDocument();
+    expect(within(graph).getByText('1+ matches')).toBeInTheDocument();
+    expect(within(graph).getByRole('button', { name: 'Remove Author filter' })).toBeInTheDocument();
+    expect(within(graph).getByRole('button', { name: 'Remove Path filter' })).toBeInTheDocument();
+    expect(
+      within(graph).getByRole('button', { name: 'Remove Diff (-S) filter' }),
+    ).toBeInTheDocument();
+
+    await user.click(within(graph).getByRole('button', { name: 'Load more commits' }));
+    await waitFor(() =>
+      expect(filterCommits).toHaveBeenLastCalledWith('repo-1', {
+        text: null,
+        author: 'Alice',
+        path: 'src/app.rs',
+        pickaxe: 'needle',
+        scope: 'all',
+        offset: 1,
+        limit: 50,
+      }),
+    );
+    expect(await within(graph).findByText('Matched pickaxe two')).toBeInTheDocument();
+    expect(within(graph).getByText('2 matches')).toBeInTheDocument();
+
+    // Remove one chip and verify remaining filters re-query.
+    await user.click(within(graph).getByRole('button', { name: 'Remove Path filter' }));
+    await waitFor(() =>
+      expect(filterCommits).toHaveBeenLastCalledWith('repo-1', {
+        text: null,
+        author: 'Alice',
+        path: null,
+        pickaxe: 'needle',
+        scope: 'all',
+        offset: 0,
+        limit: 50,
+      }),
+    );
+
+    // Clear filters restores the full commit graph.
+    await user.click(within(graph).getByRole('button', { name: 'Clear filters' }));
+    expect(await within(graph).findByText('Merge feature')).toBeInTheDocument();
+    expect(within(graph).queryByText('Clear filters')).not.toBeInTheDocument();
+  });
+
+  it('cancels an active filtered commit scan cleanly and supports retry', async () => {
+    const user = userEvent.setup();
+    let resolvePending:
+      ((value: Awaited<ReturnType<typeof commands.filterCommits>>) => void) | undefined;
+    const retriedMatch = makeCommit('cccccccccccccccccccccccccccccccccccccccc', {
+      shortOid: 'ccccccc',
+      summary: 'Retried filter match',
+      authorName: 'Alice',
+    });
+    cancelCommitFilter.mockImplementation(() => {
+      resolvePending?.({
+        status: 'error',
+        error: { code: 'cancelled', message: 'cancelled', details: null },
+      });
+      return Promise.resolve({ status: 'ok', data: null });
+    });
+    filterCommits
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { commits: [retriedMatch], nextOffset: null },
+      });
+
+    renderWithQueryClient(<GraphHarness />);
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    await within(graph).findByText('Merge feature');
+
+    await user.click(within(graph).getByRole('button', { name: 'Filters' }));
+    await user.type(screen.getByLabelText('Text in diff (-S)'), 'slow-needle');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    const cancelButton = await within(graph).findByRole('button', { name: 'Cancel' });
+    await user.click(cancelButton);
+    expect(cancelCommitFilter).toHaveBeenCalledWith('repo-1');
+
+    expect(await within(graph).findByText('Filter scan cancelled.')).toBeInTheDocument();
+    expect(within(graph).queryByText('Filtering…')).not.toBeInTheDocument();
+
+    await user.click(within(graph).getByRole('button', { name: 'Try again' }));
+    expect(await within(graph).findByText('Retried filter match')).toBeInTheDocument();
+  });
+
+  it('shows a contextual error message for invalid filter paths', async () => {
+    const user = userEvent.setup();
+    filterCommits.mockResolvedValueOnce({
+      status: 'error',
+      error: {
+        code: 'invalid_path',
+        message: 'filter path must stay within the repository worktree',
+        details: null,
+      },
+    });
+
+    renderWithQueryClient(<GraphHarness />);
+    const graph = await screen.findByRole('region', { name: 'Commits' });
+    await within(graph).findByText('Merge feature');
+
+    await user.click(within(graph).getByRole('button', { name: 'Filters' }));
+    await user.type(screen.getByLabelText('File or folder path'), '../escape');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    const alert = await within(graph).findByRole('alert');
+    expect(alert).toHaveTextContent('The filter path must be relative to the repository root.');
+    expect(alert).not.toHaveTextContent('The repository path is not valid.');
   });
 });

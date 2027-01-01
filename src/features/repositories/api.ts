@@ -9,6 +9,7 @@ import {
   type CherryPickRequestDto_Deserialize,
   type CloneRepositoryDto_Deserialize,
   type CommitDiffDto_Serialize,
+  type CommitFilterRequestDto,
   type CommitLogPageDto_Serialize,
   type CommitRequestDto_Deserialize,
   type CommitSignatureDto_Serialize,
@@ -25,6 +26,7 @@ import {
   type FileBlameDto_Serialize,
   type FileDiffDto_Serialize,
   type FileHistoryPageDto_Serialize,
+  type FilteredCommitsPageDto,
   type HistoryOperationResultDto_Serialize,
   type InitRepositoryDto_Deserialize,
   type InteractiveRebasePlanDto,
@@ -351,6 +353,19 @@ export function searchRepository(
   limit: number,
 ): Promise<SearchPageDto_Serialize> {
   return unwrapCommand(commands.searchRepository(repoId, query, offset, limit));
+}
+
+/** Filters commit history by text, author, pathspec, and pickaxe (`-S`). */
+export function filterCommits(
+  repoId: string,
+  request: CommitFilterRequestDto,
+): Promise<FilteredCommitsPageDto> {
+  return unwrapCommand(commands.filterCommits(repoId, request));
+}
+
+/** Cancels any active commit-filter scan for an open repository. */
+export async function cancelCommitFilter(repoId: string): Promise<void> {
+  await unwrapCommand(commands.cancelCommitFilter(repoId));
 }
 
 /** Fetches configured remotes for a repository. */

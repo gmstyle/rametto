@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Columns2, Rows2, Search } from 'lucide-react';
+import { Columns2, Rows2, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RowContextMenu, type MenuEntry } from '@/components/ui/menu';
+import { Popover } from '@/components/ui/popover';
 import type {
   CommitSummaryDto,
   GraphGeometryDto,
@@ -16,11 +17,20 @@ import type {
   RemoteWebInfoDto,
   RepositoryRefDto_Serialize,
 } from '@/lib/bindings';
-import { commandErrorMessageKey } from '@/lib/errors';
+import {
+  BackendCommandError,
+  commandErrorMessageKey,
+  contextualCommandErrorKey,
+} from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-import { openExternalUrl } from './api';
-import { useRepositoryLog, useRepositoryRefs, useRepositoryState } from './queries';
+import { cancelCommitFilter, openExternalUrl } from './api';
+import {
+  useFilteredCommits,
+  useRepositoryLog,
+  useRepositoryRefs,
+  useRepositoryState,
+} from './queries';
 import {
   analyzeQuickSquashWithIndex,
   buildFirstParentIndex,
@@ -240,6 +250,12 @@ export default function CommitGraph({
   const { t, i18n } = useTranslation();
   const { preferences } = usePreferencesContext();
   const [filter, setFilter] = useState('');
+  const [debouncedText, setDebouncedText] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState({ author: '', path: '', pickaxe: '' });
+  const [draftAuthor, setDraftAuthor] = useState('');
+  const [draftPath, setDraftPath] = useState('');
+  const [draftPickaxe, setDraftPickaxe] = useState('');
+  const [filtersPopoverOpen, setFiltersPopoverOpen] = useState(false);
   const [logScope, setLogScope] = useState<LogScopeDto>('all');
   const [handledScrollSeq, setHandledScrollSeq] = useState(0);
   const [multiSelection, setMultiSelection] = useState<{
@@ -249,29 +265,81 @@ export default function CommitGraph({
   const lastScrolledSeqRef = useRef(0);
   const autoFetchCountRef = useRef<{ seq: number; pages: number }>({ seq: 0, pages: 0 });
   const rowHeight = preferences.density === 'compact' ? 30 : 36;
+
+  useEffect(() => {
+    const trimmed = filter.trim();
+    if (!trimmed) {
+      setDebouncedText('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedText(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [filter]);
+
+  const activeAdvancedCount =
+    (appliedFilters.author ? 1 : 0) +
+    (appliedFilters.path ? 1 : 0) +
+    (appliedFilters.pickaxe ? 1 : 0);
+  const hasAdvancedFilters = activeAdvancedCount > 0;
+  const isFilterActive = Boolean(debouncedText || hasAdvancedFilters);
+
   const logQuery = useRepositoryLog(repoId, true, logScope);
+  const filteredQuery = useFilteredCommits(
+    repoId,
+    {
+      scope: logScope,
+      text: debouncedText,
+      author: appliedFilters.author,
+      path: appliedFilters.path,
+      pickaxe: appliedFilters.pickaxe,
+    },
+    isFilterActive,
+  );
   const refsQuery = useRepositoryRefs(repoId);
   const stateQuery = useRepositoryState(repoId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const logErrorKey = commandErrorMessageKey(logQuery.error);
+  const filteredCancelled =
+    filteredQuery.error instanceof BackendCommandError && filteredQuery.error.code === 'cancelled';
+  const filteredErrorKey =
+    filteredQuery.error instanceof BackendCommandError &&
+    filteredQuery.error.code === 'invalid_path'
+      ? 'commits.filterInvalidPath'
+      : contextualCommandErrorKey(filteredQuery.error, 'commits.filterError');
   const allCommits = useMemo(
     () => logQuery.data?.pages.flatMap((page) => page.commits) ?? [],
     [logQuery.data],
   );
-  const commits = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    if (!needle) {
+  const commits: LogRowDto[] = useMemo(() => {
+    if (!isFilterActive) {
       return allCommits;
     }
-    return allCommits.filter(
-      (row) =>
-        row.commit.summary.toLowerCase().includes(needle) ||
-        row.commit.authorName.toLowerCase().includes(needle) ||
-        row.commit.shortOid.toLowerCase().includes(needle) ||
-        row.commit.oid.toLowerCase().includes(needle),
-    );
-  }, [allCommits, filter]);
+    const raw = filteredQuery.data?.pages.flatMap((page) => page.commits) ?? [];
+    return raw.map((commit) => ({
+      commit,
+      lane: 0,
+      graph: {
+        lane: 0,
+        laneCount: 1,
+        lanesBefore: [],
+        lanesAfter: [],
+        parentLanes: [],
+      },
+    }));
+  }, [allCommits, filteredQuery.data, isFilterActive]);
+  const activeQuery = isFilterActive ? filteredQuery : logQuery;
+  const clearAllFilters = () => {
+    setFilter('');
+    setDebouncedText('');
+    setAppliedFilters({ author: '', path: '', pickaxe: '' });
+    setDraftAuthor('');
+    setDraftPath('');
+    setDraftPickaxe('');
+  };
   const graphWidth = useMemo(() => {
+    if (isFilterActive) {
+      return GRAPH_PADDING * 2 + GRAPH_LANE_WIDTH;
+    }
     let maxLanes = 1;
     for (const row of allCommits) {
       let localMax = Math.max(row.graph.laneCount, row.graph.lane + 1);
@@ -285,7 +353,7 @@ export default function CommitGraph({
       }
     }
     return GRAPH_PADDING * 2 + maxLanes * GRAPH_LANE_WIDTH;
-  }, [allCommits]);
+  }, [allCommits, isFilterActive]);
   const refsByCommit = useMemo(() => {
     const map = new Map<string, RepositoryRefDto_Serialize[]>();
     for (const ref of refsQuery.data ?? []) {
@@ -307,17 +375,18 @@ export default function CommitGraph({
     if (!activeCommitOid) {
       return [] as string[];
     }
-    const available = new Set(allCommits.map((row) => row.commit.oid));
+    const available = new Set(commits.map((row) => row.commit.oid));
     const filtered = multiSelection.oids.filter((oid) => available.has(oid));
     if (filtered.length === 0 || !filtered.includes(activeCommitOid)) {
       return [activeCommitOid];
     }
     return filtered;
-  }, [activeCommitOid, allCommits, multiSelection.oids]);
+  }, [activeCommitOid, commits, multiSelection.oids]);
   const selectedOidSet = useMemo(() => new Set(effectiveSelectedOids), [effectiveSelectedOids]);
   const firstParentIndex = useMemo(
-    () => buildFirstParentIndex(allCommits, headOid),
-    [allCommits, headOid],
+    () =>
+      isFilterActive ? buildFirstParentIndex([], null) : buildFirstParentIndex(allCommits, headOid),
+    [allCommits, headOid, isFilterActive],
   );
   const quickSquash = useMemo(
     () => analyzeQuickSquashWithIndex(firstParentIndex, effectiveSelectedOids),
@@ -327,18 +396,19 @@ export default function CommitGraph({
     if (effectiveSelectedOids.length < 2) {
       return [] as CommitSummaryDto[];
     }
-    const indexByOid = new Map(allCommits.map((row, idx) => [row.commit.oid, idx]));
+    const indexByOid = new Map(commits.map((row, idx) => [row.commit.oid, idx]));
+    const byOid = new Map(commits.map((row) => [row.commit.oid, row.commit]));
     return effectiveSelectedOids
       .map((oid) => ({
         index: indexByOid.get(oid) ?? Number.MAX_SAFE_INTEGER,
-        commit: firstParentIndex.byOid.get(oid),
+        commit: byOid.get(oid),
       }))
       .filter(
         (entry): entry is { index: number; commit: CommitSummaryDto } => entry.commit !== undefined,
       )
       .sort((a, b) => b.index - a.index)
       .map((entry) => entry.commit);
-  }, [allCommits, effectiveSelectedOids, firstParentIndex]);
+  }, [commits, effectiveSelectedOids]);
 
   const clearMultiSelection = () => {
     if (activeCommitOid) {
@@ -432,8 +502,8 @@ export default function CommitGraph({
   if (scrollRequest && scrollRequest.seq !== handledScrollSeq) {
     setHandledScrollSeq(scrollRequest.seq);
     const inFiltered = commits.some((row) => row.commit.oid === scrollRequest.oid);
-    if (filter.trim().length > 0 && !inFiltered) {
-      setFilter('');
+    if ((isFilterActive || filter.trim().length > 0) && !inFiltered) {
+      clearAllFilters();
     }
     const inAll = allCommits.some((row) => row.commit.oid === scrollRequest.oid);
     if (logScope !== 'all' && !inAll) {
@@ -525,10 +595,115 @@ export default function CommitGraph({
               aria-label={t('workspace.filterPlaceholder')}
               placeholder={t('workspace.filterPlaceholder')}
               value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              className={cn('h-6 pl-7 text-xs', layout === 'right' ? 'w-36' : 'w-44')}
+              onChange={(event) => {
+                const next = event.target.value;
+                setFilter(next);
+                if (!next.trim()) {
+                  setDebouncedText('');
+                }
+              }}
+              className={cn('h-6 pl-7 text-xs', layout === 'right' ? 'w-32' : 'w-40')}
             />
           </div>
+          <Popover
+            open={filtersPopoverOpen}
+            onOpenChange={(open) => {
+              setFiltersPopoverOpen(open);
+              if (open) {
+                setDraftAuthor(appliedFilters.author);
+                setDraftPath(appliedFilters.path);
+                setDraftPickaxe(appliedFilters.pickaxe);
+              }
+            }}
+            align="end"
+            className="w-72"
+            trigger={
+              <Button
+                type="button"
+                variant={activeAdvancedCount > 0 ? 'outline' : 'ghost'}
+                size="sm"
+                aria-label={t('commits.filtersButton')}
+                title={t('commits.filtersTitle')}
+                className={cn(
+                  'h-6 gap-1 px-1.5 text-[0.6875rem]',
+                  activeAdvancedCount > 0 && 'border-primary/40 text-primary',
+                )}
+              >
+                <SlidersHorizontal aria-hidden className="size-3" />
+                <span className="hidden sm:inline">{t('commits.filtersButton')}</span>
+                {activeAdvancedCount > 0 ? (
+                  <span className="rounded-full bg-primary/15 px-1 font-mono text-[10px] leading-4 text-primary">
+                    {activeAdvancedCount}
+                  </span>
+                ) : null}
+              </Button>
+            }
+          >
+            <form
+              className="flex flex-col gap-2.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setAppliedFilters({
+                  author: draftAuthor.trim(),
+                  path: draftPath.trim(),
+                  pickaxe: draftPickaxe.trim(),
+                });
+                setFiltersPopoverOpen(false);
+              }}
+            >
+              <p className="text-xs font-semibold text-foreground">{t('commits.filtersTitle')}</p>
+              <label className="flex flex-col gap-1 text-[0.6875rem] text-muted-foreground">
+                <span>{t('commits.filterAuthorLabel')}</span>
+                <Input
+                  type="text"
+                  value={draftAuthor}
+                  onChange={(event) => setDraftAuthor(event.target.value)}
+                  placeholder={t('commits.filterAuthorPlaceholder')}
+                  className="h-7 text-xs"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[0.6875rem] text-muted-foreground">
+                <span>{t('commits.filterPathLabel')}</span>
+                <Input
+                  type="text"
+                  value={draftPath}
+                  onChange={(event) => setDraftPath(event.target.value)}
+                  placeholder={t('commits.filterPathPlaceholder')}
+                  className="h-7 font-mono text-xs"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[0.6875rem] text-muted-foreground">
+                <span>{t('commits.filterPickaxeLabel')}</span>
+                <Input
+                  type="text"
+                  value={draftPickaxe}
+                  onChange={(event) => setDraftPickaxe(event.target.value)}
+                  placeholder={t('commits.filterPickaxePlaceholder')}
+                  className="h-7 font-mono text-xs"
+                />
+              </label>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    setDraftAuthor('');
+                    setDraftPath('');
+                    setDraftPickaxe('');
+                    setAppliedFilters({ author: '', path: '', pickaxe: '' });
+                    setFiltersPopoverOpen(false);
+                  }}
+                >
+                  {t('commits.filterReset')}
+                </Button>
+                <Button type="submit" size="sm" className="h-7 px-2.5 text-xs">
+                  {t('commits.filterApply')}
+                </Button>
+              </div>
+            </form>
+          </Popover>
           {onLayoutChange ? (
             <div
               className="inline-flex h-6 items-center overflow-hidden rounded-md border border-border bg-surface"
@@ -568,6 +743,118 @@ export default function CommitGraph({
           ) : null}
         </div>
       </div>
+
+      {isFilterActive ? (
+        <div
+          role="region"
+          aria-label={t('commits.filtersTitle')}
+          className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border bg-surface-muted/60 px-3 py-1 text-xs"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {(
+              [
+                debouncedText
+                  ? {
+                      key: 'text',
+                      label: t('commits.filterChipText'),
+                      value: debouncedText,
+                      onRemove: () => {
+                        setFilter('');
+                        setDebouncedText('');
+                      },
+                    }
+                  : null,
+                appliedFilters.author
+                  ? {
+                      key: 'author',
+                      label: t('commits.filterChipAuthor'),
+                      value: appliedFilters.author,
+                      onRemove: () => {
+                        setDraftAuthor('');
+                        setAppliedFilters((current) => ({ ...current, author: '' }));
+                      },
+                    }
+                  : null,
+                appliedFilters.path
+                  ? {
+                      key: 'path',
+                      label: t('commits.filterChipPath'),
+                      value: appliedFilters.path,
+                      onRemove: () => {
+                        setDraftPath('');
+                        setAppliedFilters((current) => ({ ...current, path: '' }));
+                      },
+                    }
+                  : null,
+                appliedFilters.pickaxe
+                  ? {
+                      key: 'pickaxe',
+                      label: t('commits.filterChipPickaxe'),
+                      value: appliedFilters.pickaxe,
+                      onRemove: () => {
+                        setDraftPickaxe('');
+                        setAppliedFilters((current) => ({ ...current, pickaxe: '' }));
+                      },
+                    }
+                  : null,
+              ] as const
+            )
+              .filter((chip) => chip !== null)
+              .map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex max-w-52 items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-0.5 text-[11px] text-foreground"
+                >
+                  <span className="shrink-0 text-muted-foreground">{chip.label}:</span>
+                  <span className="truncate font-mono">{chip.value}</span>
+                  <button
+                    type="button"
+                    aria-label={t('commits.removeFilterChip', { label: chip.label })}
+                    onClick={chip.onRemove}
+                    className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <X aria-hidden className="size-2.5" />
+                  </button>
+                </span>
+              ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {filteredQuery.isFetching ? (
+              <>
+                <span role="status" className="text-[11px] text-muted-foreground">
+                  {t('commits.filtering')}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-5 px-2 text-[11px]"
+                  onClick={() => {
+                    void cancelCommitFilter(repoId).catch(() => undefined);
+                  }}
+                >
+                  {t('commits.cancelFilter')}
+                </Button>
+              </>
+            ) : filteredQuery.isSuccess ? (
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {filteredQuery.hasNextPage
+                  ? t('commits.filterResultCountMore', { count: commits.length })
+                  : t('commits.filterResultCount', { count: commits.length })}
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-5 px-2 text-[11px]"
+              onClick={clearAllFilters}
+            >
+              {t('commits.clearFilters')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {effectiveSelectedOids.length >= 2 ? (
         <div
@@ -646,23 +933,56 @@ export default function CommitGraph({
         </div>
       ) : null}
 
-      {logQuery.isPending ? (
-        <p role="status" className="p-4 text-sm text-muted-foreground">
-          {t('commits.loading')}
-        </p>
-      ) : null}
+      {isFilterActive ? (
+        <>
+          {filteredQuery.isPending && filteredQuery.isFetching ? (
+            <p role="status" className="p-4 text-sm text-muted-foreground">
+              {t('commits.filtering')}
+            </p>
+          ) : null}
+          {filteredCancelled ? (
+            <div className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
+              <p role="status">{t('commits.filterCancelled')}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => void filteredQuery.refetch()}
+              >
+                {t('errorBoundary.retry')}
+              </Button>
+            </div>
+          ) : filteredQuery.isError ? (
+            <p role="alert" className="p-4 text-sm text-danger">
+              {t(filteredErrorKey)}
+            </p>
+          ) : null}
+          {filteredQuery.isSuccess && commits.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground">{t('commits.filterEmpty')}</p>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {logQuery.isPending ? (
+            <p role="status" className="p-4 text-sm text-muted-foreground">
+              {t('commits.loading')}
+            </p>
+          ) : null}
 
-      {logQuery.isError ? (
-        <p role="alert" className="p-4 text-sm text-danger">
-          {t(logErrorKey ?? 'commits.error')}
-        </p>
-      ) : null}
+          {logQuery.isError ? (
+            <p role="alert" className="p-4 text-sm text-danger">
+              {t(logErrorKey ?? 'commits.error')}
+            </p>
+          ) : null}
 
-      {logQuery.isSuccess && allCommits.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">{t('commits.empty')}</p>
-      ) : null}
+          {logQuery.isSuccess && allCommits.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground">{t('commits.empty')}</p>
+          ) : null}
+        </>
+      )}
 
-      {allCommits.length > 0 ? (
+      {commits.length > 0 ? (
         <div
           ref={scrollRef}
           className="r-scroll min-h-0 flex-1 overflow-auto"
@@ -977,17 +1297,17 @@ export default function CommitGraph({
         </div>
       ) : null}
 
-      {logQuery.hasNextPage ? (
+      {activeQuery.hasNextPage ? (
         <div className="shrink-0 border-t border-border bg-background px-3 py-1.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-6 px-2 text-xs"
-            disabled={logQuery.isFetchingNextPage}
-            onClick={() => void logQuery.fetchNextPage()}
+            disabled={activeQuery.isFetchingNextPage}
+            onClick={() => void activeQuery.fetchNextPage()}
           >
-            {logQuery.isFetchingNextPage ? t('commits.loadingMore') : t('commits.loadMore')}
+            {activeQuery.isFetchingNextPage ? t('commits.loadingMore') : t('commits.loadMore')}
           </Button>
         </div>
       ) : null}

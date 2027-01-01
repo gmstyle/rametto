@@ -846,22 +846,6 @@ impl GitCliEngine {
     }
 }
 
-/// Terminates a spawned Git child and any helper subprocesses (e.g. `git-remote-http`).
-fn kill_child_process_group(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
-        let pgid = format!("-{}", child.id());
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &pgid])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 fn count_ref_updates(stderr: &str) -> u32 {
     stderr
         .lines()

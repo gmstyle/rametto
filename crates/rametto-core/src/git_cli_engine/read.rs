@@ -416,6 +416,282 @@ impl GitCliEngine {
         Ok((results, has_more))
     }
 
+    /// Filters commit history using literal case-insensitive author, pickaxe (`-S`),
+    /// pathspec, and text matching with cooperative cancellation and process-group kill.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Cancelled`] when cancelled, [`EngineError::InvalidOperation`]
+    /// for oversized or control-character filters, [`EngineError::InvalidPath`] for unsafe
+    /// pathspecs, or a Git error.
+    pub fn filter_commits(
+        &self,
+        repository: &Path,
+        query: &crate::CommitFilterQuery,
+        cancel: &AtomicBool,
+    ) -> Result<crate::FilteredCommitsPage, EngineError> {
+        self.ensure_repository(repository)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(EngineError::Cancelled);
+        }
+
+        let validate_field =
+            |value: &Option<String>, label: &str| -> Result<Option<String>, EngineError> {
+                let Some(raw) = value.as_deref() else {
+                    return Ok(None);
+                };
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Ok(None);
+                }
+                if trimmed.len() > 1024 || trimmed.chars().any(char::is_control) {
+                    return Err(EngineError::InvalidOperation(format!(
+                        "{label} filter must be at most 1024 bytes without control characters"
+                    )));
+                }
+                Ok(Some(trimmed.to_owned()))
+            };
+
+        let text = validate_field(&query.text, "text")?;
+        let author = validate_field(&query.author, "author")?;
+        let path = validate_field(&query.path, "path")?;
+        let pickaxe = validate_field(&query.pickaxe, "pickaxe")?;
+
+        if let Some(raw_path) = path.as_deref() {
+            if raw_path.starts_with('/') || raw_path.starts_with('\\') {
+                return Err(EngineError::InvalidPath(
+                    "filter path must be repository-relative".to_owned(),
+                ));
+            }
+            let path_buf = Path::new(raw_path);
+            if path_buf.is_absolute()
+                || path_buf
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return Err(EngineError::InvalidPath(
+                    "filter path must stay within the repository worktree".to_owned(),
+                ));
+            }
+        }
+
+        if text.is_none() && author.is_none() && path.is_none() && pickaxe.is_none() {
+            return Ok(crate::FilteredCommitsPage {
+                commits: Vec::new(),
+                next_offset: None,
+            });
+        }
+
+        let head = self.head_commit_oid(repository)?;
+        if query.scope == crate::LogScope::All {
+            let refs = self.run(
+                repository,
+                &[
+                    "for-each-ref",
+                    "--count=1",
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ],
+            )?;
+            let has_refs = refs.success && !refs.stdout.trim_ascii().is_empty();
+            if head.is_none() && !has_refs {
+                return Ok(crate::FilteredCommitsPage {
+                    commits: Vec::new(),
+                    next_offset: None,
+                });
+            }
+        } else if head.is_none() {
+            return Ok(crate::FilteredCommitsPage {
+                commits: Vec::new(),
+                next_offset: None,
+            });
+        }
+
+        let mut args: Vec<OsString> = vec![
+            "log".into(),
+            "-z".into(),
+            "--date-order".into(),
+            LOG_FORMAT.into(),
+            "--fixed-strings".into(),
+            "--regexp-ignore-case".into(),
+        ];
+        if let Some(author_filter) = author.as_deref() {
+            args.push(format!("--author={author_filter}").into());
+        }
+        if let Some(pickaxe_filter) = pickaxe.as_deref() {
+            args.push(format!("-S{pickaxe_filter}").into());
+        }
+        if query.scope == crate::LogScope::All {
+            args.push("--branches".into());
+            args.push("--remotes".into());
+            args.push("--tags".into());
+            if head.is_some() {
+                args.push("HEAD".into());
+            }
+        } else {
+            args.push("HEAD".into());
+        }
+        if let Some(path_filter) = path.as_deref() {
+            args.push("--".into());
+            args.push(path_filter.into());
+        }
+
+        let mut cmd = self.command(Some(repository));
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            cmd.process_group(0);
+        }
+        let mut child = cmd.spawn().map_err(map_spawn_error)?;
+
+        let (tx, rx) = mpsc::sync_channel::<Result<Vec<u8>, std::io::Error>>(64);
+        let stdout_handle = child.stdout.take().map(|stdout| {
+            thread::spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                let mut buf = Vec::new();
+                loop {
+                    buf.clear();
+                    match reader.read_until(0, &mut buf) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            let len = trim_trailing_nul(&buf).len();
+                            if len == 0 {
+                                continue;
+                            }
+                            let record = buf[..len].to_vec();
+                            if tx.send(Ok(record)).is_err() {
+                                break;
+                            }
+                        }
+                        Err(err) => {
+                            let _ = tx.send(Err(err));
+                            break;
+                        }
+                    }
+                }
+            })
+        });
+
+        const MAX_STDERR_BYTES: usize = 16 * 1024;
+        let stderr_handle = child.stderr.take().map(|mut stderr| {
+            thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match stderr.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => {
+                            if buf.len() < MAX_STDERR_BYTES {
+                                let remaining = MAX_STDERR_BYTES.saturating_sub(buf.len());
+                                buf.extend_from_slice(&chunk[..read.min(remaining)]);
+                            }
+                        }
+                    }
+                }
+                buf
+            })
+        });
+
+        let limit = query.effective_limit() as usize;
+        let offset = query.offset as usize;
+        let needle_lower = text.map(|value| value.to_lowercase());
+        let mut matched = 0usize;
+        let mut commits = Vec::with_capacity(limit);
+        let mut has_more = false;
+        let mut cancelled = false;
+        let mut parse_error: Option<EngineError> = None;
+
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                break;
+            }
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(Ok(raw)) => {
+                    let summary = match parse_log_record(&raw) {
+                        Ok(summary) => summary,
+                        Err(error) => {
+                            parse_error = Some(error);
+                            break;
+                        }
+                    };
+                    if let Some(needle) = needle_lower.as_deref() {
+                        let is_match = summary.oid.to_lowercase().starts_with(needle)
+                            || summary.summary.to_lowercase().contains(needle)
+                            || summary.message.to_lowercase().contains(needle)
+                            || summary.author_name.to_lowercase().contains(needle)
+                            || summary.author_email.to_lowercase().contains(needle);
+                        if !is_match {
+                            continue;
+                        }
+                    }
+                    if matched < offset {
+                        matched += 1;
+                        continue;
+                    }
+                    if commits.len() == limit {
+                        has_more = true;
+                        break;
+                    }
+                    commits.push(summary);
+                    matched += 1;
+                }
+                Ok(Err(err)) => {
+                    parse_error = Some(EngineError::Io(err));
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+
+        drop(rx);
+
+        if cancelled || has_more || parse_error.is_some() {
+            kill_child_process_group(&mut child);
+            if let Some(handle) = stdout_handle {
+                let _ = handle.join();
+            }
+            if let Some(handle) = stderr_handle {
+                let _ = handle.join();
+            }
+            if cancelled {
+                return Err(EngineError::Cancelled);
+            }
+            if let Some(error) = parse_error {
+                return Err(error);
+            }
+            let next_offset = offset.saturating_add(commits.len()).min(u32::MAX as usize) as u32;
+            return Ok(crate::FilteredCommitsPage {
+                commits,
+                next_offset: Some(next_offset),
+            });
+        }
+
+        if let Some(handle) = stdout_handle {
+            let _ = handle.join();
+        }
+        let stderr_bytes = stderr_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let status = child.wait().map_err(EngineError::Io)?;
+        if !status.success() {
+            return Err(EngineError::CommandFailed {
+                code: status.code(),
+                stderr: trim_lossy(&stderr_bytes),
+            });
+        }
+        Ok(crate::FilteredCommitsPage {
+            commits,
+            next_offset: None,
+        })
+    }
+
     pub(super) fn commit_diff_impl(
         &self,
         repository: &Path,

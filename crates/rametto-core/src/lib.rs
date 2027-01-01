@@ -53,8 +53,8 @@ pub use history::{
     parse_conflict_hunks, parse_reflog_contents, validate_revision_arg,
 };
 pub use log::{
-    CommitSummary, DEFAULT_LOG_LIMIT, GraphGeometry, LogPage, LogQuery, LogRow, LogScope,
-    MAX_LOG_LIMIT,
+    CommitFilterQuery, CommitSummary, DEFAULT_LOG_LIMIT, FilteredCommitsPage, GraphGeometry,
+    LogPage, LogQuery, LogRow, LogScope, MAX_LOG_LIMIT,
 };
 pub use mutations::{
     AppendIgnoreRuleRequest, ApplyPatchRequest, CommitRequest, ExportPatchRequest, IgnoreTarget,

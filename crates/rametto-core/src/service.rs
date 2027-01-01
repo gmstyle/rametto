@@ -422,6 +422,25 @@ impl GitRouter {
         })
     }
 
+    /// Filters commit history via Git CLI (`--author`, `-S`, pathspec, and text).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Cancelled`], [`EngineError::InvalidPath`],
+    /// [`EngineError::InvalidOperation`], [`EngineError::CliUnavailable`], or a Git error.
+    pub fn filter_commits(
+        &self,
+        repository: &Path,
+        query: &crate::CommitFilterQuery,
+        cancel: &AtomicBool,
+    ) -> Result<crate::FilteredCommitsPage, EngineError> {
+        let cli = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| EngineError::CliUnavailable("git CLI is not available".to_owned()))?;
+        cli.filter_commits(repository, query, cancel)
+    }
+
     /// Reads a commit diff using the primary backend with CLI fallback.
     ///
     /// # Errors
@@ -2389,5 +2408,39 @@ impl RepositoryService {
             next_offset: has_more
                 .then(|| offset.saturating_add(limit).min(u32::MAX as usize) as u32),
         })
+    }
+
+    /// Filters commit history without cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an engine error when validation or history scanning fails.
+    pub fn filter_commits(
+        &self,
+        repository: &Path,
+        query: &crate::CommitFilterQuery,
+    ) -> Result<crate::FilteredCommitsPage, EngineError> {
+        let cancel = AtomicBool::new(false);
+        self.filter_commits_cancellable(repository, query, &cancel)
+    }
+
+    /// Filters commit history with cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Cancelled`] or an engine error when scanning fails.
+    pub fn filter_commits_cancellable(
+        &self,
+        repository: &Path,
+        query: &crate::CommitFilterQuery,
+        cancel: &AtomicBool,
+    ) -> Result<crate::FilteredCommitsPage, EngineError> {
+        if query.is_empty() {
+            return Ok(crate::FilteredCommitsPage {
+                commits: Vec::new(),
+                next_offset: None,
+            });
+        }
+        self.router.filter_commits(repository, query, cancel)
     }
 }

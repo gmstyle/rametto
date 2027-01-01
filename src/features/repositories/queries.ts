@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { DiffSideDto, LogScopeDto, RawPathDto } from '@/lib/bindings';
 
 import {
+  cancelCommitFilter,
   fetchCommitDiff,
   fetchCommitSignature,
   fetchCommitTemplate,
@@ -25,6 +26,7 @@ import {
   fetchStashDiff,
   fetchStashes,
   fetchWorktreeDiff,
+  filterCommits,
   searchRepository,
 } from './api';
 
@@ -67,6 +69,14 @@ export const repositoryKeys = {
   interactiveRebasePlan: (repoId: string, baseOid: string) =>
     ['repository', repoId, 'interactive-rebase-plan', baseOid] as const,
   search: (repoId: string, query: string) => ['repository', repoId, 'search', query] as const,
+  filteredLog: (
+    repoId: string,
+    scope: LogScopeDto,
+    text: string,
+    author: string,
+    path: string,
+    pickaxe: string,
+  ) => ['repository', repoId, 'log', 'filtered', scope, text, author, path, pickaxe] as const,
 };
 
 /** Reads recent repositories for the picker. */
@@ -198,6 +208,52 @@ export function useRepositorySearch(repoId: string, query: string) {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: query.trim().length > 0,
+  });
+}
+
+/** Parameters passed to [`useFilteredCommits`]. */
+export interface CommitFilterParams {
+  scope: LogScopeDto;
+  text: string;
+  author: string;
+  path: string;
+  pickaxe: string;
+}
+
+/** Reads paginated filtered commits with cooperative cancellation on abort. */
+export function useFilteredCommits(repoId: string, params: CommitFilterParams, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: repositoryKeys.filteredLog(
+      repoId,
+      params.scope,
+      params.text,
+      params.author,
+      params.path,
+      params.pickaxe,
+    ),
+    queryFn: async ({ pageParam, signal }) => {
+      const onAbort = () => {
+        void cancelCommitFilter(repoId).catch(() => undefined);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        return await filterCommits(repoId, {
+          text: params.text || null,
+          author: params.author || null,
+          path: params.path || null,
+          pickaxe: params.pickaxe || null,
+          scope: params.scope,
+          offset: pageParam,
+          limit: 50,
+        });
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+    enabled,
+    retry: false,
   });
 }
 

@@ -12,12 +12,23 @@ interface PopoverProps {
   align?: 'start' | 'center' | 'end';
   /** Additional class names for the popover content surface. */
   className?: string;
+  /** Optional controlled open state. */
+  open?: boolean;
+  /** Optional callback fired when open state changes. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** Accessible popover built on Radix Popover with semantic surface tokens. */
-export function Popover({ trigger, children, align = 'end', className }: PopoverProps) {
+export function Popover({
+  trigger,
+  children,
+  align = 'end',
+  className,
+  open,
+  onOpenChange,
+}: PopoverProps) {
   return (
-    <RadixPopover.Root>
+    <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal>
         <RadixPopover.Content

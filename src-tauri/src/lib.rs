@@ -109,6 +109,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::conflict_file,
             commands::resolve_conflict,
             commands::search_repository,
+            commands::filter_commits,
+            commands::cancel_commit_filter,
             commands::load_session,
             commands::save_session,
             commands::load_app_settings,

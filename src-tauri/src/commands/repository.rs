@@ -1,5 +1,8 @@
 use super::*;
-use crate::dto::{CommitSignatureDto, RepositoryGitConfigDto, UpdateRepositoryGitConfigDto};
+use crate::dto::{
+    CommitFilterRequestDto, CommitSignatureDto, FilteredCommitsPageDto, RepositoryGitConfigDto,
+    UpdateRepositoryGitConfigDto,
+};
 
 /// Returns the availability and version of the built-in Git engines.
 ///
@@ -255,6 +258,46 @@ pub async fn search_repository(
     })
     .await?;
     Ok(SearchPageDto::from(page))
+}
+
+/// Filters commit history by text, author, pathspec, and pickaxe (`-S`) with
+/// cooperative cancellation.
+///
+/// # Errors
+///
+/// Returns `unknown_repository`, `cancelled`, `invalid_path`,
+/// `invalid_operation`, `cli_unavailable`, or a Git error.
+#[tauri::command]
+pub async fn filter_commits(
+    state: State<'_, AppState>,
+    repo_id: String,
+    request: CommitFilterRequestDto,
+) -> Result<FilteredCommitsPageDto, CommandError> {
+    let repository = find_repository(&state, &repo_id)?;
+    let root = repository.root.clone();
+    let cancel = repository.begin_filter();
+    let core_query = rametto_core::CommitFilterQuery::from(request);
+    let service = state.service();
+    let page = run_blocking("filter commits", move || {
+        service.filter_commits_cancellable(&root, &core_query, &cancel)
+    })
+    .await?;
+    Ok(FilteredCommitsPageDto::from(page))
+}
+
+/// Cancels any active commit-filter scan for an open repository.
+///
+/// # Errors
+///
+/// Returns `unknown_repository` when the identifier is not registered.
+#[tauri::command]
+pub fn cancel_commit_filter(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<(), CommandError> {
+    let repository = find_repository(&state, &repo_id)?;
+    repository.cancel_filter();
+    Ok(())
 }
 
 /// Opens the repository root in the first available terminal emulator.

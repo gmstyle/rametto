@@ -138,6 +138,8 @@ pub struct OpenRepository {
     pub coordinator: Arc<RepositoryCoordinator>,
     /// Active search cancellation token, replaced on each new search.
     active_search: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    /// Active commit-filter cancellation token, replaced on each new filter scan.
+    active_filter: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
 impl OpenRepository {
@@ -160,6 +162,32 @@ impl OpenRepository {
     pub fn cancel_search(&self) {
         let mut guard = self
             .active_search
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(previous) = guard.take() {
+            previous.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Cancels any previous in-flight commit filter for this repository and
+    /// returns a fresh cancellation token for the new scan.
+    #[must_use]
+    pub fn begin_filter(&self) -> Arc<AtomicBool> {
+        let token = Arc::new(AtomicBool::new(false));
+        let mut guard = self
+            .active_filter
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(previous) = guard.replace(token.clone()) {
+            previous.store(true, Ordering::Relaxed);
+        }
+        token
+    }
+
+    /// Cancels any in-flight commit filter for this repository.
+    pub fn cancel_filter(&self) {
+        let mut guard = self
+            .active_filter
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(previous) = guard.take() {
@@ -424,6 +452,7 @@ impl AppState {
         };
         if let Some(repository) = &removed_repo {
             repository.cancel_search();
+            repository.cancel_filter();
         }
         (removed_repo.is_some(), watcher)
     }
@@ -527,6 +556,7 @@ impl AppState {
                     name: info.name.clone(),
                     coordinator: Arc::new(RepositoryCoordinator::new()),
                     active_search: Arc::new(Mutex::new(None)),
+                    active_filter: Arc::new(Mutex::new(None)),
                 };
                 inner
                     .repositories

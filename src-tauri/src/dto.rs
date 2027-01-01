@@ -527,6 +527,65 @@ impl From<LogPage> for CommitLogPageDto {
     }
 }
 
+/// Request parameters for filtering commit history via Git CLI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitFilterRequestDto {
+    /// Optional case-insensitive text substring.
+    pub text: Option<String>,
+    /// Optional literal case-insensitive author filter.
+    pub author: Option<String>,
+    /// Optional repository-relative file or folder pathspec.
+    pub path: Option<String>,
+    /// Optional literal case-insensitive pickaxe (`-S`) string.
+    pub pickaxe: Option<String>,
+    /// Optional history scope (`all` by default).
+    pub scope: Option<LogScopeDto>,
+    /// Number of matching commits to skip.
+    pub offset: u32,
+    /// Maximum number of commits to return.
+    pub limit: u32,
+}
+
+impl From<CommitFilterRequestDto> for rametto_core::CommitFilterQuery {
+    fn from(request: CommitFilterRequestDto) -> Self {
+        Self {
+            text: request.text,
+            author: request.author,
+            path: request.path,
+            pickaxe: request.pickaxe,
+            scope: request
+                .scope
+                .map_or(rametto_core::LogScope::All, Into::into),
+            offset: request.offset,
+            limit: request.limit,
+        }
+    }
+}
+
+/// One paginated page of filtered commits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FilteredCommitsPageDto {
+    /// Matching commit summaries in commit-time order.
+    pub commits: Vec<CommitSummaryDto>,
+    /// Offset for the next page, or `None` when no more matches remain.
+    pub next_offset: Option<u32>,
+}
+
+impl From<rametto_core::FilteredCommitsPage> for FilteredCommitsPageDto {
+    fn from(page: rametto_core::FilteredCommitsPage) -> Self {
+        Self {
+            commits: page
+                .commits
+                .into_iter()
+                .map(CommitSummaryDto::from)
+                .collect(),
+            next_offset: page.next_offset,
+        }
+    }
+}
+
 /// Which comparison side a file diff belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -3277,6 +3336,34 @@ mod tests {
         let dto = CommitLogPageDto::from(page);
         let encoded = dto.next_cursor.expect("encoded cursor");
         assert_eq!(rametto_core::LogCursor::decode(&encoded).unwrap(), cursor);
+    }
+
+    #[test]
+    fn commit_filter_dtos_serialize_camel_case_shape() {
+        let req = CommitFilterRequestDto {
+            text: Some("feat".to_owned()),
+            author: Some("Alice".to_owned()),
+            path: Some("src/main.rs".to_owned()),
+            pickaxe: Some("needle".to_owned()),
+            scope: Some(LogScopeDto::Head),
+            offset: 10,
+            limit: 25,
+        };
+        let req_json = serde_json::to_value(&req).expect("serialize request");
+        assert_eq!(req_json["text"], "feat");
+        assert_eq!(req_json["author"], "Alice");
+        assert_eq!(req_json["path"], "src/main.rs");
+        assert_eq!(req_json["pickaxe"], "needle");
+        assert_eq!(req_json["scope"], "head");
+        assert_eq!(req_json["offset"], 10);
+        assert_eq!(req_json["limit"], 25);
+
+        let page = FilteredCommitsPageDto {
+            commits: Vec::new(),
+            next_offset: Some(35),
+        };
+        let page_json = serde_json::to_value(&page).expect("serialize page");
+        assert_eq!(page_json["nextOffset"], 35);
     }
 
     #[test]
