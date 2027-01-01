@@ -256,7 +256,8 @@ impl GitEngine for Git2Engine {
     fn log(&self, repository: &Path, query: &LogQuery) -> Result<LogPage, EngineError> {
         let repo = Repository::open(repository).map_err(map_open_error)?;
         let mut walk = repo.revwalk().map_err(map_git2)?;
-        walk.set_sorting(Sort::TIME).map_err(map_git2)?;
+        walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
+            .map_err(map_git2)?;
         let mut has_seed = false;
         if !head_is_unborn(&repo) {
             walk.push_head().map_err(map_git2)?;
@@ -343,7 +344,8 @@ impl GitEngine for Git2Engine {
             return Ok((Vec::new(), false));
         }
         let mut walk = repo.revwalk().map_err(map_git2)?;
-        walk.set_sorting(Sort::TIME).map_err(map_git2)?;
+        walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
+            .map_err(map_git2)?;
         let mut has_seed = false;
         if !head_is_unborn(&repo) {
             walk.push_head().map_err(map_git2)?;

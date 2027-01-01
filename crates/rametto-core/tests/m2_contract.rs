@@ -498,3 +498,39 @@ fn all_scope_shows_every_branch_even_on_older_head() {
     assert_eq!(git2_head.commits.len(), 2);
     assert_eq!(cli_head.commits.len(), 2);
 }
+
+#[test]
+fn linear_commits_with_identical_timestamps_keep_topological_order_and_single_lane() {
+    let fixture = Fixture::init_repo();
+    let base = fixture.commit_file_at("a.txt", "1\n", "base", "2026-01-01T10:00:00Z");
+    let middle =
+        fixture.commit_file_at("a.txt", "2\n", "same-second parent", "2026-01-01T10:00:01Z");
+    let release =
+        fixture.commit_file_at("a.txt", "3\n", "same-second child", "2026-01-01T10:00:01Z");
+    let tip = fixture.commit_file_at("a.txt", "4\n", "latest", "2026-01-01T10:05:00Z");
+
+    let query = LogQuery::for_scope(LogCursor::start(), 50, rametto_core::LogScope::All);
+    for engine in engines() {
+        let page = engine.log(&fixture.path, &query).expect("log");
+        let oids: Vec<&str> = page
+            .commits
+            .iter()
+            .map(|row| row.commit.oid.as_str())
+            .collect();
+        assert_eq!(
+            oids,
+            vec![
+                tip.as_str(),
+                release.as_str(),
+                middle.as_str(),
+                base.as_str()
+            ],
+            "{:?}: child must appear before parent even when timestamps match",
+            engine.backend()
+        );
+        for row in &page.commits {
+            assert_eq!(row.lane, 0);
+            assert_eq!(row.graph.lane_count, 1);
+        }
+    }
+}
