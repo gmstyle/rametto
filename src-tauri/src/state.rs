@@ -241,6 +241,8 @@ pub struct AppState {
     watchers: Mutex<HashMap<String, RepositoryWatcher>>,
     jobs: Mutex<HashMap<String, ActiveJob>>,
     next_job_number: AtomicU64,
+    pending_update: Arc<AsyncMutex<Option<tauri_plugin_updater::Update>>>,
+    update_installed: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -327,7 +329,31 @@ impl AppState {
             watchers: Mutex::new(HashMap::new()),
             jobs: Mutex::new(HashMap::new()),
             next_job_number: AtomicU64::new(0),
+            pending_update: Arc::new(AsyncMutex::new(None)),
+            update_installed: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Stores or clears the pending signed update returned by `tauri-plugin-updater`.
+    pub async fn set_pending_update(&self, update: Option<tauri_plugin_updater::Update>) {
+        *self.pending_update.lock().await = update;
+    }
+
+    /// Takes the pending signed update, clearing the cached slot.
+    pub async fn take_pending_update(&self) -> Option<tauri_plugin_updater::Update> {
+        self.pending_update.lock().await.take()
+    }
+
+    /// Records whether a downloaded update has been installed and awaits restart.
+    pub fn mark_update_installed(&self, installed: bool) {
+        self.update_installed.store(installed, Ordering::SeqCst);
+    }
+
+    /// Whether a downloaded update has been installed and awaits restart.
+    #[cfg(test)]
+    #[must_use]
+    pub fn is_update_installed(&self) -> bool {
+        self.update_installed.load(Ordering::SeqCst)
     }
 
     /// Returns a clone of the shared repository service.
@@ -751,5 +777,16 @@ mod tests {
         assert!(removed);
         drop(watcher);
         assert!(cancel_2.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn update_installed_flag_toggles() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = AppState::load(settings_path(dir.path()));
+        assert!(!state.is_update_installed());
+        state.mark_update_installed(true);
+        assert!(state.is_update_installed());
+        state.mark_update_installed(false);
+        assert!(!state.is_update_installed());
     }
 }

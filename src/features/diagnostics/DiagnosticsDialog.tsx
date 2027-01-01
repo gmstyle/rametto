@@ -1,33 +1,39 @@
 import { save } from '@tauri-apps/plugin-dialog';
-import { AlertTriangle, Download, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Download,
+  ExternalLink,
+  RefreshCw,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CommandErrorAlert } from '@/components/CommandErrorAlert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import type { DiagnosticsSummaryDto, UpdateStatusDto } from '@/lib/bindings';
-
 import { EngineStatus } from '@/features/engine-status/EngineStatus';
+import type { DiagnosticsSummaryDto, UpdateProgressDto } from '@/lib/bindings';
+
 import { usePreferencesContext } from '../settings/preferences-context';
-import {
-  clearDiagnosticsLog,
-  exportDiagnosticsReport,
-  fetchDiagnosticsSummary,
-  runUpdateCheck,
-} from './api';
+import { clearDiagnosticsLog, exportDiagnosticsReport, fetchDiagnosticsSummary } from './api';
+import { useAppUpdates, type AppUpdatesController } from './use-updates';
 
 type NoticeKey =
   | 'diagnostics.exportSuccess'
   | 'diagnostics.exportError'
   | 'diagnostics.clearSuccess'
-  | 'diagnostics.clearError'
-  | 'updates.error';
+  | 'diagnostics.clearError';
 
 interface DiagnosticsDialogProps {
   /** Whether the dialog is open. */
   open: boolean;
   /** Called when the dialog requests to close. */
   onOpenChange: (open: boolean) => void;
+  /** Optional shared updates controller from the app shell. */
+  updates?: AppUpdatesController;
 }
 
 function levelBadgeClass(level: DiagnosticsSummaryDto['entries'][number]['level']): string {
@@ -41,15 +47,33 @@ function levelBadgeClass(level: DiagnosticsSummaryDto['entries'][number]['level'
   }
 }
 
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function progressPercent(progress: UpdateProgressDto | null): number | null {
+  if (!progress || !progress.totalBytes || progress.totalBytes <= 0) {
+    return null;
+  }
+  return Math.min(
+    100,
+    Math.max(0, Math.round((progress.downloadedBytes / progress.totalBytes) * 100)),
+  );
+}
+
 /** Local-only diagnostics, crash status, and opt-in channel-aware update dialog. */
-export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps) {
+export function DiagnosticsDialog({
+  open,
+  onOpenChange,
+  updates: externalUpdates,
+}: DiagnosticsDialogProps) {
   const { t, i18n } = useTranslation();
   const preferences = usePreferencesContext();
+  const internalUpdates = useAppUpdates({ autoCheckEnabled: false, preferencesLoaded: false });
+  const updates = externalUpdates ?? internalUpdates;
   const [summary, setSummary] = useState<DiagnosticsSummaryDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatusDto | null>(null);
-  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; key: NoticeKey } | null>(null);
   const timeFormatter = useMemo(
     () =>
@@ -98,16 +122,8 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
   }, [open]);
 
   const handleCheckUpdates = async () => {
-    setCheckingUpdates(true);
     setNotice(null);
-    try {
-      const status = await runUpdateCheck();
-      setUpdateStatus(status);
-    } catch {
-      setNotice({ kind: 'error', key: 'updates.error' });
-    } finally {
-      setCheckingUpdates(false);
-    }
+    await updates.checkForUpdates();
   };
 
   const handleExport = async () => {
@@ -139,9 +155,11 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
   };
 
   const renderUpdateStatus = () => {
+    const updateStatus = updates.status;
     if (!updateStatus) {
       return null;
     }
+    const percent = progressPercent(updates.progress);
     switch (updateStatus.status) {
       case 'upToDate':
         return (
@@ -151,12 +169,107 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
         );
       case 'available':
         return (
-          <p className="text-xs font-medium text-primary">
-            {t('updates.available', {
-              latest: updateStatus.latestVersion ?? '',
-              current: updateStatus.currentVersion,
-            })}
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-primary">
+              {t('updates.available', {
+                latest: updateStatus.latestVersion ?? '',
+                current: updateStatus.currentVersion,
+              })}
+            </p>
+            {updateStatus.notes ? (
+              <p className="r-scroll max-h-20 overflow-auto rounded border border-border bg-surface px-2 py-1.5 text-[0.6875rem] whitespace-pre-wrap text-muted-foreground">
+                {updateStatus.notes}
+              </p>
+            ) : null}
+            {updates.installed ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-success">
+                  {t('updates.installedReady')}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void updates.restartToUpdate()}
+                >
+                  <RotateCw aria-hidden className="size-3" />
+                  {t('updates.restartToUpdate')}
+                </Button>
+              </div>
+            ) : updates.installing ? (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">
+                  <span>
+                    {updates.progress?.stage === 'installing'
+                      ? t('updates.installing')
+                      : percent !== null
+                        ? t('updates.downloading', { percent })
+                        : t('updates.downloadingBytes', {
+                            downloaded: formatMegabytes(updates.progress?.downloadedBytes ?? 0),
+                          })}
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={percent ?? undefined}
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted"
+                >
+                  <div
+                    className={`h-full rounded-full bg-primary transition-all ${
+                      percent === null ? 'w-1/2 animate-pulse' : ''
+                    }`}
+                    style={percent !== null ? { width: `${String(percent)}%` } : undefined}
+                  />
+                </div>
+              </div>
+            ) : updateStatus.canAutoUpdate ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void updates.installUpdate()}
+                >
+                  <Download aria-hidden className="size-3" />
+                  {t('updates.downloadAndInstall')}
+                </Button>
+                {updateStatus.releaseUrl ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => void updates.openReleasePage()}
+                  >
+                    <ExternalLink aria-hidden className="size-3" />
+                    {t('updates.releaseNotes')}
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {updateStatus.channel === 'systemPackage' ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('updates.managedByPackageManager')}
+                  </p>
+                ) : null}
+                {updateStatus.releaseUrl ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => void updates.openReleasePage()}
+                  >
+                    <ExternalLink aria-hidden className="size-3" />
+                    {t('updates.openRelease')}
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
         );
       case 'managedByPackageManager':
         return (
@@ -165,7 +278,16 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
       case 'unconfigured':
         return <p className="text-xs text-muted-foreground">{t('updates.unconfigured')}</p>;
       case 'error':
-        return <p className="text-xs text-danger">{t('updates.error')}</p>;
+        return (
+          <div className="flex flex-col gap-1">
+            <p className="text-xs text-danger">{t('updates.error')}</p>
+            {updateStatus.notes ? (
+              <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+                {updateStatus.notes}
+              </p>
+            ) : null}
+          </div>
+        );
     }
   };
 
@@ -279,14 +401,14 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
                   variant="outline"
                   size="sm"
                   className="h-7 px-2.5 text-xs"
-                  disabled={checkingUpdates}
+                  disabled={updates.checking || updates.installing}
                   onClick={() => void handleCheckUpdates()}
                 >
                   <RefreshCw
                     aria-hidden
-                    className={checkingUpdates ? 'size-3 animate-spin' : 'size-3'}
+                    className={updates.checking ? 'size-3 animate-spin' : 'size-3'}
                   />
-                  {checkingUpdates ? t('updates.checking') : t('updates.checkButton')}
+                  {updates.checking ? t('updates.checking') : t('updates.checkButton')}
                 </Button>
               </div>
               <label className="inline-flex items-center gap-2 text-muted-foreground">
@@ -298,6 +420,12 @@ export function DiagnosticsDialog({ open, onOpenChange }: DiagnosticsDialogProps
                 <span>{t('updates.optInLabel')}</span>
               </label>
               {renderUpdateStatus()}
+              {updates.installError ? (
+                <CommandErrorAlert
+                  message={t(updates.installError.messageKey)}
+                  details={updates.installError.details}
+                />
+              ) : null}
             </section>
 
             <section className="flex flex-col gap-1.5">

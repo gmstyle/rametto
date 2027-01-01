@@ -11,6 +11,7 @@
     "commandPalette": "Palette de commandes…",
     "settings": "Paramètres…",
     "shortcuts": "Raccourcis clavier",
+    "checkForUpdates": "Rechercher des mises à jour…",
     "diagnostics": "Diagnostics et mises à jour…",
     "about": "À propos de Rametto",
     "quit": "Quitter"
@@ -533,6 +534,7 @@
       "cloneRepository": "Cloner un dépôt…",
       "initRepository": "Initialiser un dépôt…",
       "repoSettings": "Paramètres du dépôt…",
+      "checkForUpdates": "Rechercher des mises à jour…",
       "addWorktree": "Ajouter un worktree…",
       "updateSubmodules": "Mettre à jour les sous-modules"
     },
@@ -812,7 +814,18 @@
     "available": "La version {{latest}} est disponible (actuelle : {{current}}).",
     "managedByPackageManager": "Les mises à jour sont gérées par le gestionnaire de paquets du système.",
     "unconfigured": "Aucun flux de mise à jour signé n'est configuré pour cette build.",
-    "error": "Impossible de vérifier les mises à jour."
+    "error": "Impossible de vérifier les mises à jour.",
+    "downloadAndInstall": "Télécharger et installer",
+    "downloading": "Téléchargement de la mise à jour… {{percent}}%",
+    "downloadingBytes": "Téléchargement de la mise à jour… {{downloaded}}",
+    "installing": "Vérification et installation de la mise à jour…",
+    "installedReady": "Mise à jour installée. Redémarrez Rametto pour l'appliquer.",
+    "restartToUpdate": "Redémarrer pour mettre à jour",
+    "openRelease": "Ouvrir la release GitHub",
+    "releaseNotes": "Notes de version",
+    "details": "Détails",
+    "dismiss": "Ignorer l'avis de mise à jour",
+    "installError": "Impossible d'installer la mise à jour."
   },
   "external": {
     "openMenu": "Ouvrir le dépôt en externe",

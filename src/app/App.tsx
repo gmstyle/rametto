@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { CircleHelp, FolderOpen } from 'lucide-react';
+import { CircleHelp, Download, ExternalLink, FolderOpen, RotateCw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +8,7 @@ import { StartupSplash } from '@/components/StartupSplash';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { DiagnosticsDialog } from '@/features/diagnostics/DiagnosticsDialog';
+import { useAppUpdates } from '@/features/diagnostics/use-updates';
 import { CloneRepositoryDialog } from '@/features/repositories/CloneRepositoryDialog';
 import { FooterStatus } from '@/features/repositories/FooterStatus';
 import { InitRepositoryDialog } from '@/features/repositories/InitRepositoryDialog';
@@ -65,6 +66,10 @@ function AppShell() {
   const bootReady = preferences.loaded && sessionReady;
   const activeRepository = tabs.find((tab) => tab.repoId === activeRepoId) ?? null;
   const opener = useOpenRepository({ onOpened: openTab });
+  const updates = useAppUpdates({
+    autoCheckEnabled: preferences.preferences.checkForUpdates === true,
+    preferencesLoaded: preferences.loaded,
+  });
   const isDraggingOver = useDragDropOpen((path) => opener.openPath(rawPathFromString(path)));
   const pickerOpenErrorKey: CommandMessageKey | null = opener.dialogError
     ? 'picker.openFailed'
@@ -232,6 +237,24 @@ function AppShell() {
     opener.openPath(path);
   };
 
+  const handleCheckForUpdates = () => {
+    setDiagnosticsOpen(true);
+    void updates.checkForUpdates();
+  };
+
+  const showUpdateBanner =
+    updates.status?.status === 'available' && !updates.bannerDismissed && !diagnosticsOpen;
+  const updateBannerPercent =
+    updates.progress?.totalBytes && updates.progress.totalBytes > 0
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round((updates.progress.downloadedBytes / updates.progress.totalBytes) * 100),
+          ),
+        )
+      : null;
+
   if (!bootReady) {
     return (
       <PreferencesProvider value={preferences}>
@@ -260,9 +283,87 @@ function AppShell() {
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenDiagnostics={() => setDiagnosticsOpen(true)}
+          onCheckForUpdates={handleCheckForUpdates}
           onOpenAbout={() => setAboutOpen(true)}
           onQuit={handleQuit}
         />
+
+        {showUpdateBanner && updates.status ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-accent/60 px-4 py-1.5 text-xs text-foreground"
+          >
+            <span className="font-medium">
+              {updates.installed
+                ? t('updates.installedReady')
+                : updates.installing
+                  ? updates.progress?.stage === 'installing'
+                    ? t('updates.installing')
+                    : updateBannerPercent !== null
+                      ? t('updates.downloading', { percent: updateBannerPercent })
+                      : t('updates.downloadingBytes', {
+                          downloaded: `${((updates.progress?.downloadedBytes ?? 0) / (1024 * 1024)).toFixed(1)} MB`,
+                        })
+                  : t('updates.available', {
+                      latest: updates.status.latestVersion ?? '',
+                      current: updates.status.currentVersion,
+                    })}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {updates.installed ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => void updates.restartToUpdate()}
+                >
+                  <RotateCw aria-hidden className="size-3" />
+                  {t('updates.restartToUpdate')}
+                </Button>
+              ) : updates.installing ? null : updates.status.canAutoUpdate ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => void updates.installUpdate()}
+                >
+                  <Download aria-hidden className="size-3" />
+                  {t('updates.downloadAndInstall')}
+                </Button>
+              ) : updates.status.releaseUrl ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => void updates.openReleasePage()}
+                >
+                  <ExternalLink aria-hidden className="size-3" />
+                  {t('updates.openRelease')}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => setDiagnosticsOpen(true)}
+              >
+                {t('updates.details')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                aria-label={t('updates.dismiss')}
+                onClick={updates.dismissBanner}
+              >
+                <X aria-hidden className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <SettingsDialog
           open={settingsOpen}
@@ -271,7 +372,11 @@ function AppShell() {
         />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
-        <DiagnosticsDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
+        <DiagnosticsDialog
+          open={diagnosticsOpen}
+          onOpenChange={setDiagnosticsOpen}
+          updates={updates}
+        />
         <CloneRepositoryDialog open={cloneOpen} onOpenChange={setCloneOpen} onCloned={openTab} />
         <InitRepositoryDialog open={initOpen} onOpenChange={setInitOpen} onInitialized={openTab} />
 
@@ -313,6 +418,7 @@ function AppShell() {
               repoSettingsOpen={repoSettingsOpen}
               onRepoSettingsOpenChange={setRepoSettingsOpen}
               onOpenShortcuts={() => setShortcutsOpen(true)}
+              onCheckForUpdates={handleCheckForUpdates}
               onOpenPathInTab={handleOpenPathInTab}
               globalDialogOpen={anyGlobalDialogOpen}
             />

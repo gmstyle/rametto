@@ -119,18 +119,182 @@ pub async fn clear_diagnostics_log(state: State<'_, AppState>) -> Result<(), Com
     .await
 }
 
-/// Performs a channel-aware, opt-in update check without unsolicited network calls.
+/// Performs a channel-aware, opt-in update check using either the local test
+/// manifest (`RAMETTO_UPDATE_MANIFEST_FILE`) or `tauri-plugin-updater`.
 ///
 /// # Errors
 ///
 /// Returns a structured error if the check task fails.
 #[tauri::command]
-pub async fn check_for_updates() -> Result<UpdateStatusDto, CommandError> {
-    let result = run_blocking("check for updates", || {
-        Ok(crate::updates::check_for_updates(env!("CARGO_PKG_VERSION")))
-    })
-    .await?;
-    Ok(result.into())
+pub async fn check_for_updates(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<UpdateStatusDto, CommandError> {
+    let channel = crate::updates::detect_channel();
+    let current_version = env!("CARGO_PKG_VERSION");
+
+    if let Some(path) = std::env::var_os(crate::updates::UPDATE_MANIFEST_FILE_ENV) {
+        state.set_pending_update(None).await;
+        let result = run_blocking("check for updates", move || {
+            Ok(crate::updates::check_manifest_file(
+                current_version,
+                channel,
+                &path,
+            ))
+        })
+        .await?;
+        return Ok(result.into());
+    }
+
+    use tauri_plugin_updater::UpdaterExt as _;
+
+    let updater = match app.updater() {
+        Ok(updater) => updater,
+        Err(error) => {
+            state.set_pending_update(None).await;
+            state
+                .logger()
+                .warn("updater", format!("Failed to initialize updater: {error}"));
+            return Ok(
+                crate::updates::error_result(current_version, channel, error.to_string()).into(),
+            );
+        }
+    };
+
+    match updater.check().await {
+        Ok(Some(update)) => {
+            let result = crate::updates::from_tauri_update(current_version, channel, Some(&update));
+            if channel.can_auto_update() {
+                state.set_pending_update(Some(update)).await;
+            } else {
+                state.set_pending_update(None).await;
+            }
+            state.logger().info(
+                "updater",
+                format!(
+                    "Update {} available on channel {}.",
+                    result.latest_version.as_deref().unwrap_or("unknown"),
+                    channel.as_str()
+                ),
+            );
+            Ok(result.into())
+        }
+        Ok(None) => {
+            state.set_pending_update(None).await;
+            Ok(crate::updates::from_tauri_update(current_version, channel, None).into())
+        }
+        Err(error) => {
+            state.set_pending_update(None).await;
+            state
+                .logger()
+                .warn("updater", format!("Update check failed: {error}"));
+            Ok(crate::updates::error_result(current_version, channel, error.to_string()).into())
+        }
+    }
+}
+
+/// Downloads, verifies and installs the pending signed update for auto-update
+/// channels (AppImage and Windows installer), streaming progress over `on_progress`.
+///
+/// # Errors
+///
+/// Returns `unsupported_operation` on package-manager channels,
+/// `invalid_operation` when no update is available or installation fails.
+#[tauri::command]
+pub async fn install_update(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    on_progress: tauri::ipc::Channel<UpdateProgressDto>,
+) -> Result<(), CommandError> {
+    let channel = crate::updates::detect_channel();
+    if !channel.can_auto_update() {
+        return Err(CommandError::from_engine(EngineError::Unsupported(
+            "in-app self-update is not supported on this distribution channel".to_owned(),
+        )));
+    }
+
+    use tauri_plugin_updater::UpdaterExt as _;
+
+    let update = match state.take_pending_update().await {
+        Some(update) => update,
+        None => {
+            let updater = app.updater().map_err(|error| {
+                CommandError::from_engine(EngineError::InvalidOperation(error.to_string()))
+            })?;
+            updater
+                .check()
+                .await
+                .map_err(|error| {
+                    CommandError::from_engine(EngineError::InvalidOperation(error.to_string()))
+                })?
+                .ok_or_else(|| {
+                    CommandError::from_engine(EngineError::InvalidOperation(
+                        "no update available to install".to_owned(),
+                    ))
+                })?
+        }
+    };
+
+    let mut downloaded: u64 = 0;
+    let progress_channel = on_progress.clone();
+    let finish_channel = on_progress.clone();
+    let result = update
+        .download_and_install(
+            move |chunk_length, content_length| {
+                downloaded = downloaded.saturating_add(chunk_length as u64);
+                let _ = progress_channel.send(UpdateProgressDto {
+                    stage: UpdateProgressStageDto::Downloading,
+                    downloaded_bytes: downloaded,
+                    total_bytes: content_length,
+                });
+            },
+            move || {
+                let _ = finish_channel.send(UpdateProgressDto {
+                    stage: UpdateProgressStageDto::Installing,
+                    downloaded_bytes: downloaded,
+                    total_bytes: None,
+                });
+            },
+        )
+        .await;
+
+    match result {
+        Ok(()) => {
+            state.mark_update_installed(true);
+            let _ = on_progress.send(UpdateProgressDto {
+                stage: UpdateProgressStageDto::Installed,
+                downloaded_bytes: downloaded,
+                total_bytes: None,
+            });
+            state
+                .logger()
+                .info("updater", "Signed update installed; awaiting restart.");
+            Ok(())
+        }
+        Err(error) => {
+            state
+                .logger()
+                .warn("updater", format!("Update installation failed: {error}"));
+            Err(CommandError::from_engine(EngineError::InvalidOperation(
+                error.to_string(),
+            )))
+        }
+    }
+}
+
+/// Requests a clean restart of the desktop application (e.g. after installing
+/// a signed update).
+///
+/// # Errors
+///
+/// Returns a structured error only if the restart request cannot be dispatched.
+#[tauri::command]
+pub fn restart_app(state: State<'_, AppState>, app: AppHandle) -> Result<(), CommandError> {
+    state
+        .logger()
+        .info("updater", "Restarting application to apply update.");
+    app.request_restart();
+    Ok(())
 }
 
 /// Reads the persisted repository session.

@@ -11,6 +11,12 @@ const dialogMocks = vi.hoisted(() => ({
   save: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  Channel: class {
+    onmessage: ((message: unknown) => void) | null = null;
+  },
+}));
+
 vi.mock('@tauri-apps/plugin-dialog', () => ({
   save: dialogMocks.save,
 }));
@@ -22,6 +28,9 @@ vi.mock('@/lib/bindings', () => ({
     exportDiagnosticsReport: vi.fn(),
     clearDiagnosticsLog: vi.fn(),
     checkForUpdates: vi.fn(),
+    installUpdate: vi.fn(),
+    restartApp: vi.fn(),
+    openExternalUrl: vi.fn(),
   },
 }));
 
@@ -30,6 +39,9 @@ const diagnosticsSummary = vi.mocked(commands.diagnosticsSummary);
 const exportDiagnosticsReport = vi.mocked(commands.exportDiagnosticsReport);
 const clearDiagnosticsLog = vi.mocked(commands.clearDiagnosticsLog);
 const checkForUpdates = vi.mocked(commands.checkForUpdates);
+const installUpdate = vi.mocked(commands.installUpdate);
+const restartApp = vi.mocked(commands.restartApp);
+const openExternalUrl = vi.mocked(commands.openExternalUrl);
 
 describe('DiagnosticsDialog', () => {
   beforeEach(() => {
@@ -77,16 +89,31 @@ describe('DiagnosticsDialog', () => {
         status: 'available',
         currentVersion: '0.1.0',
         latestVersion: '0.2.0',
-        releaseUrl: 'https://example.test/0.2.0',
+        releaseUrl: 'https://github.com/gmstyle/rametto/releases/tag/v0.2.0',
         notes: 'Notes',
         checkedAt: 1700000002,
         channel: 'appImage',
         canAutoUpdate: true,
       },
     });
+    installUpdate.mockImplementation((channel) => {
+      channel.onmessage?.({
+        stage: 'downloading',
+        downloadedBytes: 500,
+        totalBytes: 1000,
+      });
+      channel.onmessage?.({
+        stage: 'installed',
+        downloadedBytes: 1000,
+        totalBytes: null,
+      });
+      return Promise.resolve({ status: 'ok', data: null });
+    });
+    restartApp.mockResolvedValue({ status: 'ok', data: null });
+    openExternalUrl.mockResolvedValue({ status: 'ok', data: null });
   });
 
-  it('shows local diagnostics, crash notice, checks updates, exports and clears logs', async () => {
+  it('shows local diagnostics, crash notice, checks updates, installs, exports and clears logs', async () => {
     const user = userEvent.setup();
     renderWithQueryClient(<DiagnosticsDialog open onOpenChange={vi.fn()} />);
 
@@ -106,6 +133,14 @@ describe('DiagnosticsDialog', () => {
     expect(
       await screen.findByText('Version 0.2.0 is available (current: 0.1.0).'),
     ).toBeInTheDocument();
+    expect(screen.getByText('Notes')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Download & install' }));
+    expect(
+      await screen.findByText('Update installed. Restart Rametto to apply it.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Restart to update' }));
+    expect(restartApp).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Export report…' }));
     expect(dialogMocks.save).toHaveBeenCalledWith({
@@ -134,5 +169,53 @@ describe('DiagnosticsDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Clear logs' }));
     await waitFor(() => expect(clearDiagnosticsLog).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('No diagnostic entries recorded yet.')).toBeInTheDocument();
+  });
+
+  it('opens GitHub Release on system package channels without auto-update', async () => {
+    const user = userEvent.setup();
+    checkForUpdates.mockResolvedValueOnce({
+      status: 'ok',
+      data: {
+        status: 'available',
+        currentVersion: '0.2.0',
+        latestVersion: '0.2.1',
+        releaseUrl: 'https://github.com/gmstyle/rametto/releases/tag/v0.2.1',
+        notes: null,
+        checkedAt: 1700000002,
+        channel: 'systemPackage',
+        canAutoUpdate: false,
+      },
+    });
+
+    renderWithQueryClient(<DiagnosticsDialog open onOpenChange={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Check for updates' }));
+
+    expect(
+      await screen.findByText('Updates are managed by your system package manager.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download & install' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Open GitHub release' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://github.com/gmstyle/rametto/releases/tag/v0.2.1',
+    );
+  });
+
+  it('surfaces contextual error alert when update installation fails', async () => {
+    const user = userEvent.setup();
+    installUpdate.mockResolvedValueOnce({
+      status: 'error',
+      error: {
+        code: 'invalid_operation',
+        message: 'signature verification failed',
+        details: null,
+      },
+    });
+
+    renderWithQueryClient(<DiagnosticsDialog open onOpenChange={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await user.click(await screen.findByRole('button', { name: 'Download & install' }));
+
+    expect(await screen.findByText('Unable to install update.')).toBeInTheDocument();
   });
 });

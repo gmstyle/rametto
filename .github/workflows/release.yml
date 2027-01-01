@@ -53,7 +53,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Linux bundles
-        run: pnpm tauri build --bundles deb,rpm,appimage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY secret is missing or empty" >&2
+            exit 1
+          fi
+          pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/tauri.release.conf.json
 
       - name: Smoke-test bundles and headless startup
         run: ./scripts/smoke-linux-bundles.sh
@@ -64,6 +72,26 @@ jobs:
           cp target/release/bundle/deb/*.deb dist-release/
           cp target/release/bundle/rpm/*.rpm dist-release/
           cp target/release/bundle/appimage/*.AppImage dist-release/
+          cp target/release/bundle/appimage/*.AppImage.sig dist-release/
+          appimage_path="$(find dist-release -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          sig_path="$(find dist-release -maxdepth 1 -name '*.AppImage.sig' | head -n 1)"
+          if [ -z "$appimage_path" ] || [ -z "$sig_path" ]; then
+            echo "missing signed AppImage or signature artifact" >&2
+            exit 1
+          fi
+          pkg_version="$(node -p "require('./package.json').version")"
+          release_tag="$GITHUB_REF_NAME"
+          if [[ "$release_tag" != v* ]]; then
+            release_tag="v${pkg_version}"
+          fi
+          node scripts/generate-updater-manifest.mjs \
+            --version "$pkg_version" \
+            --tag "$release_tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --appimage "$appimage_path" \
+            --sig "$sig_path" \
+            --output dist-release/latest.json \
+            --notes "Rametto ${release_tag}"
           (cd dist-release && sha256sum * > SHA256SUMS.txt)
 
       - name: Upload Linux release artifacts

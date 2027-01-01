@@ -85,6 +85,8 @@ interface RepositoryWorkspaceProps {
   onRepoSettingsOpenChange?: (open: boolean) => void;
   /** Optional callback to open the global keyboard shortcuts dialog. */
   onOpenShortcuts?: () => void;
+  /** Optional callback to check for updates. */
+  onCheckForUpdates?: () => void;
   /** Opens a linked worktree or initialized submodule directory in a tab. */
   onOpenPathInTab?: (path: RawPathDto) => void;
   /** Whether a shell-level modal dialog is currently open. */
@@ -102,6 +104,7 @@ export function RepositoryWorkspace({
   repoSettingsOpen: controlledRepoSettingsOpen,
   onRepoSettingsOpenChange,
   onOpenShortcuts,
+  onCheckForUpdates,
   onOpenPathInTab,
   globalDialogOpen = false,
 }: RepositoryWorkspaceProps) {
@@ -733,6 +736,7 @@ export function RepositoryWorkspace({
         onOpenReflog={() => setReflogOpen(true)}
         onOpenRepoSettings={() => setRepoSettingsOpen(true)}
         onAddWorktree={() => setAddWorktreeOpen(true)}
+        onCheckForUpdates={onCheckForUpdates}
         onUpdateSubmodules={hasSubmodules ? () => updateAllSubmodulesMutation.mutate() : undefined}
         onApplyPatch={handleApplyPatchFromPalette}
         onExportCommitPatch={

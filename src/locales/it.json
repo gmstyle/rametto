@@ -11,6 +11,7 @@
     "commandPalette": "Palette dei comandi…",
     "settings": "Impostazioni…",
     "shortcuts": "Scorciatoie da tastiera",
+    "checkForUpdates": "Controlla aggiornamenti…",
     "diagnostics": "Diagnostica e aggiornamenti…",
     "about": "Informazioni su Rametto",
     "quit": "Esci"
@@ -533,6 +534,7 @@
       "cloneRepository": "Clona repository…",
       "initRepository": "Inizializza repository…",
       "repoSettings": "Impostazioni repository…",
+      "checkForUpdates": "Controlla aggiornamenti…",
       "addWorktree": "Aggiungi worktree…",
       "updateSubmodules": "Aggiorna sottomoduli"
     },
@@ -812,7 +814,18 @@
     "available": "È disponibile la versione {{latest}} (attuale: {{current}}).",
     "managedByPackageManager": "Gli aggiornamenti sono gestiti dal package manager di sistema.",
     "unconfigured": "Nessun feed di aggiornamento firmato configurato per questa build.",
-    "error": "Impossibile controllare gli aggiornamenti."
+    "error": "Impossibile controllare gli aggiornamenti.",
+    "downloadAndInstall": "Scarica e installa",
+    "downloading": "Download aggiornamento… {{percent}}%",
+    "downloadingBytes": "Download aggiornamento… {{downloaded}}",
+    "installing": "Verifica e installazione aggiornamento…",
+    "installedReady": "Aggiornamento installato. Riavvia Rametto per applicarlo.",
+    "restartToUpdate": "Riavvia per aggiornare",
+    "openRelease": "Apri release su GitHub",
+    "releaseNotes": "Note di rilascio",
+    "details": "Dettagli",
+    "dismiss": "Chiudi avviso aggiornamento",
+    "installError": "Impossibile installare l'aggiornamento."
   },
   "external": {
     "openMenu": "Apri repository esternamente",

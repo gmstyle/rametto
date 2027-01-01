@@ -119,6 +119,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::export_diagnostics_report,
             commands::clear_diagnostics_log,
             commands::check_for_updates,
+            commands::install_update,
+            commands::restart_app,
         ])
         .events(collect_events![dto::RepoChangedEvent])
         .error_handling(ErrorHandlingMode::Result)
@@ -150,6 +152,7 @@ pub fn run() {
     let builder = specta_builder();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app)?;

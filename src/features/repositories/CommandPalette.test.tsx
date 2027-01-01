@@ -257,4 +257,14 @@ describe('CommandPalette', () => {
     await user.click(screen.getByRole('option', { name: 'Export commit as .patch…' }));
     expect(onExportCommitPatch).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes check for updates command when wired', async () => {
+    const user = userEvent.setup();
+    const onCheckForUpdates = vi.fn();
+
+    renderPalette({ onCheckForUpdates });
+
+    await user.click(screen.getByRole('option', { name: 'Check for updates…' }));
+    expect(onCheckForUpdates).toHaveBeenCalledTimes(1);
+  });
 });

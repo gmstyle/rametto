@@ -8,6 +8,7 @@ import {
   Keyboard,
   LogOut,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   SlidersHorizontal,
@@ -48,6 +49,8 @@ interface AppHeaderProps {
   onOpenShortcuts: () => void;
   /** Opens the diagnostics and updates dialog. */
   onOpenDiagnostics: () => void;
+  /** Opens diagnostics and runs an immediate update check. */
+  onCheckForUpdates: () => void;
   /** Opens the about dialog. */
   onOpenAbout: () => void;
   /** Quits the desktop application. */
@@ -69,6 +72,7 @@ export function AppHeader({
   onOpenSettings,
   onOpenShortcuts,
   onOpenDiagnostics,
+  onCheckForUpdates,
   onOpenAbout,
   onQuit,
 }: AppHeaderProps) {
@@ -170,6 +174,13 @@ export function AppHeader({
       icon: <Keyboard aria-hidden className="size-3.5" />,
       shortcut: '?',
       onSelect: onOpenShortcuts,
+    },
+    {
+      kind: 'item',
+      key: 'check-for-updates',
+      label: t('menu.checkForUpdates'),
+      icon: <RefreshCw aria-hidden className="size-3.5" />,
+      onSelect: onCheckForUpdates,
     },
     {
       kind: 'item',

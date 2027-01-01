@@ -11,6 +11,7 @@
     "commandPalette": "Command palette…",
     "settings": "Settings…",
     "shortcuts": "Keyboard shortcuts",
+    "checkForUpdates": "Check for updates…",
     "diagnostics": "Diagnostics & updates…",
     "about": "About Rametto",
     "quit": "Quit"
@@ -533,6 +534,7 @@
       "cloneRepository": "Clone repository…",
       "initRepository": "Initialize repository…",
       "repoSettings": "Repository settings…",
+      "checkForUpdates": "Check for updates…",
       "addWorktree": "Add worktree…",
       "updateSubmodules": "Update submodules"
     },
@@ -812,7 +814,18 @@
     "available": "Version {{latest}} is available (current: {{current}}).",
     "managedByPackageManager": "Updates are managed by your system package manager.",
     "unconfigured": "No signed update feed is configured for this build.",
-    "error": "Unable to check for updates."
+    "error": "Unable to check for updates.",
+    "downloadAndInstall": "Download & install",
+    "downloading": "Downloading update… {{percent}}%",
+    "downloadingBytes": "Downloading update… {{downloaded}}",
+    "installing": "Verifying and installing update…",
+    "installedReady": "Update installed. Restart Rametto to apply it.",
+    "restartToUpdate": "Restart to update",
+    "openRelease": "Open GitHub release",
+    "releaseNotes": "Release notes",
+    "details": "Details",
+    "dismiss": "Dismiss update notice",
+    "installError": "Unable to install update."
   },
   "external": {
     "openMenu": "Open repository externally",

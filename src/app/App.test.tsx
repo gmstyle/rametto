@@ -114,6 +114,9 @@ vi.mock('@/lib/bindings', () => ({
     loadAppSettings: vi.fn(),
     saveAppSettings: vi.fn(),
     diagnosticsSummary: vi.fn(),
+    checkForUpdates: vi.fn(),
+    installUpdate: vi.fn(),
+    restartApp: vi.fn(),
   },
   events: {
     repoChanged: {
@@ -938,5 +941,50 @@ describe('App shell', () => {
     const shellEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     header.dispatchEvent(shellEvent);
     expect(shellEvent.defaultPrevented).toBe(true);
+  });
+
+  it('checks for updates on startup only when explicitly opted in', async () => {
+    const checkForUpdates = vi.mocked(commands.checkForUpdates);
+    checkForUpdates.mockResolvedValue({
+      status: 'ok',
+      data: {
+        status: 'available',
+        currentVersion: '0.2.0',
+        latestVersion: '0.2.1',
+        releaseUrl: 'https://github.com/gmstyle/rametto/releases/tag/v0.2.1',
+        notes: 'New release',
+        checkedAt: 1700000002,
+        channel: 'appImage',
+        canAutoUpdate: true,
+      },
+    });
+    vi.mocked(commands.loadAppSettings).mockResolvedValueOnce({
+      status: 'ok',
+      data: {
+        locale: 'en',
+        theme: 'dark',
+        density: 'comfortable',
+        palette: 'cobalt',
+        checkForUpdates: true,
+        inspectorLayout: 'right',
+        sidebarWidth: null,
+        graphSplitPct: null,
+      },
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByText('Version 0.2.1 is available (current: 0.2.0).'),
+    ).toBeInTheDocument();
+    expect(checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not check for updates on startup when opt-in is disabled', async () => {
+    const checkForUpdates = vi.mocked(commands.checkForUpdates);
+    checkForUpdates.mockClear();
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'No repository open' });
+    expect(checkForUpdates).not.toHaveBeenCalled();
   });
 });

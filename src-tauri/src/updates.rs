@@ -1,4 +1,4 @@
-//! Channel-aware, opt-in update check model.
+//! Channel-aware, opt-in update check and progress model.
 //!
 //! Rametto never performs unsolicited background update checks. Linux system
 //! packages (`.deb`/`.rpm`) defer updates to the OS package manager; portable
@@ -6,6 +6,7 @@
 //! Tauri-compatible `latest.json` manifest when configured.
 
 use std::cmp::Ordering;
+use std::ffi::OsStr;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,6 +15,9 @@ use serde::{Deserialize, Serialize};
 /// Optional environment variable pointing to a local JSON manifest file for
 /// deterministic offline testing.
 pub const UPDATE_MANIFEST_FILE_ENV: &str = "RAMETTO_UPDATE_MANIFEST_FILE";
+
+/// Base URL for Rametto GitHub Releases.
+pub const GITHUB_RELEASES_BASE_URL: &str = "https://github.com/gmstyle/rametto/releases";
 
 /// Distribution channel detected for the running binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +78,20 @@ pub fn detect_channel() -> DistributionChannel {
     DistributionChannel::SystemPackage
 }
 
+/// Builds the GitHub Release page URL for `version` (with or without leading `v`).
+#[must_use]
+pub fn github_release_url(version: &str) -> Option<String> {
+    if version.chars().any(char::is_control) {
+        return None;
+    }
+    let trimmed = version.trim();
+    let clean = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    if clean.is_empty() || clean.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some(format!("{GITHUB_RELEASES_BASE_URL}/tag/v{clean}"))
+}
+
 /// Outcome of a manual or opt-in update check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,7 +108,35 @@ pub enum UpdateStatusKind {
     Error,
 }
 
+/// Progress phase emitted while downloading and installing an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateProgressStage {
+    /// Downloading the signed update artifact.
+    Downloading,
+    /// Verifying and installing the downloaded artifact.
+    Installing,
+    /// Installation finished; the app is ready to restart.
+    Installed,
+}
+
+/// Progress snapshot emitted while downloading and installing an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    /// Current install phase.
+    pub stage: UpdateProgressStage,
+    /// Total bytes downloaded so far.
+    pub downloaded_bytes: u64,
+    /// Expected artifact size in bytes when provided by the server.
+    pub total_bytes: Option<u64>,
+}
+
 /// Minimal Tauri-compatible `latest.json` release manifest.
+///
+/// Extra Tauri v2 fields such as `pub_date` and `platforms` are accepted and
+/// ignored so the same parser handles both minimal offline test fixtures and
+/// production `latest.json` manifests.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct UpdateManifest {
     /// Latest semantic version string (with optional leading `v`).
@@ -191,12 +237,16 @@ pub fn evaluate_manifest(
     manifest: &UpdateManifest,
 ) -> UpdateCheckResult {
     let checked_at = unix_now();
+    let release_url = manifest
+        .url
+        .clone()
+        .or_else(|| github_release_url(&manifest.version));
     let Some(current) = SemVer::parse(current_version) else {
         return UpdateCheckResult {
             status: UpdateStatusKind::Error,
             current_version: current_version.to_owned(),
             latest_version: Some(manifest.version.clone()),
-            release_url: manifest.url.clone(),
+            release_url,
             notes: Some("Invalid current version".to_owned()),
             checked_at,
             channel,
@@ -208,7 +258,7 @@ pub fn evaluate_manifest(
             status: UpdateStatusKind::Error,
             current_version: current_version.to_owned(),
             latest_version: Some(manifest.version.clone()),
-            release_url: manifest.url.clone(),
+            release_url,
             notes: Some("Invalid manifest version".to_owned()),
             checked_at,
             channel,
@@ -225,7 +275,7 @@ pub fn evaluate_manifest(
         status,
         current_version: current_version.to_owned(),
         latest_version: Some(manifest.version.trim_start_matches('v').to_owned()),
-        release_url: manifest.url.clone(),
+        release_url,
         notes: manifest.notes.clone(),
         checked_at,
         channel,
@@ -233,58 +283,70 @@ pub fn evaluate_manifest(
     }
 }
 
-/// Performs a channel-aware update check without making unsolicited network
-/// requests.
+/// Evaluates a local JSON manifest file referenced by `RAMETTO_UPDATE_MANIFEST_FILE`.
 #[must_use]
-pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
-    let channel = detect_channel();
-    if let Some(path) = std::env::var_os(UPDATE_MANIFEST_FILE_ENV) {
-        return match fs::read_to_string(&path) {
-            Ok(raw) => match serde_json::from_str::<UpdateManifest>(&raw) {
-                Ok(manifest) => evaluate_manifest(current_version, channel, &manifest),
-                Err(error) => UpdateCheckResult {
-                    status: UpdateStatusKind::Error,
-                    current_version: current_version.to_owned(),
-                    latest_version: None,
-                    release_url: None,
-                    notes: Some(error.to_string()),
-                    checked_at: unix_now(),
-                    channel,
-                    can_auto_update: channel.can_auto_update(),
-                },
-            },
-            Err(error) => UpdateCheckResult {
-                status: UpdateStatusKind::Error,
+pub fn check_manifest_file(
+    current_version: &str,
+    channel: DistributionChannel,
+    path: &OsStr,
+) -> UpdateCheckResult {
+    match fs::read_to_string(path) {
+        Ok(raw) => match serde_json::from_str::<UpdateManifest>(&raw) {
+            Ok(manifest) => evaluate_manifest(current_version, channel, &manifest),
+            Err(error) => error_result(current_version, channel, error.to_string()),
+        },
+        Err(error) => error_result(current_version, channel, error.to_string()),
+    }
+}
+
+/// Converts a live `tauri-plugin-updater` check outcome into [`UpdateCheckResult`].
+#[must_use]
+pub fn from_tauri_update(
+    current_version: &str,
+    channel: DistributionChannel,
+    update: Option<&tauri_plugin_updater::Update>,
+) -> UpdateCheckResult {
+    let checked_at = unix_now();
+    match update {
+        Some(update) => {
+            let latest = update.version.trim().trim_start_matches('v').to_owned();
+            UpdateCheckResult {
+                status: UpdateStatusKind::Available,
                 current_version: current_version.to_owned(),
-                latest_version: None,
-                release_url: None,
-                notes: Some(error.to_string()),
-                checked_at: unix_now(),
+                latest_version: Some(latest.clone()),
+                release_url: github_release_url(&latest),
+                notes: update.body.clone(),
+                checked_at,
                 channel,
                 can_auto_update: channel.can_auto_update(),
-            },
-        };
-    }
-
-    if channel == DistributionChannel::SystemPackage {
-        return UpdateCheckResult {
-            status: UpdateStatusKind::ManagedByPackageManager,
+            }
+        }
+        None => UpdateCheckResult {
+            status: UpdateStatusKind::UpToDate,
             current_version: current_version.to_owned(),
-            latest_version: None,
+            latest_version: Some(current_version.trim_start_matches('v').to_owned()),
             release_url: None,
             notes: None,
-            checked_at: unix_now(),
+            checked_at,
             channel,
-            can_auto_update: false,
-        };
+            can_auto_update: channel.can_auto_update(),
+        },
     }
+}
 
+/// Builds an error outcome for a failed update check.
+#[must_use]
+pub fn error_result(
+    current_version: &str,
+    channel: DistributionChannel,
+    detail: impl Into<String>,
+) -> UpdateCheckResult {
     UpdateCheckResult {
-        status: UpdateStatusKind::Unconfigured,
+        status: UpdateStatusKind::Error,
         current_version: current_version.to_owned(),
         latest_version: None,
         release_url: None,
-        notes: None,
+        notes: Some(detail.into()),
         checked_at: unix_now(),
         channel,
         can_auto_update: channel.can_auto_update(),
@@ -292,6 +354,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -321,6 +384,91 @@ mod tests {
         };
         let err = evaluate_manifest("0.1.0", DistributionChannel::AppImage, &invalid);
         assert_eq!(err.status, UpdateStatusKind::Error);
+    }
+
+    #[test]
+    fn github_release_url_normalizes_and_validates_versions() {
+        assert_eq!(
+            github_release_url("0.2.1").as_deref(),
+            Some("https://github.com/gmstyle/rametto/releases/tag/v0.2.1")
+        );
+        assert_eq!(
+            github_release_url(" v0.2.1 ").as_deref(),
+            Some("https://github.com/gmstyle/rametto/releases/tag/v0.2.1")
+        );
+        assert_eq!(github_release_url(""), None);
+        assert_eq!(github_release_url("v"), None);
+        assert_eq!(github_release_url("0.2.1 bad"), None);
+        assert_eq!(github_release_url("0.2.1\n"), None);
+    }
+
+    #[test]
+    fn parses_full_tauri_v2_manifest_and_falls_back_to_github_release_url() {
+        let raw = r#"{
+            "version": "0.2.1",
+            "notes": "Signed updater support",
+            "pub_date": "2027-01-01T19:00:00Z",
+            "platforms": {
+                "linux-x86_64": {
+                    "signature": "sig-placeholder",
+                    "url": "https://github.com/gmstyle/rametto/releases/download/v0.2.1/Rametto_0.2.1_amd64.AppImage"
+                }
+            }
+        }"#;
+        let manifest: UpdateManifest = serde_json::from_str(raw).expect("valid Tauri manifest");
+        let result = evaluate_manifest("0.2.0", DistributionChannel::SystemPackage, &manifest);
+        assert_eq!(result.status, UpdateStatusKind::Available);
+        assert_eq!(result.latest_version.as_deref(), Some("0.2.1"));
+        assert_eq!(result.notes.as_deref(), Some("Signed updater support"));
+        assert_eq!(
+            result.release_url.as_deref(),
+            Some("https://github.com/gmstyle/rametto/releases/tag/v0.2.1")
+        );
+        assert!(!result.can_auto_update);
+    }
+
+    #[test]
+    fn check_manifest_file_handles_valid_malformed_and_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let valid_path = dir.path().join("latest.json");
+        fs::write(
+            &valid_path,
+            r#"{"version":"v0.3.0","notes":"Next release"}"#,
+        )
+        .unwrap();
+        let available = check_manifest_file(
+            "0.2.0",
+            DistributionChannel::AppImage,
+            valid_path.as_os_str(),
+        );
+        assert_eq!(available.status, UpdateStatusKind::Available);
+        assert_eq!(available.latest_version.as_deref(), Some("0.3.0"));
+        assert_eq!(
+            available.release_url.as_deref(),
+            Some("https://github.com/gmstyle/rametto/releases/tag/v0.3.0")
+        );
+
+        let up_to_date = check_manifest_file(
+            "0.3.0",
+            DistributionChannel::AppImage,
+            valid_path.as_os_str(),
+        );
+        assert_eq!(up_to_date.status, UpdateStatusKind::UpToDate);
+
+        let bad_path = dir.path().join("bad.json");
+        fs::write(&bad_path, "{not json").unwrap();
+        let bad = check_manifest_file("0.2.0", DistributionChannel::AppImage, bad_path.as_os_str());
+        assert_eq!(bad.status, UpdateStatusKind::Error);
+        assert!(bad.notes.is_some());
+
+        let missing_path = dir.path().join("missing.json");
+        let missing = check_manifest_file(
+            "0.2.0",
+            DistributionChannel::AppImage,
+            missing_path.as_os_str(),
+        );
+        assert_eq!(missing.status, UpdateStatusKind::Error);
+        assert!(missing.notes.is_some());
     }
 
     #[test]

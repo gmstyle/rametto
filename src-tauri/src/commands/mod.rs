@@ -39,8 +39,8 @@ use crate::{
         RepositoryRefDto, RepositoryStateDto, RepositoryStatusDto, ResetRequestDto,
         ResolveConflictRequestDto, RevertRequestDto, SearchPageDto, SessionDto, SessionTabDto,
         SetRemoteUrlDto, SetUpstreamDto, StashEntryDto, StashPushDto, SyncPhaseDto,
-        SyncProgressDto, SyncSummaryDto, ThemePreferenceDto, UiLocaleDto, UpdateStatusDto,
-        WorktreeDiffDto,
+        SyncProgressDto, SyncSummaryDto, ThemePreferenceDto, UiLocaleDto, UpdateProgressDto,
+        UpdateProgressStageDto, UpdateStatusDto, WorktreeDiffDto,
     },
     error::CommandError,
     persistence::{

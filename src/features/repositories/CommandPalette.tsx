@@ -32,6 +32,8 @@ interface CommandPaletteProps {
   onInitRepository?: () => void;
   /** Opens the keyboard shortcuts dialog. */
   onShowShortcuts: () => void;
+  /** Optional handler to open diagnostics and check for updates. */
+  onCheckForUpdates?: () => void;
   /** Optional fetch command handler. */
   onFetch?: () => void;
   /** Optional pull command handler. */
@@ -130,6 +132,7 @@ function CommandPaletteContent({
   onCloneRepository,
   onInitRepository,
   onShowShortcuts,
+  onCheckForUpdates,
   onFetch,
   onPull,
   onPush,
@@ -367,11 +370,21 @@ function CommandPaletteContent({
         label: t('palette.commands.shortcuts'),
         run: onShowShortcuts,
       },
+      ...(onCheckForUpdates
+        ? [
+            {
+              id: 'check-for-updates',
+              label: t('palette.commands.checkForUpdates'),
+              run: onCheckForUpdates,
+            },
+          ]
+        : []),
     ],
     [
       density,
       onAbortOperation,
       onApplyPatch,
+      onCheckForUpdates,
       onCloneRepository,
       onContinueOperation,
       onExportCommitPatch,

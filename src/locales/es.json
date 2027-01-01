@@ -11,6 +11,7 @@
     "commandPalette": "Paleta de comandos…",
     "settings": "Ajustes…",
     "shortcuts": "Atajos de teclado",
+    "checkForUpdates": "Buscar actualizaciones…",
     "diagnostics": "Diagnósticos y actualizaciones…",
     "about": "Acerca de Rametto",
     "quit": "Salir"
@@ -533,6 +534,7 @@
       "cloneRepository": "Clonar repositorio…",
       "initRepository": "Inicializar repositorio…",
       "repoSettings": "Configuración del repositorio…",
+      "checkForUpdates": "Buscar actualizaciones…",
       "addWorktree": "Añadir worktree…",
       "updateSubmodules": "Actualizar submódulos"
     },
@@ -812,7 +814,18 @@
     "available": "La versión {{latest}} está disponible (actual: {{current}}).",
     "managedByPackageManager": "Las actualizaciones son gestionadas por el gestor de paquetes del sistema.",
     "unconfigured": "No hay un feed de actualizaciones firmado configurado para esta compilación.",
-    "error": "No se pudieron buscar actualizaciones."
+    "error": "No se pudieron buscar actualizaciones.",
+    "downloadAndInstall": "Descargar e instalar",
+    "downloading": "Descargando actualización… {{percent}}%",
+    "downloadingBytes": "Descargando actualización… {{downloaded}}",
+    "installing": "Verificando e instalando actualización…",
+    "installedReady": "Actualización instalada. Reinicia Rametto para aplicarla.",
+    "restartToUpdate": "Reiniciar para actualizar",
+    "openRelease": "Abrir release en GitHub",
+    "releaseNotes": "Notas de la versión",
+    "details": "Detalles",
+    "dismiss": "Descartar aviso de actualización",
+    "installError": "No se pudo instalar la actualización."
   },
   "external": {
     "openMenu": "Abrir repositorio externamente",

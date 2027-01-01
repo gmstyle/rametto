@@ -41,5 +41,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZBQThDN0M2QUQwQjgzOTkKUldTWmd3dXR4c2VvYW94bHVURjdCNkFaNkR0THN2WDV1aEsxQjROTm1OaDlXRERJdXpQQU91YzAK",
+      "endpoints": ["https://github.com/gmstyle/rametto/releases/latest/download/latest.json"]
+    }
   }
 }

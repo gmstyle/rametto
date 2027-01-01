@@ -1973,6 +1973,50 @@ impl From<crate::updates::UpdateCheckResult> for UpdateStatusDto {
     }
 }
 
+/// Progress phase emitted while downloading and installing a signed update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateProgressStageDto {
+    /// Downloading the signed update artifact.
+    Downloading,
+    /// Verifying and installing the downloaded artifact.
+    Installing,
+    /// Installation finished; the app is ready to restart.
+    Installed,
+}
+
+impl From<crate::updates::UpdateProgressStage> for UpdateProgressStageDto {
+    fn from(stage: crate::updates::UpdateProgressStage) -> Self {
+        match stage {
+            crate::updates::UpdateProgressStage::Downloading => Self::Downloading,
+            crate::updates::UpdateProgressStage::Installing => Self::Installing,
+            crate::updates::UpdateProgressStage::Installed => Self::Installed,
+        }
+    }
+}
+
+/// Download and installation progress payload streamed over IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressDto {
+    /// Current install phase.
+    pub stage: UpdateProgressStageDto,
+    /// Total bytes downloaded so far.
+    pub downloaded_bytes: u64,
+    /// Expected artifact size in bytes when provided by the server.
+    pub total_bytes: Option<u64>,
+}
+
+impl From<crate::updates::UpdateProgress> for UpdateProgressDto {
+    fn from(progress: crate::updates::UpdateProgress) -> Self {
+        Self {
+            stage: progress.stage.into(),
+            downloaded_bytes: progress.downloaded_bytes,
+            total_bytes: progress.total_bytes,
+        }
+    }
+}
+
 /// One remembered repository tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -3410,6 +3454,41 @@ mod tests {
             Some(ColorPaletteDto::Copper)
         );
         assert_eq!(ColorPaletteDto::parse("unknown"), None);
+    }
+
+    #[test]
+    fn update_dtos_serialize_camel_case_shape() {
+        let status = UpdateStatusDto {
+            status: UpdateStatusKindDto::Available,
+            current_version: "0.2.0".to_owned(),
+            latest_version: Some("0.2.1".to_owned()),
+            release_url: Some("https://github.com/gmstyle/rametto/releases/tag/v0.2.1".to_owned()),
+            notes: Some("Highlights".to_owned()),
+            checked_at: 1_700_000_000,
+            channel: DistributionChannelDto::AppImage,
+            can_auto_update: true,
+        };
+        let status_json = serde_json::to_value(status).expect("serialize status");
+        assert_eq!(status_json["status"], "available");
+        assert_eq!(status_json["currentVersion"], "0.2.0");
+        assert_eq!(status_json["latestVersion"], "0.2.1");
+        assert_eq!(
+            status_json["releaseUrl"],
+            "https://github.com/gmstyle/rametto/releases/tag/v0.2.1"
+        );
+        assert_eq!(status_json["checkedAt"], 1_700_000_000);
+        assert_eq!(status_json["channel"], "appImage");
+        assert_eq!(status_json["canAutoUpdate"], true);
+
+        let progress = UpdateProgressDto {
+            stage: UpdateProgressStageDto::Downloading,
+            downloaded_bytes: 512,
+            total_bytes: Some(1024),
+        };
+        let progress_json = serde_json::to_value(progress).expect("serialize progress");
+        assert_eq!(progress_json["stage"], "downloading");
+        assert_eq!(progress_json["downloadedBytes"], 512);
+        assert_eq!(progress_json["totalBytes"], 1024);
     }
 
     #[test]
